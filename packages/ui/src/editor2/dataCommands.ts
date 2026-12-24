@@ -4,9 +4,21 @@
  * edits and loads it again, "Save as state" writes the edited collections into a new state folder, and Slow adds
  * 1.5 s to every request the frame makes (`inspa:data-slow`, per frame, for this editor session only).
  */
-import { sampleData, setFrameSlow, setSampleData, type DataResult, type FrameCommands, type SampleCommands, type SampleTable } from "@inspa/editor";
+import {
+  agentName,
+  sampleActions,
+  sampleData,
+  setFrameSlow,
+  setSampleData,
+  type DataResult,
+  type FrameCommands,
+  type SampleCommands,
+  type SampleTable,
+  type SampleWriting,
+} from "@inspa/editor";
 import { PROTOCOL_VERSION } from "@inspa/protocol";
 import { createHttp } from "../api/http.js";
+import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 
 /** Fired on `window` when a state was saved: the state list (hostStates.ts) reads the daemon's again. */
 export const STATES_CHANGED = "inspa:data-states-changed";
@@ -156,23 +168,85 @@ export function dataCommands(
 }
 
 const SAMPLE = "/api/fixtures/sample";
+/** What the AI reads when an app asks no backend for anything: its data has to be in its own files. */
+const DATA_IN_CODE =
+  "This app has no backend and its pages ask for no data, so they look empty or hold a placeholder. Write believable made-up records that fit the app into one data file of its own, typed when the app is, and have the pages that list or show such things read them from there. Keep the records in agreement with each other across pages. Invented people and companies only. Add no dependency and no network request, and leave the look of the pages alone.";
 /** Fired on `window` when sample data was switched on or off, or changed. */
 export const SAMPLE_CHANGED = "inspa:sample-changed";
+
+/** What the daemon says about sample data (cli sample-data-api.ts), after every read and change. */
+export interface SampleStatus {
+  on?: boolean;
+  onServer?: boolean;
+  agent?: string | null;
+  writtenBy?: { agent: string; about?: string } | null;
+  writing?: (SampleWriting & { state: "writing" | "done" | "failed" | "stopped"; error?: string }) | null;
+  pages?: Record<string, unknown>;
+}
+export function takeSampleStatus(b: SampleStatus): void {
+  setSampleData({
+    on: b.on === true,
+    onServer: b.onServer === true,
+    agent: b.agent ?? null,
+    writtenBy: b.writtenBy ?? null,
+    writing: b.writing?.state === "writing" ? b.writing : null,
+  });
+}
+
+function pagesAgain(root: ParentNode): void {
+  window.dispatchEvent(new Event(STATES_CHANGED));
+  window.dispatchEvent(new Event(SAMPLE_CHANGED));
+  for (const el of root.querySelectorAll("[data-frame] iframe")) {
+    const src = el.getAttribute("src");
+    if (src) el.setAttribute("src", src);
+  }
+}
+
+let following: Promise<boolean> | null = null;
+/** Keeps up with the AI that is writing until it ends: true once its data is on the pages, false when it was stopped. */
+export function followSampleWriting(root: ParentNode, wait = 900): Promise<boolean> {
+  return (following ??= (async () => {
+    for (;;) {
+      const r = await fetch(SAMPLE).catch(() => null);
+      const b = r?.ok ? ((await r.json().catch(() => null)) as SampleStatus | null) : null;
+      if (b) {
+        takeSampleStatus(b);
+        const { writing } = b;
+        if (writing?.state !== "writing") {
+          if (writing?.state === "failed")
+            throw new Error(`${agentName(b.agent)} couldn't write the data, so Inspa's own stays. ${writing.error ?? ""}`.trim());
+          if (writing?.state !== "done") return false;
+          pagesAgain(root);
+          return true;
+        }
+      }
+      await new Promise((done) => setTimeout(done, wait));
+    }
+  })().finally(() => {
+    following = null;
+  }));
+}
 
 /** Sample data over `/api/fixtures/sample`. Every page loads again after each change: they all show the same records. */
 export function sampleCommands(root: ParentNode): SampleCommands {
   return {
+    ask: (about) => {
+      const detail: PromptDetail = {
+        prompt: about ? `Fill the pages with sample data: ${about}` : "Fill the pages with sample data",
+        target: { kind: "open" },
+        context: DATA_IN_CODE,
+      };
+      window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
+    },
     act: async (a) => {
       const r = await fetch(SAMPLE, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(a) });
-      const body = (await r.json().catch(() => ({}))) as { error?: string; on?: boolean; onServer?: boolean };
+      const body = (await r.json().catch(() => ({}))) as SampleStatus & { error?: string };
       if (!r.ok) throw new Error(body.error ?? "Couldn't change the sample data");
-      setSampleData({ on: body.on === true, onServer: body.onServer === true, ...(body.on ? {} : { editing: null }) });
-      window.dispatchEvent(new Event(STATES_CHANGED));
-      window.dispatchEvent(new Event(SAMPLE_CHANGED));
-      for (const el of root.querySelectorAll("[data-frame] iframe")) {
-        const src = el.getAttribute("src");
-        if (src) el.setAttribute("src", src);
-      }
+      takeSampleStatus(body);
+      if (a.action === "write") return followSampleWriting(root);
+      if (a.action === "off") setSampleData({ editing: null });
+      if (a.action !== "stop") pagesAgain(root);
+      return true;
     },
     tables: async () => {
       const r = await fetch(`${SAMPLE}?rows`);
@@ -184,5 +258,8 @@ export function sampleCommands(root: ParentNode): SampleCommands {
 /** The frame menu's "Fill with sample data". Only a page opened through Inspa's own address can be filled. */
 export async function fillSampleData(root: ParentNode): Promise<void> {
   if (!Object.keys(sampleData().pages).length) throw new Error("This app is opened at its own address, so Inspa can't fill it with sample data.");
-  await sampleCommands(root).act({ action: "fill" });
+  const sample = sampleCommands(root);
+  // Thrown, not toasted: whoever asked says what went wrong in its own place.
+  await sample.act({ action: "fill" });
+  if (sampleData().agent) sampleActions(sample).write();
 }

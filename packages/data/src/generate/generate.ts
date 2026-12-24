@@ -150,7 +150,8 @@ export function dataStatus(root: string, options: StatusOptions = {}): DataStatu
   return { layout, endpoints, outOfDate: endpoints.filter((e) => e.outOfDate).length, missingAgent: !!options.missingAgent };
 }
 
-function projectContext(root: string): string {
+/** What the project says it is: its name, description and the start of its README. */
+export function projectContext(root: string): string {
   const parts: string[] = [];
   try {
     const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { name?: string; description?: string };

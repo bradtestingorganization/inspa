@@ -36,7 +36,7 @@ import { httpProbe } from "./attach/probe.js";
 import { startDevServer } from "./attach/start.js";
 import { Thread } from "./thread.js";
 import { createBranchApi } from "./branch-api.js";
-import { createDataApi } from "./data-api.js";
+import { createDataApi, editAgentOf } from "./data-api.js";
 import { createFixturesApi } from "./fixtures-api.js";
 import { handleHomeApi } from "./home-api.js";
 import { createDataFixtureApi } from "./data-fixture-api.js";
@@ -596,7 +596,10 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   });
   const dataFixtureApi = createDataFixtureApi({ root: opts.cwd });
   const dataStateApi = createDataStateApi({ root: opts.cwd });
-  const sampleDataApi = createSampleDataApi({ root: opts.cwd });
+  const sampleDataApi = createSampleDataApi({
+    root: opts.cwd,
+    agent: () => (opts.edit?.agent ? (typeof opts.edit.agent === "function" ? opts.edit.agent() : opts.edit.agent) : editAgentOf(opts.cwd)),
+  });
   // DA-4: sample data for the fixtures, from the repo's mocks or one run of the designer's agent (./data-api.ts).
   const dataApi = createDataApi({
     root: opts.cwd,

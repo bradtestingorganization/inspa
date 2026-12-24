@@ -20,6 +20,7 @@
   box-shadow: var(--sh-isl);
   white-space: nowrap;
 }
+.ed-tools-row > i { align-self: center; width: 1px; height: 18px; margin: 0 5px; background: var(--line); }
 .ed-tool {
   display: inline-flex;
   align-items: center;

@@ -49,7 +49,7 @@ export function FrameRows({ frame }: { frame: Frame }) {
             onChange={(e) => commands.switchState?.(frame.id, e.target.value)}
           >
             {/* One name per control (AU-4 #1193): the same rows, in the same words, as the state chip's menu. */}
-            {!states.some((s) => s.id === LIVE_STATE) && <option value={LIVE_STATE}>{simple ? "Normal" : "Data"}</option>}
+            {!states.some((s) => s.id === LIVE_STATE) && <option value={LIVE_STATE}>Normal</option>}
             {states.map((s) => (
               <option key={s.id} value={s.id}>
                 {stateLabelOf(s, simple)}

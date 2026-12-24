@@ -9,7 +9,7 @@
  *   Then the screen's pinned states (FR-10), from its pinned frames.
  * - Thumbnails (FR-3, engine #1456, #1873): the daemon's report for each route frame (`GET /api/frames/states`), then
  *   its `frames.states.changed` events on the event socket (`/api/events`) once a render finishes, so nothing polls.
- *   Only what the daemon pictured lands on a row, under the row's own id: its `live` state on Data, every other state
+ *   Only what the daemon pictured lands on a row, under the row's own id: its `live` state on Normal, every other state
  *   (declared, held, DA-7, pinned) on the row with the same id. A state the daemon hasn't pictured yet keeps the
  *   loading fill: never a made-up picture.
  * - Picking a pinned state restores its recipe in this frame only (the frame's `recipe`, which FrameBody replays when
@@ -72,8 +72,9 @@ export function pinsOf(frames: readonly Pick<Frame, "id" | "name" | "route" | "s
 
 /**
  * Each route frame's facts with its states listed: the app's fixture states, then the screen's pinned states (FR-3:
- * "How the page can look", then "Pinned"). `thumbs` (frame → state → URL, `thumbsOf`) puts the daemon's pictures on their rows;
- * a row without one shows the loading fill. `pending`: the app's declaration isn't known yet, so the list may still grow (`statesPending`, #1450). Unchanged
+ * "How the page can look", then "Pinned"). `reports` (`pageReportOf`) is what the daemon knows of each page: its pictures go on
+ * their rows (a row without one shows the loading fill), a state the page can't be in is left out, and one it has no look
+ * for says so. `asking`: a page with no report yet still gets one. `pending`: the app's declaration isn't known yet, so the list may still grow (`statesPending`, #1450). Unchanged
  * frames keep their object.
  */
 export function withStates(
@@ -82,9 +83,10 @@ export function withStates(
   pins: Readonly<Record<string, readonly PinRow[]>> = {},
   extra: readonly { id: string; label: string }[] = [],
   pending = false,
-  thumbs: StateThumbs = {},
+  reports: PageReports = {},
+  asking = false,
 ): Record<string, FrameFacts> {
-  const fixtures = fixtureStates(decl, extra);
+  const all = fixtureStates(decl, extra);
   const out: Record<string, FrameFacts> = {};
   for (const [id, f] of Object.entries(frames)) {
     if (f.kind !== "route" || id.includes("~")) {
@@ -92,28 +94,83 @@ export function withStates(
       continue;
     }
     const pinned: FrameFacts["states"][number][] = (pins[id] ?? []).map((p) => ({ id: p.id, label: p.label, kind: "pinned", count: 0 }));
-    const listed = pinned.length ? [...fixtures, ...pinned] : fixtures;
-    const pics = thumbs[id];
-    const states = pics ? listed.map((s) => (pics[s.id] ? { ...s, thumbnail: pics[s.id] } : s)) : listed;
-    if (JSON.stringify(f.states) === JSON.stringify(states) && !!f.statesPending === pending) {
+    const page = reports[id];
+    // The daemon knows which of these the page really has; the one showing always stays in the list.
+    const fixtures = page
+      ? [...all, ...page.more].filter((s) => s.id === LIVE_STATE || s.id === f.current || decl?.values.includes(s.id) || page.has.includes(s.id))
+      : all;
+    // In the daemon's order: how much data there is, then what can go wrong.
+    const place = (s: { id: string }) => (page && s.id !== LIVE_STATE ? page.has.indexOf(s.id) : -1);
+    const states = [...[...fixtures].sort((a, b) => place(a) - place(b)), ...pinned].map((s) => {
+      const thumbnail = page?.thumbs[s.id];
+      const missing = page?.missing[s.id];
+      return thumbnail || missing ? { ...s, ...(thumbnail ? { thumbnail } : {}), ...(missing ? { missing } : {}) } : s;
+    });
+    const waits = pending || (page ? page.pending : asking);
+    if (JSON.stringify(f.states) === JSON.stringify(states) && !!f.statesPending === waits && f.loads === page?.loads) {
       out[id] = f;
       continue;
     }
-    const { statesPending: _was, ...rest } = f;
-    out[id] = pending ? { ...rest, states, statesPending: true } : { ...rest, states };
+    const { statesPending: _was, loads: _loads, ...rest } = f;
+    out[id] = { ...rest, states, ...(page?.loads === undefined ? {} : { loads: page.loads }), ...(waits ? { statesPending: true } : {}) };
   }
   return out;
 }
 
-/** The editor's id for the live data's state, Data (`LIVE_STATE` in @inspa/editor's frames/states.ts). */
+/** The editor's id for the live data's state, Normal (`LIVE_STATE` in @inspa/editor's frames/states.ts). */
 const LIVE_STATE = "";
 
-/** The daemon's state pictures (#1456), by frame id, then by the editor's state id. */
-export type StateThumbs = Readonly<Record<string, Readonly<Record<string, string>>>>;
+type StateFact = FrameFacts["states"][number];
+
+/** What the daemon's report says of one page's states, by the editor's state ids. */
+export interface PageReport {
+  /** Its pictures (#1456). */
+  thumbs: Readonly<Record<string, string>>;
+  /** Every state it can be in. */
+  has: readonly string[];
+  /** The ones it has no look for. */
+  missing: Readonly<Record<string, NonNullable<StateFact["missing"]>>>;
+  /** States only this page has: one per status of the thing it shows, a 404. */
+  more: readonly StateFact[];
+  loads?: boolean;
+  /** Pictures are still being taken, so the list may change. */
+  pending: boolean;
+}
+export type PageReports = Readonly<Record<string, PageReport>>;
+
+const OWN_STATE = /^(?:sample-is-|not-found$|no-access$)/;
+
+export function pageReportOf(report: unknown): PageReport {
+  const r = report as { states?: unknown; loads?: unknown; pending?: unknown } | null;
+  const states = (Array.isArray(r?.states) ? r.states : []) as { id?: unknown; name?: unknown; missing?: unknown }[];
+  const known = states.filter(
+    (s): s is { id: string; name: string; missing?: StateFact["missing"] } => typeof s?.id === "string" && typeof s.name === "string",
+  );
+  return {
+    thumbs: thumbsOf(report),
+    has: known.map((s) => s.id),
+    missing: Object.fromEntries(known.flatMap((s) => (s.missing ? [[s.id, s.missing] as const] : []))),
+    more: known.filter((s) => OWN_STATE.test(s.id)).map((s) => ({ id: s.id, label: s.name, kind: "fixture", count: 0 })),
+    ...(typeof r?.loads === "boolean" ? { loads: r.loads } : {}),
+    pending: r?.pending === true,
+  };
+}
+
+/** The states the app declares, read off the daemon's report: a page drawn as a picture never says them itself. */
+export function declaredIn(report: unknown): DataStates | null {
+  const states = (report as { states?: unknown } | null)?.states;
+  if (!Array.isArray(states)) return null;
+  const mine = (states as { source?: { from?: unknown; query?: unknown; value?: unknown } }[]).flatMap((s) =>
+    s?.source?.from === "declared" && typeof s.source.query === "string" && typeof s.source.value === "string"
+      ? [{ query: s.source.query, value: s.source.value }]
+      : [],
+  );
+  return mine.length ? parseDataStates({ query: mine[0]!.query, values: mine.map((m) => m.value) }) : null;
+}
 
 /**
  * A frame's pictures from the daemon's report (`FrameStatesSchema`), keyed by the editor's state ids: the daemon's
- * `live` is the editor's Data (`LIVE_STATE`); every other state keeps its id. The daemon pictures each state under the
+ * `live` is the editor's Normal (`LIVE_STATE`); every other state keeps its id. The daemon pictures each state under the
  * editor's row id, on the URL that row loads (`screenRoute`, #1873): `empty` / `error` on the app's `?state=` value
  * (source `declared`), `loading` / `request-error` on a held request (`held`), DA-7 states and `signed-out` on
  * `__inspa_state=<id>` (`fixtures`), a pin on its recipe (`pinned`). Only pictures the daemon serves are taken.
@@ -205,19 +262,31 @@ export function stateCommands(api: InspaApi, doc: DocStore, frames: FramesProp, 
  */
 export const STATES_WAIT_MS = 15_000;
 
+const settled = (all: PageReports): PageReports => Object.fromEntries(Object.entries(all).map(([id, p]) => [id, { ...p, pending: false }]));
+
 export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore): FramesProp {
   const decl = useRef<DataStates | null>(null);
   // Whether the app's declaration is known: a frame said `inspa:ready`, or STATES_WAIT_MS went by without one.
   const known = useRef(false);
   // DA-7: the project's fixture states beyond the app's own (Signed out, saved states), from `GET /api/data/states`.
   const extra = useRef<readonly { id: string; label: string }[]>([]);
-  // FR-3: the daemon's state pictures (#1456), by frame, then by state.
-  const thumbs = useRef<StateThumbs>({});
+  // FR-3: what the daemon knows of each page's states, their pictures (#1456) included.
+  const reports = useRef<PageReports>({});
+  /** Long enough for the pictures: the count shows what is known. */
+  const waited = useRef(false);
   useEffect(() => {
     const store = frames.store;
     const sync = () => {
       const cur = store.getState().frames;
-      const next = withStates(cur, decl.current, pinsOf(doc.getState().frames), extra.current, !known.current, thumbs.current);
+      const next = withStates(
+        cur,
+        decl.current,
+        pinsOf(doc.getState().frames),
+        extra.current,
+        !known.current,
+        waited.current ? settled(reports.current) : reports.current,
+        !waited.current,
+      );
       if (Object.entries(next).some(([id, f]) => f !== cur[id])) store.getState().mirror({ frames: next });
     };
     /** Frames saved in a declared state load their plain route until the declaration is known: point them now. */
@@ -259,22 +328,28 @@ export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore):
           sync();
         })
         .catch(() => undefined);
-    const takeThumbs = (frameId: string, report: unknown) => {
-      const next = thumbsOf(report);
-      if (JSON.stringify(next) === JSON.stringify(thumbs.current[frameId] ?? {})) return;
-      thumbs.current = { ...thumbs.current, [frameId]: next };
+    const takeReport = (frameId: string, report: unknown) => {
+      const next = pageReportOf(report);
+      if (JSON.stringify(next) === JSON.stringify(reports.current[frameId])) return;
+      reports.current = { ...reports.current, [frameId]: next };
+      const found = decl.current ? null : declaredIn(report);
+      if (found) {
+        decl.current = found;
+        known.current = true;
+      }
       sync();
+      if (found) repoint();
     };
     // Each route frame's report is asked for once; asking starts its renders, and `frames.states.changed` brings the
     // pictures when they are done.
     const asked = new Set<string>();
-    const askThumbs = () => {
+    const askReports = () => {
       for (const [id, f] of Object.entries(store.getState().frames)) {
         if (f.kind !== "route" || id.includes("~") || asked.has(id)) continue;
         asked.add(id);
         void fetch(`/api/frames/states?frameId=${encodeURIComponent(id)}`)
           .then((r) => (r.ok ? r.json() : null))
-          .then((j: unknown) => j && takeThumbs(id, j))
+          .then((j: unknown) => j && takeReport(id, j))
           .catch(() => undefined);
       }
     };
@@ -286,7 +361,7 @@ export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore):
         socket = typeof WebSocket === "undefined" ? null : new WebSocket(new URL("/api/events", location.href.replace(/^http/, "ws")));
         socket?.addEventListener("message", (e) => {
           const changed = statesChangedOf(e.data);
-          if (changed) takeThumbs(changed.frameId, changed.report);
+          if (changed) takeReport(changed.frameId, changed.report);
           else if (typeof e.data === "string" && e.data.includes('"type":"question.')) window.dispatchEvent(new Event(QUESTIONS_CHANGED));
         });
         // One that opened while this was not connected closed nothing here.
@@ -306,25 +381,35 @@ export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore):
     };
     connect();
     window.addEventListener("message", onMessage);
+    // Sample data came or went: every page has other states now.
+    const askAgain = () => {
+      asked.clear();
+      askReports();
+    };
     window.addEventListener(STATES_CHANGED, readExtra);
+    window.addEventListener(STATES_CHANGED, askAgain);
     const wait = window.setTimeout(() => {
-      if (known.current) return;
+      waited.current = true;
       known.current = true;
       sync();
     }, STATES_WAIT_MS);
     readExtra();
     sync();
     repoint();
-    askThumbs();
+    askReports();
     // The declaration can come before the layout feed has given the frame its saved state (or its `src`): point the
     // frames again whenever either changes. `repoint` writes only when a `src` is wrong, so this settles.
     const off = store.subscribe(() => {
       sync();
       repoint();
-      askThumbs();
+      askReports();
     });
-    // A pin added or removed (FR-10) changes the screen's Pinned rows.
+    // A pin added or removed (FR-10) changes the screen's Pinned rows; a page showing one that is gone goes back to normal.
     const offDoc = doc.subscribe(() => {
+      const pins = pinsOf(doc.getState().frames);
+      for (const [id, f] of Object.entries(store.getState().frames))
+        if (f.current && isPinId(f.current) && f.kind === "route" && !id.includes("~") && !pins[id]?.some((p) => p.id === f.current))
+          stateCommands(api, doc, frames, () => decl.current).switchState?.(id, "");
       sync();
       repoint();
     });
@@ -332,6 +417,7 @@ export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore):
       window.clearTimeout(wait);
       window.removeEventListener("message", onMessage);
       window.removeEventListener(STATES_CHANGED, readExtra);
+      window.removeEventListener(STATES_CHANGED, askAgain);
       closed = true;
       window.clearTimeout(retry);
       socket?.close();

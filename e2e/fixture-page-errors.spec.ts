@@ -49,8 +49,8 @@ test("Ledgerly: every screen, every state and every Library preview loads with n
 
   const ids = await openCanvas(page, baseUrl, ROUTES.length);
   const states = await visitStates(page, errors, ids, ROUTES);
-  // Ledgerly declares Empty and Error; the held request states (Loading, Request error) follow: 5 per screen.
-  expect(states).toBeGreaterThanOrEqual(ROUTES.length * 5);
+  // Ledgerly declares Empty and Error for every page. Only Invoices loads data, so only it can be loading or fail.
+  expect(states).toBeGreaterThanOrEqual(ROUTES.length * 3 + 2);
   const previews = await visitLibrary(page, errors);
   expect(previews, "the Library shows Ledgerly's component previews").toBeGreaterThan(0);
   const appUrl = (await page.locator('[data-frame="s1"] iframe.ed-app').getAttribute("src")) ?? "";

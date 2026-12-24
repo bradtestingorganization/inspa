@@ -77,7 +77,9 @@ import type { DrawnRef } from "./view.js";
 import { FrameEdges } from "./frames/FrameEdges.js";
 import type { RunsStore } from "./runs/store.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
-import { openFrameRun, useFrameAura } from "./runs/editingFrames.js";
+import { AURA_WORK_MS } from "./runs/editing.js";
+import { type FrameAuraState, openFrameRun, useFrameAura } from "./runs/editingFrames.js";
+import { useSampleWriter } from "./frames/SampleChip.js";
 import { canMutateWhileViewing } from "./history/readOnly.js";
 import { toast } from "./surfaces/toasts.js";
 import { ViewingCover } from "./history/ViewingCover.js";
@@ -696,7 +698,10 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
 
 /** V3-09 frame aura (`editing-live`) and bottom-left agent tag(s) (`agent-tag`) outside `.ed-frame` so the aura blooms past the edge. */
 function FrameAura({ frame: f }: { frame: Frame }) {
-  const aura = useFrameAura(f.id);
+  const run = useFrameAura(f.id);
+  const writer = useSampleWriter(f.id);
+  const aura: FrameAuraState | null =
+    run?.state !== "open" && writer ? { state: "open", phase: "working", agent: writer, periodMs: AURA_WORK_MS, dim: false, tags: [] } : run;
   const wasOpen = useRef(false);
   useEffect(() => {
     const openNow = !!aura && aura.state === "open" && aura.tags.length > 0;

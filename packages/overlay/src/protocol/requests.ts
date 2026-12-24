@@ -62,9 +62,10 @@ export function sameRequestHold(a: RequestHold | null, b: RequestHold | null): b
   return a === b || (!!a && !!b && a.mode === b.mode && (a.match ?? "") === (b.match ?? ""));
 }
 
-/** `Loading`, `Request error (500)`, `Request error (network)`. */
+/** `Loading`, `Request error (500)`, `Request error (network)`, `Request error (404)`, `Request error (403)`. */
 export function requestHoldLabel(hold: Pick<RequestHold, "mode">): string {
-  return hold.mode === "loading" ? "Loading" : hold.mode === "error" ? "Request error (500)" : "Request error (network)";
+  if (hold.mode === "loading") return "Loading";
+  return `Request error (${{ error: "500", network: "network", "not-found": "404", "no-access": "403" }[hold.mode]})`;
 }
 
 /**

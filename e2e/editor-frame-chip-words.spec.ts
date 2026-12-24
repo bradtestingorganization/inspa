@@ -97,9 +97,9 @@ test("AC1 and AC2: the selected frame's chips read the state and its place, and 
   await open(page);
   await selectFrame(page, "s1");
   const c = stateChip(page, "s1");
-  // The live app is the first state: "Data · 1 of 5", never "Data 5".
-  await expect(c).toHaveAttribute("aria-label", "State: Data · 1 of 5");
-  await expect(c).toHaveText(/^Data · 1 of 5$/);
+  // The live app is the first state: "Normal · 1 of 5", never "Normal 5".
+  await expect(c).toHaveAttribute("aria-label", "State: Normal · 1 of 5");
+  await expect(c).toHaveText(/^Normal · 1 of 5$/);
   await expect(sizeChip(page, "s1")).toHaveAttribute("aria-label", "Size: Desktop · 1280");
   await expect(sizeChip(page, "s1")).toHaveText(/^Desktop · 1280$/);
 
@@ -117,9 +117,9 @@ test("AC1 and AC2: the selected frame's chips read the state and its place, and 
   const state = rows.getByRole("combobox", { name: "State" });
   await expect(state).toHaveValue("empty");
   const options = await state.locator("option").allTextContents();
-  expect(options).toEqual(["Data", "Empty", "Error", "Loading", "Request error"]);
+  expect(options).toEqual(["Normal", "Empty", "Loading", "Error", "Request error"]);
   expect(options).not.toContain("Live app");
-  // One name per control: no second "Data" field repeating the state.
+  // One name per control: no second "Normal" field repeating the state.
   await expect(rows.locator('[data-row="fixture"], [data-id="fixture"]')).toHaveCount(0);
   await expect(rows).not.toContainText("Live data");
   // The Size field starts with the size chip's device, then the whole size.
@@ -130,7 +130,7 @@ test("AC1 and AC2: the selected frame's chips read the state and its place, and 
 
   // Back to the live app for the next test.
   await state.selectOption("");
-  await expect(c).toHaveAttribute("aria-label", "State: Data · 1 of 5", { timeout: 15_000 });
+  await expect(c).toHaveAttribute("aria-label", "State: Normal · 1 of 5", { timeout: 15_000 });
 });
 
 test("AC3: at 24% a selected frame's size and theme chips give way and no chip reaches the next frame's header", async ({ page }) => {

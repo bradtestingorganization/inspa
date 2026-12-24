@@ -25,6 +25,7 @@ const label = (id: string): string => id.charAt(0).toUpperCase() + id.slice(1).r
 /** What a page looks like with nothing in it, and with too much: only while sample data answers it (proxy/sample-data.ts). */
 const SAMPLE_STATES = [
   { id: "sample-empty", label: "Empty" },
+  { id: "sample-few", label: "A little data" },
   { id: "sample-lots", label: "Lots of data" },
 ];
 

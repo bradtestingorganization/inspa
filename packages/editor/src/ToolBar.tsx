@@ -8,6 +8,7 @@
  */
 import { useEffect, useState, type ReactElement } from "react";
 import { isTextField } from "./keys.js";
+import { SampleButton } from "./frames/SampleChip.js";
 import { PickBar } from "./frames/PickBar.js";
 import { can } from "./people/roles.js";
 import { useRole } from "./people/useRole.js";
@@ -122,6 +123,12 @@ export function ToolBar() {
             {t.label}
           </button>
         ))}
+        {canEdit && (
+          <>
+            <i aria-hidden="true" />
+            <SampleButton />
+          </>
+        )}
       </div>
     </div>
   );
