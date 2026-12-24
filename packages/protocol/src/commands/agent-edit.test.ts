@@ -191,7 +191,7 @@ describe("agent edit commands", () => {
     // The two lines the CLI adds are not core events.
     expect(EditEventSchema.safeParse({ type: "thread", id: "t3" }).success).toBe(false);
     expect(
-      EditStreamLineSchema.safeParse({ type: "prototype", slug: "billing", file: ".inspa/prototypes/billing.tsx", route: "/__inspa/proto/billing" }).success,
+      EditStreamLineSchema.safeParse({ type: "prototype", slug: "billing", file: "inspa/drafts/billing/A.tsx", route: "/__inspa/proto/billing" }).success,
     ).toBe(true);
     expect(EditStreamLineSchema.safeParse({ ...error, reason: "exploded" }).success).toBe(false);
     expect(EditStreamLineSchema.safeParse({ type: "agent-output", jobId: "j1", event: { type: "file-changed", message: "x" } }).success).toBe(false);
@@ -251,7 +251,7 @@ describe("agent edit commands", () => {
 
   it("check the new screens", () => {
     const list = cmd("GET", "/api/prototypes");
-    const proto = { slug: "billing-overview", file: ".inspa/prototypes/billing-overview.tsx", route: "/__inspa/proto/billing-overview" };
+    const proto = { slug: "billing-overview", file: "inspa/drafts/billing-overview/A.tsx", route: "/__inspa/proto/billing-overview" };
     expect(list.response.safeParse({ prototypes: [] }).success).toBe(true);
     expect(
       list.response.safeParse({ prototypes: [{ ...proto, promote: { file: "src/app/billing-overview/page.tsx", route: "/billing-overview" } }] }).success,
