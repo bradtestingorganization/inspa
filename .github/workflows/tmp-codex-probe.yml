@@ -1,0 +1,22 @@
+name: tmp-codex-probe
+on:
+  push:
+    branches: [claude/project-thread-hwrqbq]
+    paths: [".github/probe/**"]
+permissions:
+  contents: read
+jobs:
+  agent:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npx turbo run build --filter=@inspa/agents
+      - run: node .github/probe/agent-probe.mjs packages/agents/dist/index.js
