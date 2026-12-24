@@ -257,8 +257,24 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
     const picked = await picker();
     if (picked) start(picked);
   };
-  const [deleting, setDeleting] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<readonly string[]>([]);
+  const [closing, setClosing] = useState<readonly string[]>([]);
+  /** Several projects can be busy at once. */
+  const without = (path: string) => (all: readonly string[]) => all.filter((p) => p !== path);
   const failed = (e: unknown) => void toast(e instanceof Error ? e.message : String(e));
+  /** Its canvas and app stop; the project stays on Home. */
+  const closeApp = async (p: HomeProject, opener: HTMLElement | null) => {
+    const go = (stop: boolean) => api.post("/api/launcher/home/close", { path: p.path, ...(stop ? { stop } : {}) });
+    const done = () => void toast(`Closed ${p.name}`);
+    setClosing((all) => [...all, p.path]);
+    await go(false).then(done, async (e: unknown) => {
+      if (!(e instanceof LauncherApiError) || e.status !== 409) return failed(e);
+      const body = "Claude is still working in this project. Closing it stops that first.";
+      if (await confirm({ title: `Stop and close ${p.name}?`, body, action: "Stop and close", danger: true, opener })) await go(true).then(done, failed);
+    });
+    await load();
+    setClosing(without(p.path));
+  };
   /** Off Home only: the folder stays. A folder that is gone can't be put back on it. */
   const forget = async (p: HomeProject) => {
     try {
@@ -279,23 +295,23 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
       opener,
     });
     if (!ok) return;
-    setDeleting(p.path);
+    setDeleting((all) => [...all, p.path]);
     await api.post("/api/launcher/home/trash", { path: p.path }).then(() => void toast(`Moved ${folderName(p.path)} to the ${TRASH}`), failed);
     await load();
-    setDeleting(null);
+    setDeleting(without(p.path));
   };
   const deleteDesign = async (p: HomeProject, d: HomeDesign, opener: HTMLElement | null) => {
     if (!(await confirm({ title: `Delete ${d.name}?`, body: deleteWords(d, false), action: "Delete design", danger: true, opener }))) return;
     const go = (stop: boolean) => api.post("/api/launcher/home/design/delete", { path: p.path, slug: d.slug, ...(stop ? { stop } : {}) });
     const done = () => void toast(`Deleted ${d.name}`);
-    setDeleting(p.path);
+    setDeleting((all) => [...all, p.path]);
     await go(false).then(done, async (e: unknown) => {
       if (!(e instanceof LauncherApiError) || e.status !== 409) return failed(e);
       const body = "Claude is still working in this design. Deleting it stops that first.";
       if (await confirm({ title: `Stop and delete ${d.name}?`, body, action: "Stop and delete", danger: true, opener })) await go(true).then(done, failed);
     });
     await load();
-    setDeleting(null);
+    setDeleting(without(p.path));
   };
 
   const current = projects?.find((p) => !p.missing);
@@ -321,6 +337,8 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
           onShowOpening={() => setHidden(false)}
           onOpenPage={(page) => setOver({ page })}
           deleting={deleting}
+          closing={closing}
+          onClose={(p, opener) => void closeApp(p, opener)}
           onForget={(p) => void forget(p)}
           onTrash={(p, opener) => void trash(p, opener)}
           onDeleteDesign={(p, d, opener) => void deleteDesign(p, d, opener)}
