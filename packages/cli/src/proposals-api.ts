@@ -51,6 +51,7 @@ import {
   promoteProposal,
   proposalDraftName,
   proposalMatches,
+  nextStep,
   ProposalError,
   recordDraftAsked,
   recordEdit,
@@ -169,7 +170,7 @@ export function createProposalsApi(opts: EditApiOptions) {
       }
       const snap = session ? undefined : await snapshot(opts.root).catch(() => undefined);
       // The step this write becomes: the checkpoint below adds it after the current one (hand edits are already in).
-      const next = session ? { step: { n: session.cur + 1, session: session.id } } : {};
+      const next = session ? { step: { n: nextStep(session), session: session.id } } : {};
       let result: T;
       try {
         result = await write(next);

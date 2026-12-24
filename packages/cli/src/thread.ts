@@ -25,6 +25,7 @@ import {
   historyStep,
   stepDiff,
   type AgentEvent,
+  liveSteps,
   type DrawnMark,
   type EditHistoryStep,
   type EditImage,
@@ -542,14 +543,14 @@ export class Thread {
     if (!e.stepAt || !s) return undefined;
     return Math.max(
       0,
-      s.checkpoints.findIndex((c, i) => i > 0 && c.at === e.stepAt),
+      s.checkpoints.map((c) => c.at).lastIndexOf(e.stepAt),
     );
   }
 
   /** Its change is in the design: not held or rejected, not dropped, not undone. */
   private landed(e: ThreadEntry, s: Session | undefined): boolean {
     const n = this.stepOf(e, s);
-    return e.status === "done" && (!e.approval || e.approval.decision === "approved") && n !== 0 && !(n && n > s!.cur);
+    return e.status === "done" && (!e.approval || e.approval.decision === "approved") && n !== 0 && !(n && !liveSteps(s!).includes(n));
   }
 
   /**
@@ -599,7 +600,7 @@ export class Thread {
     return structuredClone({
       ...rest,
       ...(images ? { images: images.map(({ size, ...img }) => ({ ...img, ...(size ? { url: imageUrl(img.ref) } : {}) })) } : {}),
-      ...(n ? { step: n, ...(n > s!.cur ? { undone: true } : {}) } : {}),
+      ...(n ? { step: n, ...(!liveSteps(s!).includes(n) ? { undone: true } : {}) } : {}),
     });
   }
 

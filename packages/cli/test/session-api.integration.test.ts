@@ -148,15 +148,23 @@ describe("session history API (#205)", () => {
     expect(s.steps[1]).toMatchObject({ src: `${FILE}:${line}:5`, count: 7 });
   });
 
-  it("a new edit after undo drops the redo tail", async () => {
+  it("a new edit after undo keeps the undone one", async () => {
     await serve(createSessionState(dir));
     await edit(1);
     await edit(2);
     await post("/api/session/undo");
     await edit(5);
     const s = (await getSession())!;
-    expect(s.steps.map((x) => x.prompt ?? null)).toEqual([null, "- padding: 1px", "- padding: 5px"]);
-    expect(s.cur).toBe(2);
+    expect(s.steps.map((x) => x.prompt ?? null)).toEqual([null, "- padding: 1px", "- padding: 2px", null, "- padding: 5px"]);
+    expect(s.steps[3]).toMatchObject({ kind: "revert", reverts: [2], back: 1 });
+    expect(s.cur).toBe(4);
+    const { days } = await (await fetch(new URL("/api/session/history", server!.url), { headers: headers() })).json();
+    const entries = (days as Array<{ entries: Array<{ prompt?: string; changes: Array<{ status: string }> }> }>).flatMap((d) => d.entries);
+    expect(entries.map((e) => [e.prompt, e.changes[0]!.status])).toEqual([
+      ["- padding: 5px", "landed"],
+      ["- padding: 2px", "reverted"],
+      ["- padding: 1px", "landed"],
+    ]);
   });
 
   it("drops a step, renames and starts a new session", async () => {
@@ -224,22 +232,24 @@ describe("session history API (#205)", () => {
     expect((await getSession())!.cur).toBe(2);
   });
 
-  it("refuses to move over hand edits, explains which files, and changes nothing", async () => {
+  it("undo and a jump back go ahead over a file saved by hand, and keep what was saved", async () => {
     await serve(createSessionState(dir));
+    const original = read();
     await edit(1);
-    await edit(2);
     appendFileSync(join(dir, FILE), "\n// typed by hand\n");
     const typed = read();
-    for (const [path, body] of [["/api/session/undo", {}], ["/api/undo", {}], ["/api/session/goto", { n: 0 }]] as const) {
-      const res = await post(path, body);
-      expect(res.status).toBe(409);
-      const json = (await res.json()) as { reason: string; files: string[]; error: string };
-      expect(json).toMatchObject({ ok: false, reason: "conflict", files: [FILE] });
-      expect(json.error).toMatch(/edited outside Inspa/);
-      expect(json.error).toMatch(/Nothing was changed/);
-      expect(read()).toBe(typed);
-    }
-    expect((await getSession())!.cur).toBe(2);
+    expect((await post("/api/session/undo")).status).toBe(200);
+    expect(lf(read())).toBe(lf(original) + "\n// typed by hand\n");
+    expect((await post("/api/session/redo")).status).toBe(200);
+    expect(read()).toBe(typed);
+
+    appendFileSync(join(dir, FILE), "// and more\n");
+    const more = read();
+    const back = (await (await post("/api/session/goto", { n: 0 })).json()) as { ok: boolean; from: number };
+    expect(back.ok).toBe(true);
+    expect(read()).toBe(original);
+    expect((await post("/api/session/goto", { n: back.from })).status).toBe(200);
+    expect(read()).toBe(more);
   });
 
   it("survives a restart: the session, its position and undo come back", async () => {
@@ -262,7 +272,7 @@ describe("session history API (#205)", () => {
     expect(read()).toBe(original);
     expect((await post("/api/session/redo")).status).toBe(200);
     await edit(4);
-    expect((await getSession())!.steps).toHaveLength(3);
+    expect((await getSession())!.steps).toHaveLength(5);
   });
 
   it("doesn't pick up a session once HEAD moved on", async () => {

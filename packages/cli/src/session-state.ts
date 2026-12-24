@@ -18,7 +18,9 @@
  *
  *   POST /api/session/undo            → back one step              (409 nothing-to-undo at step 0)
  *   POST /api/session/redo            → forward one step           (409 nothing-to-redo)
- *   POST /api/session/goto   { n }    → jump to step n (0 = the start)
+ *   POST /api/session/goto   { n }    → jump to step n (0 = the start); also answers `from`, the step to go to to be back
+ *       A step made after an undo or a jump back is added after every step there is: what was undone is never cut off.
+ *       Files saved outside Inspa in the way of undo, redo or goto are recorded as a step first.
  *   POST /api/session/drop   { n }    → remove step n; later steps are rebuilt without it
  *   POST /api/session/revert { n } | { steps: n[] } → undo those steps (1..cur) without losing the later ones:
  *       their changes are reverse-applied to the current files as ONE new `revert` step ("Undid change n: …"),
@@ -267,12 +269,12 @@ export async function sessionCard(
   o: { currentId?: string | undefined; head?: string | undefined; prReader: core.PrReader | null; baseRef: string },
 ) {
   const [status, check] = await Promise.all([core.sessionStatus(s, o.prReader), cardCheck(s, o.baseRef)]);
-  const starred = s.checkpoints.flatMap((c, n) => (n >= 1 && n <= s.cur && c.star ? [{ n, title: stepLine(c), reason: c.star }] : []));
+  const starred = s.checkpoints.flatMap((c, n) => (core.liveSteps(s).includes(n) && c.star ? [{ n, title: stepLine(c), reason: c.star }] : []));
   return {
     ...sessionSummary(s, o.currentId),
     /** It can be put on the canvas: it starts from the commit that is checked out. */
     openable: s.id === o.currentId || s.base === o.head,
-    changes: s.cur,
+    changes: core.liveSteps(s).length,
     screens: core.sessionScreens(s),
     starred,
     ...status,
@@ -398,6 +400,7 @@ export function publicSession(s: Session, files?: Array<string[] | undefined>) {
       ...(files?.[n] ? { files: files[n] } : {}),
       ...(c.runId ? { runId: c.runId } : {}),
       ...(c.reverts?.length ? { reverts: [...c.reverts] } : {}),
+      ...(c.back === undefined ? {} : { back: c.back }),
       at: c.at,
     })),
   };
@@ -534,7 +537,7 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
     const h = o.history;
     if (!h) return;
     h.clear();
-    for (let n = 1; n <= s.cur; n++) {
+    for (const n of core.liveSteps(s)) {
       const c = s.checkpoints[n]!;
       if (!c.prompt) continue;
       let files: string[] = [];
@@ -842,12 +845,14 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
     if (action === "star") return star(body);
     const s = session;
     if (action === "undo") {
-      if (!s || s.cur === 0) throw new ActionError(409, "nothing-to-undo", "There is nothing to undo.");
-      return move(s, core.undoTarget(s), "undo", () => core.undo(s));
+      const to = s && core.undoTarget(s);
+      if (!s || to === undefined) throw new ActionError(409, "nothing-to-undo", "There is nothing to undo.");
+      return move(s, to, "undo", () => core.undo(s));
     }
     if (action === "redo") {
-      if (!s || s.cur >= s.checkpoints.length - 1) throw new ActionError(409, "nothing-to-redo", "There is nothing to redo.");
-      return move(s, core.redoTarget(s), "redo", () => core.redo(s));
+      const to = s && core.redoTarget(s);
+      if (!s || to === undefined) throw new ActionError(409, "nothing-to-redo", "There is nothing to redo.");
+      return move(s, to, "redo", () => core.redo(s));
     }
     // Reset to main / Start over: every file back to the session's start, with a copy kept (a session is made when none yet).
     if (action === "goto" && body.discard === true && (body.n === 0 || body.n === undefined)) {
@@ -871,7 +876,9 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
     if (!s) throw new ActionError(409, "no-session", "No edits yet: make one first.");
     if (action === "goto") {
       const n = stepNumber(body, s, 0);
-      return move(s, n, `jump to step ${n}`, () => core.goTo(s, n));
+      let from = s.cur;
+      const moved = await move(s, n, `jump to step ${n}`, async () => (from = await core.goBackTo(s, n)));
+      return { ...moved, body: { ...moved.body, from } };
     }
     if (action === "drop") {
       const n = stepNumber(body, s, 1);

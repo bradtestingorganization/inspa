@@ -173,6 +173,21 @@ export function stepsInApp(
   return out;
 }
 
+/**
+ * The steps the files at step `cur` are made of, oldest first (never 0, the start). A step made after an undo stands on
+ * the step it was made at: `back` on the step before it says which, and what was undone in between is left out.
+ */
+export function stepsTaken(steps: ReadonlyArray<{ n: number; back?: number | undefined }>, cur: number): number[] {
+  const back = new Map(steps.flatMap((s) => (s.back === undefined ? [] : [[s.n, s.back] as const])));
+  const out: number[] = [];
+  for (let n = cur; n > 0; ) {
+    const to = back.get(n);
+    if (to === undefined) out.unshift(n);
+    n = to ?? n - 1;
+  }
+  return out;
+}
+
 /** How many {@link stepsInApp}. */
 export function changesInApp(steps: Parameters<typeof stepsInApp>[0], cur: number): number {
   return stepsInApp(steps, cur).length;
