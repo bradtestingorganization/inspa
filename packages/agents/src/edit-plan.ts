@@ -110,28 +110,6 @@ export function buildEditPlanPrompt(req: EditPlanRequest): string {
   ].join("\n");
 }
 
-/** Words that make a prompt read as broad: the whole page/app, several screens, a vibe. */
-const BROAD = [
-  /\b(?:whole|entire|every|all(?: the)?|each|across(?: the)?)\s+(?:app|site|page|pages|screen|screens|view|views|flow|product)\b/i,
-  /\b(?:pages|screens|views)\b/i,
-  /\beverywhere\b/i,
-  /\b(?:feel|look|vibe)s?\s+(?:more|less|like)\b/i,
-  /\b(?:redesign|overhaul|revamp|rework|restyle|modernize|modernise)\b/i,
-];
-
-/**
- * Whether to suggest Plan for this prompt (#736), and why: when there's no selection, when
- * the selection spans more than one file (screen), or when the prompt reads as broad.
- * `null` means no suggestion.
- */
-export function planSuggestion(prompt: string, sel: { selected: boolean; files?: string[] }): string | null {
-  if (!prompt.trim()) return null;
-  if (!sel.selected) return "Nothing is selected";
-  if (new Set(sel.files ?? []).size > 1) return "The selection spans more than one screen";
-  if (BROAD.some((re) => re.test(prompt))) return "This reads like a broad change";
-  return null;
-}
-
 export interface PlanEditOptions extends EditPlanRequest {
   agent: AgentAdapter;
   /** App root; the planner may read files there (it never writes). */

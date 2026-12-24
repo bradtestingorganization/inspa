@@ -22,7 +22,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { buildFileDiff, type FileDiff } from "./diff.js";
 import { diskProject, traceElementText, writeLiteral, type TextHit, type TextSource, type TextSourceKind, type TextProject } from "./text-trace.js";
 import { assertInDesignerScope } from "../designer-scope.js";

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PORT, parseArgs, UsageError } from "./args.js";
-import { parseLocalUrl } from "./devserver.js";
 
 describe("parseArgs", () => {
   it("has sensible defaults", () => {
@@ -38,16 +37,6 @@ describe("parseArgs", () => {
     expect(parseArgs(["mcp", "--tools", "screenshot, get_styles"]).tools).toEqual(["screenshot", "get_styles"]);
     expect(() => parseArgs(["--tools", "screenshot"])).toThrow(/only applies to `inspa mcp`/);
     expect(() => parseArgs(["--root", "app"])).toThrow(/only applies to `inspa mcp`/);
-  });
-});
-
-describe("parseLocalUrl", () => {
-  it("reads Vite's banner, with or without ANSI colors", () => {
-    expect(parseLocalUrl("  ➜  Local:   http://localhost:5173/\n  ➜  Network: use --host")).toBe("http://localhost:5173/");
-    expect(parseLocalUrl("  \u001b[32m➜\u001b[39m  \u001b[1mLocal\u001b[22m:   \u001b[36mhttp://localhost:\u001b[1m5174\u001b[22m/\u001b[39m\n")).toBe(
-      "http://localhost:5174/",
-    );
-    expect(parseLocalUrl("VITE ready")).toBeUndefined();
   });
 });
 

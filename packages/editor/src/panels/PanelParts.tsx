@@ -3,37 +3,8 @@
  * list that scrolls, and a designed empty, loading and error state): `useLoad` asks the host for a panel's data and
  * says loading, error (with the reason, and Try again) or ready; `PanelSearch` is the 30 px search field.
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { SearchGlyph } from "./icons.js";
-
-export type Load<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; data: T } | { status: "none" };
-
-/**
- * Runs `load` on mount and whenever `reload` is called. `none` when the host has no command for it. `set` replaces
- * the data (a write that answers with the new data).
- */
-export function useLoad<T>(load: (() => Promise<T>) | undefined): { state: Load<T>; reload: () => void; set: (data: T) => void } {
-  const [state, setState] = useState<Load<T>>(load ? { status: "loading" } : { status: "none" });
-  const [n, setN] = useState(0);
-  const fn = useRef(load);
-  fn.current = load;
-  useEffect(() => {
-    const f = fn.current;
-    if (!f) return setState({ status: "none" });
-    let live = true;
-    setState((s) => (s.status === "ready" ? s : { status: "loading" }));
-    f().then(
-      (data) => live && setState({ status: "ready", data }),
-      (e: unknown) => live && setState({ status: "error", message: e instanceof Error ? e.message : String(e) }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [n, !!load]);
-  const reload = useCallback(() => setN((x) => x + 1), []);
-  const set = useCallback((data: T) => setState({ status: "ready", data }), []);
-  return { state, reload, set };
-}
 
 const SKELETON = ["58%", "44%", "66%", "50%", "40%"];
 

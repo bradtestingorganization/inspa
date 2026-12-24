@@ -5,13 +5,24 @@
  */
 import { createContext, useContext } from "react";
 import { useStore } from "zustand";
-import type { DesignComparison, DesignUpdates, HandoffStatus, PutInPicks, PutInPlan } from "@inspa/protocol";
+import type {
+  DesignComparison,
+  DesignUpdates,
+  HandoffStatus,
+  PublishReply,
+  PutInPicks,
+  PutInPlan,
+  SharedLinkDetail,
+  SharePage,
+  ShareState,
+} from "@inspa/protocol";
 import type { DocState, DocStore } from "./doc.js";
 import type { CanvasNote, Flow } from "./flow/flows.js";
 import { fileDepth, type FileDepth, type SessionData, type SessionReader, type SessionStore } from "./session.js";
 import type { ViewState, ViewStore } from "./view.js";
 import type { DeleteCommands } from "./deletes/deletes.js";
 import type { PrototypeCommands } from "./drafts/prototypes.js";
+import type { ReviewCommands } from "./panels/review-store.js";
 import type { StepShotsView } from "./history/turns.js";
 
 /**
@@ -68,6 +79,7 @@ export interface EditorCommands {
   unfollow?: () => void;
   /** Export: the ways to take the work out besides a pull request. */
   exports?: ExportCommands;
+  share?: ShareCommands;
   /** Create PR (⌘⇧↵): what the open design would send, or to whom for an HTML/CSS project. */
   loadHandoff?: () => Promise<HandoffInfo>;
   /** Where the pull request goes, how far the one being created is and what came of it; the daemon keeps it. */
@@ -78,6 +90,10 @@ export interface EditorCommands {
   sendHandoff?: (req: HandoffRequest) => Promise<void>;
   /** Starts GitHub's own sign-in; `handoffStatus` has its code. */
   connectGithub?: () => Promise<void>;
+  /** The comments on the open design's pull request. */
+  reviews?: ReviewCommands;
+  /** Puts a project that is only on this computer on GitHub (`designs.publish`). */
+  publishProject?: (req: { name: string; private: boolean; anyway?: boolean }) => Promise<PublishReply>;
   sendToEngineers?: (req: { title: string; notes: string; to: string }) => Promise<StaticHandoffSent>;
   /** The empty canvas (SH-6): Add a preview URL, Point at a route. */
   addPreviewUrl?: () => void;
@@ -193,6 +209,22 @@ export interface ExportCommands {
   pickFolder?: () => Promise<string | null>;
   /** Shows what was saved in the computer's file manager. */
   show: (path: string) => Promise<void>;
+}
+
+/** Links to the design on Inspa Cloud. Each rejects with a sentence. */
+export interface ShareCommands {
+  state: () => Promise<ShareState>;
+  signIn: (action: "start" | "cancel" | "sign-out") => Promise<ShareState>;
+  /** Builds the app and puts it at a new link, or at `link` as its next version. */
+  create: (o: { pages: SharePage[]; link?: string; title?: string; password?: string; comments?: boolean }) => Promise<{
+    link: SharedLinkDetail;
+    leftOut: string[];
+  }>;
+  read: (id: string) => Promise<SharedLinkDetail>;
+  change: (id: string, to: { off?: boolean; password?: string | null; comments?: boolean }) => Promise<SharedLinkDetail>;
+  remove: (id: string) => Promise<void>;
+  answer: (id: string, comment: string, body: string) => Promise<SharedLinkDetail>;
+  resolve: (id: string, comment: string, resolved: boolean) => Promise<SharedLinkDetail>;
 }
 
 export interface HandoffInfo {

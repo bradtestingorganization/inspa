@@ -9,7 +9,7 @@ import { readStyles } from "../element.js";
 import type { OverlayFeature } from "../features.js";
 import { type InspectMessage, PROTOCOL_VERSION, type StylesMessage } from "../protocol.js";
 import { findForInspect } from "../selection-key.js";
-import { readSizingContext, readStyleScope } from "../styles.js";
+import { readPanelStyles, readSizingContext, readStyleScope } from "../styles.js";
 
 export function installInspect({ win, doc, post }: OverlayContext): OverlayFeature {
   /** Answer `inspa:inspect` (#188) to the asking origin, retrying while the app renders. */
@@ -30,7 +30,7 @@ export function installInspect({ win, doc, post }: OverlayContext): OverlayFeatu
       const styles = el ? readStyles(el) : undefined;
       // How it is sized: what its CSS says, and what of its box that leaves out.
       try {
-        if (el && styles) Object.assign(styles, readSizingContext(el, win));
+        if (el && styles) Object.assign(styles, readPanelStyles(el, win), readSizingContext(el, win));
       } catch {
         /* the computed values stand */
       }

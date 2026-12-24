@@ -7,6 +7,7 @@
 import { matchCommandPath, type Command, type HttpMethod } from "./command.js";
 import { agentEditCommands } from "./agent-edit.js";
 import { handoffApiCommands } from "./handoff.js";
+import { reviewsCommand } from "./reviews.js";
 import { canvasCommands } from "./canvas.js";
 import { compareMainCommands } from "./compare-main.js";
 import { componentsCommands } from "./components.js";
@@ -43,12 +44,14 @@ import { connectorsCommands } from "./connectors.js";
 import { designsCommands } from "./designs.js";
 import { libraryCommands } from "./library.js";
 import { skillCommands } from "./skills.js";
+import { mcpServerCommands } from "./mcp-servers.js";
 import { removeCommands } from "./remove.js";
 import { designSystemCommands } from "./design-system.js";
 import { blankDraftsCommands } from "./blank-drafts.js";
 import { prototypeDocCommands } from "./prototype-doc.js";
 import { exploreDraftsCommands } from "./explore-drafts.js";
 import { exportCommands } from "./export.js";
+import { shareCommands } from "./share.js";
 import { draftSceneCommands } from "./draft-scene.js";
 
 export * from "./command.js";
@@ -58,6 +61,7 @@ export * from "./tokens.js";
 export * from "./launcher.js";
 export * from "./session.js";
 export * from "./handoff.js";
+export * from "./reviews.js";
 export * from "./shapes.js";
 export * from "./components.js";
 export * from "./canvas.js";
@@ -91,6 +95,7 @@ export * from "./blank-drafts.js";
 export * from "./prototype-doc.js";
 export * from "./explore-drafts.js";
 export * from "./export.js";
+export * from "./share.js";
 export * from "./draft-scene.js";
 export * from "./decisions.js";
 export * from "./connectors.js";
@@ -98,6 +103,7 @@ export * from "./designs.js";
 export * from "./design-system.js";
 export * from "./library.js";
 export * from "./skills.js";
+export * from "./mcp-servers.js";
 export * from "./remove.js";
 export * from "./fixtures.js";
 
@@ -107,6 +113,7 @@ export const COMMANDS: readonly Command[] = [
   ...launcherCommands,
   ...sessionCommands,
   ...handoffApiCommands,
+  reviewsCommand,
   ...componentsCommands,
   ...canvasCommands,
   ...variantsCommands,
@@ -118,6 +125,7 @@ export const COMMANDS: readonly Command[] = [
   ...designsCommands,
   ...libraryCommands,
   ...skillCommands,
+  ...mcpServerCommands,
   ...removeCommands,
   ...systemCommands,
   ...agentEditCommands,
@@ -144,6 +152,7 @@ export const COMMANDS: readonly Command[] = [
   ...prototypeDocCommands,
   ...exploreDraftsCommands,
   ...exportCommands,
+  ...shareCommands,
   ...draftSceneCommands,
   ...decisionsCommands,
   ...fixturesCommands,

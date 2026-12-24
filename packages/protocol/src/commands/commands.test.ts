@@ -22,8 +22,8 @@ const commandNamed = (name: string): Command | undefined => {
 };
 const CLI_SRC = fileURLToPath(new URL("../../../cli/src/", import.meta.url));
 
-/** Code that calls an API rather than serving one: the MCP tools call the local API, cloud-auth calls Inspa Cloud. */
-const CLIENT_CODE = [/^mcp\//, /^cloud-auth\.ts$/];
+/** Code that calls an API rather than serving one: the MCP tools call the local API, cloud-auth and share call Inspa Cloud. */
+const CLIENT_CODE = [/^mcp\//, /^(cloud-auth|share)\.ts$/];
 
 interface CliRoutes {
   /** `/api/x` (exact) or `/api/x/*` (everything under a prefix), each with the files it was found in. */

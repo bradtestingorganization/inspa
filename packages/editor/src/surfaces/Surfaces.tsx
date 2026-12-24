@@ -451,7 +451,9 @@ function useClearOfTools(ref: { current: HTMLDivElement | null }, shown: boolean
       if (!tools?.width) return;
       const hr = host.getBoundingClientRect();
       stack.style.setProperty("--ed-toasts-x", `${tools.left + tools.width / 2 - hr.left}px`);
-      stack.style.setProperty("--ed-toasts-y", `${tools.top - hr.bottom - 8}px`);
+      // The colours a draw tool opens sit above the tools, so a message goes above those.
+      const top = Math.min(tools.top, host.querySelector(".ed-inks")?.getBoundingClientRect().top ?? tools.top);
+      stack.style.setProperty("--ed-toasts-y", `${top - hr.bottom - 8}px`);
     };
     place();
     const watch = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;

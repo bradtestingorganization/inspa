@@ -98,25 +98,6 @@
   cursor: pointer;
 }
 
-/* Island: 40 px tall, 4 px inset, so its 32 px buttons sit flush (E02 Geometry). */
-.v-isl {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 40px;
-  padding: 4px;
-  border-radius: var(--r-4);
-  background: var(--paper);
-  box-shadow: var(--sh-2);
-  color: var(--ink);
-  font: var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans);
-  white-space: nowrap;
-}
-.v-tl { position: absolute; left: 12px; top: 12px; }
-.v-tr { position: absolute; right: 12px; top: 12px; }
-.v-br { position: absolute; right: 12px; bottom: 12px; }
-
 /* Icon button */
 .v-ib {
   position: relative;
@@ -135,27 +116,6 @@
 .v-ib:is(:active, [aria-expanded="true"]) { background: var(--fill-on); color: var(--ink); }
 :is(.v-ib--on, .v-ib[aria-pressed="true"]),
 :is(.v-ib--on, .v-ib[aria-pressed="true"]):is(:hover, :active) { background: var(--fill-on); color: var(--ink); }
-.v-ib--ink,
-.v-ib--ink:is(:hover, :active, [aria-expanded="true"]) { background: var(--ink); color: var(--on-ink); }
-
-/* Count badge on a button's corner, ringed in paper so it reads over the button. */
-.v-count {
-  position: absolute;
-  top: 1px;
-  right: 1px;
-  box-sizing: border-box;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: var(--r-3);
-  background: var(--note);
-  color: var(--on-note);
-  font: var(--fw-semibold) 10px / 16px var(--mono);
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-  box-shadow: 0 0 0 2px var(--paper);
-}
-.v-count--ink { background: var(--ink); color: var(--on-ink); }
 
 /* Text button */
 .v-tb {
@@ -179,85 +139,6 @@
 .v-tb:hover { background: var(--fill-hover); }
 .v-tb:is(:active, [aria-expanded="true"]) { background: var(--fill-on); }
 .v-tb--fill { background: var(--fill); }
-.v-tb--off { color: var(--muted); }
-/* The one primary in the window (SH-17): ink, its glyph and count in its own colour, the count a little quieter. */
-.v-tb--primary { background: var(--ink); color: var(--on-ink); font-weight: var(--fw-semibold); }
-.v-tb--primary:is(:hover, :active, [aria-expanded="true"]) { background: var(--ink-2); }
-.v-tb--primary svg { color: currentColor; }
-.v-tb--primary .n { opacity: 0.75; }
-/* A Behaviour change among the ready changes (SH-17): an amber dot that reads on ink in both themes (3:1). */
-.v-tb--primary .v-dot { width: 6px; height: 6px; background: color-mix(in srgb, var(--warn) 70%, var(--on-ink)); }
-/* 0 changes: the fill, muted, no press; hover still lands, so the tooltip can say why (no pointer-events: none). */
-.v-tb--primary:is(:disabled, [aria-disabled="true"]),
-.v-tb--primary:is(:disabled, [aria-disabled="true"]):is(:hover, :active) { background: var(--fill); color: var(--muted); cursor: default; }
-/* The label slot: every label in one cell, the .on one shown, so the island holds the widest and never jumps. */
-.v-swap { display: inline-grid; justify-items: center; }
-.v-swap > * { grid-area: 1 / 1; }
-.v-swap > :not(.on) { visibility: hidden; }
-
-.v-div { flex: none; width: 1px; height: 20px; margin: 0 4px; background: var(--line); }
-
-/* The mark (SH-8) */
-.v-mark {
-  position: relative;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--r-3);
-  color: var(--ink);
-}
-.v-mark :is(img, svg) { display: block; width: 22px; height: 22px; }
-.v-mark:hover { background: var(--fill-hover); }
-.v-mark:is(:active, [aria-expanded="true"]) { background: var(--fill-on); }
-/* The small cut (brand/inspa-mark-small.svg, viewBox 14.5 14.5 75 75) in the tokens: the ink frame behind, the
-   selection frame and its handles in --sel (the only blue: the logo frame), the handles filled with the ground the
-   brand art uses (white in light, the on-ink charcoal in dark, as frame-on-dark.svg), the spiral in ink at rest. */
-.v-mark-back, .v-mark-spiral { fill: none; stroke: var(--ink); }
-.v-mark-sel { fill: none; stroke: var(--sel); }
-.v-mark-handle { fill: var(--on-ink); stroke: var(--sel); }
-.v-mark-stop1 { stop-color: var(--spark-1); }
-.v-mark-stop2 { stop-color: var(--spark-2); }
-.v-mark-stop3 { stop-color: var(--spark-3); }
-/* Working: the spiral in the spark gradient, a slow aura along the line. The gradient is the SVG's own
-   <linearGradient id="v-mark-spark"> (x1 0 y1 0 x2 1 y2 1) of the three stops; a page that needs another id passes it
-   as --v-mark-spark: url(#its-id). The spiral path (brand/inspa-mark.svg) is three half turns of radius 16, 11.8 and
-   7.6 from the outside in, so its length is pi x 35.4 = 111.2 user units; CSS can't set pathLength, so the dash is that
-   measured length (--v-mark-len). The path ends at the centre, so a dash offset of minus the length shows nothing and
-   0 shows it all, drawn from the centre outward. */
-:is(.v-mark--working, .v-mark[data-working]) .v-mark-spiral {
-  --v-mark-len: 111.2;
-  stroke: var(--v-mark-spark, url(#v-mark-spark));
-  stroke-dasharray: var(--v-mark-len) var(--v-mark-len);
-  stroke-dashoffset: 0;
-}
-
-/* App status (SH-10) */
-.v-status {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex: none;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: var(--r-pill);
-  font: var(--fw-semibold) var(--fs-label) / var(--lh-label) var(--sans);
-  white-space: nowrap;
-}
-.v-status svg { width: 11px; height: 11px; flex: none; }
-.v-status--live { background: color-mix(in srgb, var(--live) 10%, transparent); color: var(--live-text); }
-.v-status--off { background: var(--fill); color: var(--muted); }
-.v-status--reload { background: var(--sel-soft); color: var(--sel-text); }
-.v-status--err { background: var(--danger-soft); color: var(--danger); }
-.v-status--preview { background: var(--fill); color: var(--ink-2); }
-.v-status--warn { background: var(--warn-soft); color: var(--warn-text); }
-/* As a button (it opens the dev server log): a hairline of its own colour on hover and press, in the same frame. */
-:is(button, a).v-status:is(:hover, :active, [aria-expanded="true"]) { box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 35%, transparent); }
-.v-dot { flex: none; width: 7px; height: 7px; border-radius: var(--r-pill); background: currentColor; }
 
 /* The shared segmented control (the fidelity dial FR-18, the runs filter). Not the depth switch: SH-15 is gone. */
 .v-seg {
@@ -287,9 +168,6 @@
   font-weight: var(--fw-semibold);
   box-shadow: var(--sh-1);
 }
-
-/* Presence (SH-14): three people or agents, then +n. */
-.v-avs { display: inline-flex; align-items: center; padding: 0 4px; }
 .v-av {
   --v-person: var(--person-1);
   --v-on-person: var(--on-person-1);
@@ -311,114 +189,16 @@
 .v-av[data-person="2"] { --v-person: var(--person-2); --v-on-person: var(--on-person-2); }
 .v-av[data-person="3"] { --v-person: var(--person-3); --v-on-person: var(--on-person-3); }
 .v-av[data-person="4"] { --v-person: var(--person-4); --v-on-person: var(--on-person-4); }
-.v-avs > .v-av + .v-av { margin-left: -6px; }
-/* The next avatar covers 8 px of this one (6 px overlap and its 2 px ring), so the initials sit 3 px left of centre. */
-.v-avs > .v-av:has(+ .v-av) { padding-right: 6px; }
-.v-av--more { background: var(--fill-on); color: var(--ink-2); }
-.v-av--agent { background: conic-gradient(var(--spark-1), var(--spark-2), var(--spark-3), var(--spark-1)); }
-/* Idle: 60% after 5 minutes. Following you: a green ring outside the paper one. */
-.v-av--idle { opacity: 0.6; }
-.v-av--follow { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--live); }
-
-/* Navigator (SH-4, E03): a .v-isl of .v-ib and one .v-tb, the zoom readout. The percentage is mono with tabular
-   figures (E03 › Navigator) and holds a fixed width, so 4% to 400% never shifts the buttons beside it. */
-.v-nav-zoom { justify-content: center; min-width: 52px; padding: 0 6px; font-family: var(--mono); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
-
-/* Session chip (SH-11): the branch in mono, a small "4 behind", amber in conflict with main. */
-.v-session .m { font-family: var(--mono); font-size: var(--fs-small); }
-.v-session-n { color: var(--muted); font-size: var(--fs-label); font-variant-numeric: tabular-nums; }
-.v-session[data-conflict],
-.v-session[data-conflict]:is(:hover, :active, [aria-expanded="true"]) { background: var(--warn-soft); }
-.v-session[data-conflict] :is(svg, .m, .v-session-n) { color: var(--warn-text); }
-/* The session popover (SH-11): a mono title, the summary, the action rows; Reset to main in danger. */
-.v-pop--session .t { font-family: var(--mono); font-size: 12.5px; }
-.v-pop-sum { color: var(--ink-2); }
 :is(.v-pop--session, .v-pop--project) .v-li { margin: 0; }
 :is(.v-pop--session, .v-pop--project) .v-li .r { margin-left: auto; color: var(--muted); }
-.v-pop--session .v-li--danger { color: var(--danger); }
-
-/* History (SH-12): the clock and the step count. */
-.v-hist { padding: 0 8px; }
-.v-hist .n { color: var(--ink-2); }
-
-/* Project popover (SH-9): the facts grid, the Switch to list, Open a folder. */
-.v-facts { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 6px 8px; color: var(--ink); font-size: var(--fs-small); }
-.v-facts .k { color: var(--muted); }
-.v-facts .mono { font-family: var(--mono); font-size: 11.5px; }
-.v-facts .nf { color: var(--muted); }
-.v-facts .nf :is(a, button) { appearance: none; margin: 0 0 0 6px; padding: 0; border: 0; background: none; color: var(--sel-text); font: inherit; text-decoration: underline; cursor: pointer; }
-.v-pop-h { color: var(--muted); font-size: var(--fs-label); font-weight: var(--fw-semibold); }
-.v-pop-sep { flex: none; height: 1px; background: var(--line); }
-
-/* Presence hover card (SH-14): name, role, what they're on. */
-.v-avcard {
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
-  border-radius: var(--r-3);
-  background: var(--float);
-  box-shadow: var(--sh-3);
-  color: var(--ink);
-  font: var(--fw-regular) var(--fs-small) / 16px var(--sans);
-  white-space: nowrap;
-}
-.v-avcard b { font-weight: var(--fw-semibold); }
-.v-avcard .m { color: var(--muted); font-size: var(--fs-label); }
-
-/* Zoom menu (SH-4): 8 px above the 40 px navigator (12 + 40 + 8 = 60), from its right edge; above the map when open
-   (60 + 168 + 8 = 236). */
-.v-menu--zoom { position: absolute; right: 12px; bottom: 60px; width: 220px; transform-origin: 100% 100%; }
-.v-menu--zoom[data-over-map] { bottom: 236px; }
 /* SH-13's overflow (SY-5, below 1280): under the people island, from its right edge (12 + 40 + 8 from the top). */
 .v-menu--more { position: absolute; right: 12px; top: 60px; width: 220px; transform-origin: 100% 0; }
 .v-menu--more .v-li svg { width: 14px; height: 14px; flex: none; color: var(--muted); }
-
-/* Minimap (SH-5): 232 x 168 above the navigator; it scales to the whole content box and never scrolls. */
-.v-map {
-  position: absolute;
-  right: 12px;
-  bottom: 60px;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 232px;
-  height: 168px;
-  padding: 10px;
-  overflow: hidden;
-  border-radius: var(--r-4);
-  background: var(--float);
-  box-shadow: var(--sh-3);
-  transform-origin: 100% 100%;
-}
-.v-map-area { position: relative; flex: 1; min-height: 0; overflow: hidden; contain: strict; border-radius: var(--r-1); cursor: pointer; touch-action: none; }
-.v-map-area > * { position: absolute; box-sizing: border-box; }
-.v-map-fr { border-radius: 2px; background: var(--white); box-shadow: inset 0 0 0 1px var(--line-strong); pointer-events: none; }
-.v-map-fr[data-draft] { background: repeating-linear-gradient(135deg, var(--fill) 0 3px, var(--white) 3px 6px); }
-.v-map-fr[data-crashed] { box-shadow: inset 0 0 0 1.5px var(--danger); }
-.v-map-area > .v-ring { width: 10px; height: 10px; pointer-events: none; }
-.v-map-view { border: 1.5px solid var(--ink); border-radius: 2px; cursor: grab; }
-.v-map-view[data-person] { pointer-events: none; }
-.v-map-view[data-person="1"] { border-color: var(--person-1); }
-.v-map-view[data-person="2"] { border-color: var(--person-2); }
-.v-map-view[data-person="3"] { border-color: var(--person-3); }
-.v-map-view[data-person="4"] { border-color: var(--person-4); }
-.v-map-cap { display: flex; flex: none; align-items: center; gap: 8px; height: 16px; color: var(--muted); font-size: var(--fs-label); }
-.v-map-cap > :first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.v-map-cap .k2 { font-family: var(--mono); }
-
-/* Empty canvas (SH-6): one .v-card centred on the canvas, never a blank window; the app stopped dims the snapshots. */
-.v-card--empty { position: absolute; left: 50%; top: 50%; width: 380px; max-width: calc(100% - 24px); gap: 10px; transform: translate(-50%, -50%); }
-.v-card--empty .a { display: flex; flex-wrap: wrap; gap: 6px; }
-.v-stopped { opacity: 0.6; }
 
 /* History's count crossfades in when a step lands (140 ms linear); the zoom menu and the minimap open from their
    corner, scale .97 to 1 and fade, 80 ms ease-out (POL-Motion); so does the people island's overflow menu. Reduced
    motion: all instant. */
 @media (prefers-reduced-motion: no-preference) {
-  .v-hist .n[data-tick] { animation: v-tick var(--dur-2) linear; }
   :is(.v-menu--zoom, .v-map) { animation: v-open var(--dur-1) var(--ease-out); }
   .v-menu--more { animation: v-open var(--dur-1) var(--ease-out); }
 }
@@ -427,16 +207,12 @@
 
 /* Keyboard focus: the kit ring (1 px paper, 2 px blue) on chrome only (E14 SY-2). */
 :is(.v-ib, .v-tb, .v-mark, .v-status, .v-av, .v-seg > *):focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.v-av--follow:focus-visible { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--live), var(--focus-ring); }
 
 /* Disabled: dimmed, no hover or press (the primary has its own disabled look above). */
 :is(.v-ib, .v-tb:not(.v-tb--primary), .v-mark, .v-seg > *):is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
 
 /* The working mark winds: the line draws out from the centre to the rim and back, the innermost tenth always drawn so
    the centre never blinks out. Reduced motion keeps it still, whole, in the spark colours (rule above). */
-@media (prefers-reduced-motion: no-preference) {
-  :is(.v-mark--working, .v-mark[data-working]) .v-mark-spiral { animation: v-wind 2.4s var(--ease-in-out) infinite; }
-}
 @keyframes v-wind {
   0%, 100% { stroke-dashoffset: calc(var(--v-mark-len) * -0.9); }
   50% { stroke-dashoffset: 0; }

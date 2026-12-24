@@ -352,7 +352,6 @@ export const removeContext = (root: string, name: string) => removeContextIn(pro
 
 export const addDraftContext = (root: string, draft: string, input: ContextInput) => addContextIn(draftContextDir(root, draft), input);
 export const listDraftContext = (root: string, draft: string) => listContextIn(draftContextDir(root, draft));
-export const removeDraftContext = (root: string, draft: string, name: string) => removeContextIn(draftContextDir(root, draft), name);
 
 /**
  * Make it real (#595 AC 3, #722): the draft's context (`from` is the folder that holds the drafts) moves into

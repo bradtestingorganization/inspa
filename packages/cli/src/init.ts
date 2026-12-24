@@ -4,7 +4,7 @@ import { runInitAgent, type InitAgentOptions } from "./init-agent.js";
 import { applyInitPlan, InitPlanStale, planInit, renderInitPlan, type InitPlan } from "./init-plan.js";
 import { inspaHere } from "./inspa-command.js";
 
-export { defaultCliRoot, INSTALL_COMMAND, installCommand, nextInstall, nextInstallCommand } from "./init-plan.js";
+export { defaultCliRoot, INSTALL_COMMAND, installCommand, nextInstall } from "./init-plan.js";
 export { applyInitPlan, InitPlanStale, planInit, renderInitPlan, type InitPlan };
 
 export { NEXT_PACKAGE };

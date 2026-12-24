@@ -19,14 +19,16 @@ export function compareSource(expected, located) {
  * Score the clicked elements. `entries`: `{ id, selector, expected, located, rendered, optional, refuse }`.
  * An optional element the page didn't render is left out; anything else that isn't exact is a miss.
  * `refuse` (#1530): an element no lookup of this mode can locate (a Server Component's, without the
- * build plugin). It must select nothing: that is `refused` and counts as right; any location is `wrong`.
+ * build plugin, in a browser whose stacks don't name the server's file). Selecting nothing is `refused` and counts as
+ * right, and so does the exact place, which Chromium's stacks give; any other location is `wrong`.
  * `accuracy` is right (exact or refused) / scored, null when nothing was scored.
  */
 export function scoreSources(entries) {
   const scored = [];
   for (const entry of entries) {
     if (!entry.rendered && entry.optional) scored.push({ ...entry, match: "skipped" });
-    else if (entry.refuse) scored.push({ ...entry, match: entry.located ? "wrong" : "refused" });
+    else if (entry.refuse)
+      scored.push({ ...entry, match: !entry.located ? "refused" : compareSource(entry.expected, entry.located) === "exact" ? "exact" : "wrong" });
     else scored.push({ ...entry, match: entry.located ? compareSource(entry.expected, entry.located) : "none" });
   }
   const counted = scored.filter((e) => e.match !== "skipped");
@@ -55,8 +57,10 @@ export function verdict(measured, expected) {
   else if (measured.firstSelectableMs == null) reasons.push("no element became selectable");
   if (measured.sources.total === 0) {
     if (!measured.error) reasons.push("no element was scored");
-  } else if (measured.sources.exact + (measured.sources.refused ?? 0) !== measured.sources.total) reasons.push(`click-to-source ${clickToSource(measured.sources)}`);
-  if (!measured.edit.success && (measured.edit.attempted || !measured.error)) reasons.push(`direct edit failed${measured.edit.error ? `: ${measured.edit.error}` : ""}`);
+  } else if (measured.sources.exact + (measured.sources.refused ?? 0) !== measured.sources.total)
+    reasons.push(`click-to-source ${clickToSource(measured.sources)}`);
+  if (!measured.edit.success && (measured.edit.attempted || !measured.error))
+    reasons.push(`direct edit failed${measured.edit.error ? `: ${measured.edit.error}` : ""}`);
   if (measured.hydration?.length) reasons.push(`the app frame logged ${measured.hydration.length} hydration error(s): ${measured.hydration[0]}`);
   const passed = reasons.length === 0;
   const outcome = expected === "fail" ? (passed ? "unexpected-pass" : "expected-fail") : passed ? "pass" : "fail";
@@ -73,7 +77,11 @@ const seconds = (ms) => (ms == null ? "-" : `${(ms / 1000).toFixed(1)}s`);
 /** One row of the table for a result. */
 export function tableRow(r) {
   const s = r.sources;
-  const edit = !r.edit.attempted ? "not tried" : r.edit.success ? "yes" : `no (file ${r.edit.fileChanged ? "yes" : "no"}, page ${r.edit.pageChanged ? "yes" : "no"})`;
+  const edit = !r.edit.attempted
+    ? "not tried"
+    : r.edit.success
+      ? "yes"
+      : `no (file ${r.edit.fileChanged ? "yes" : "no"}, page ${r.edit.pageChanged ? "yes" : "no"})`;
   const outcome = r.ticket ? `${r.outcome} (#${r.ticket})` : r.outcome;
   return [
     r.fixture,

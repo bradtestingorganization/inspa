@@ -249,6 +249,37 @@ export const takeOutCommand = defineCommand({
   response: z.object({ ok: z.literal(true), files: z.array(z.string()), notInstalled: z.string().optional() }),
 });
 
+export const publishProjectCommand = defineCommand({
+  name: "designs.publish",
+  group: "designs",
+  method: "POST",
+  path: "/api/designs/publish",
+  summary:
+    "Make a GitHub repository for a project that has none, and push the project to it. In a project Inspa started, everything made so far is committed first. With `needsGithub`, `secrets` or `problem`, nothing was sent and nothing changed.",
+  request: z.object({
+    /** `name` on the person's own account, or `organization/name`. */
+    name: z
+      .string()
+      .regex(/^([A-Za-z0-9][A-Za-z0-9_-]*\/)?[A-Za-z0-9._][A-Za-z0-9._-]{0,99}$/, "Use letters, numbers, dashes and dots in the name.")
+      .refine((v) => !/(^|\/)\.{1,2}$|\.git$/i.test(v), "Choose another name."),
+    /** Only the people it is shared with can see it. */
+    private: z.boolean(),
+    /** Send it although something in it looks like a password or a key. */
+    anyway: z.boolean().optional(),
+  }),
+  response: z.object({
+    ok: z.literal(true),
+    /** The repository's page, once the project is in it. */
+    url: z.string().optional(),
+    /** GitHub isn't connected on this computer. */
+    needsGithub: z.enum(["install", "sign-in"]).optional(),
+    /** Files that look like they hold a password or a key. */
+    secrets: z.array(z.string()).optional(),
+    /** Why it didn't work, in words. */
+    problem: z.string().optional(),
+  }),
+});
+
 export const designShotCommand = defineCommand({
   name: "designs.shot",
   group: "designs",
@@ -264,6 +295,7 @@ export type DesignsList = z.infer<typeof listDesignsCommand.response>;
 export type DesignUpdates = z.infer<typeof designUpdatesCommand.response>;
 export type DesignComparison = z.infer<typeof compareDesignsCommand.response>;
 export type PutInPlan = z.infer<typeof planPutInCommand.response>;
+export type PublishReply = z.infer<typeof publishProjectCommand.response>;
 export type PutInPicks = z.input<typeof putInCommand.request>["picks"];
 
 /** The designs commands, for `COMMANDS`. */
@@ -281,5 +313,6 @@ export const designsCommands = [
   planPutInCommand,
   putInCommand,
   takeOutCommand,
+  publishProjectCommand,
   designShotCommand,
 ];

@@ -14,7 +14,7 @@ import { endGesture, enterDraw, leaveDraw, toggleLock } from "./scene/mode.js";
 import type { Depth } from "./session.js";
 
 /** A popover hung off an island (master doc › E07 Islands; V3-05: project/zoom; V3-12: more ⋯). One at a time. */
-export type Popover = "menu" | "project-menu" | "project" | "status" | "designs" | "zoom" | "more" | "export";
+export type Popover = "menu" | "project-menu" | "project" | "status" | "designs" | "zoom" | "more" | "export" | "share";
 
 /** A sheet (master doc › E12 SF-1): one at a time, over the canvas. */
 export type SheetId = "shortcuts" | "settings" | "help" | "home" | "handoff" | "new-design" | "put-in" | "compare" | "route" | "preview";
@@ -69,7 +69,7 @@ export interface CommentTarget {
 }
 
 /** The draw tools (E16). There is no Move tool: select mode picks, drags and deletes the layers. */
-export type DrawTool = "frame" | "note" | "rect" | "ellipse" | "arrow" | "pencil" | "text";
+export type DrawTool = "frame" | "note" | "rect" | "ellipse" | "arrow" | "line" | "pencil" | "highlighter" | "eraser" | "text";
 
 /** A drawn layer as the composer and the prompt see it. */
 export interface DrawnRef {
@@ -168,7 +168,7 @@ export interface ViewState extends ViewData {
   /** The tool stays after a gesture (Pencil, or any tool locked with a double-click, ⇧ or Q). */
   drawLocked: boolean;
   /** One gesture made its layer: a one-shot tool goes back to select (`keep`: ⇧ held, the tool stays). */
-  endGesture: (keep?: boolean) => void;
+  endGesture: () => void;
   /** Leave draw mode (V, Esc, the strip's Draw key). */
   leaveDraw: () => void;
   /** Q: lock the tool in hand, or let the lock go. */
@@ -269,7 +269,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     // Every change of mode goes through scene/mode.ts. Leaving draw mode keeps the selection (the layer a gesture made
     // stays selected); only the person clears it.
     setDraw: (tool, locked) => set((s) => (tool === null ? leaveDraw(s) : enterDraw(s, tool, locked))),
-    endGesture: (keep) => set((s) => endGesture(s, keep)),
+    endGesture: () => set((s) => endGesture(s)),
     leaveDraw: () => set((s) => leaveDraw(s)),
     toggleDrawLock: () => set((s) => toggleLock(s)),
     setDrawSelection: (refs) => set(refs.length ? { drawSelection: refs, selectedNotes: [], selectedConnector: null } : { drawSelection: refs }),

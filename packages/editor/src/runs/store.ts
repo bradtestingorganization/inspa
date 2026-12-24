@@ -3,7 +3,7 @@
  * (`packages/ui/src/editor2/hostRuns.ts`); Chat lays each run over its saved message (chats.ts) and asks through
  * {@link RunsCommands}. A run holds only what an event carried.
  */
-import type { StepCheck } from "@inspa/protocol";
+import type { ReviewAsk, StepCheck } from "@inspa/protocol";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { Approval } from "./approval.js";
 
@@ -47,6 +47,8 @@ export interface Run {
   asksVersions?: boolean;
   /** The page and element it was sent about, in words ("Invoices"). */
   about?: string;
+  /** The pull request comment it was asked to fix. */
+  review?: ReviewAsk;
   /** It runs this message again, which it takes the place of. */
   replaces?: string;
   /** A failed run's one-line fix when its agent couldn't run (sign in, install, pick another model). */

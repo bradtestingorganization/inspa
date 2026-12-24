@@ -1,9 +1,9 @@
 /**
- * #445 FR-17 "Snapshot" for Next apps, end to end through {@link publishSnapshot}: a Next app is detected, exported
+ * #445 FR-17 "Snapshot" for Next apps, end to end through {@link buildSnapshot}: a Next app is detected, exported
  * with its basePath pinned to the snapshot's own `s/<id>/app`, every exported page gets the boot script (no `<base>`
  * pin), and each frame opens its route's folder. `next` isn't a workspace dependency, so the project carries a
  * stand-in `next` whose `build` loads `next.config.mjs` the way Next does and exports two pages plus the config it
- * resolved. Pushed to a local bare remote; GitHub is never called.
+ * resolved.
  */
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -11,8 +11,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { publishSnapshot, type SnapshotFrame, type SnapshotRecord, SnapshotRefusedError } from "./snapshot.js";
-import { classifyPagesSupport, type PagesSupport } from "./support.js";
+import { buildSnapshot, type SnapshotFrame } from "./snapshot.js";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, {
@@ -61,45 +60,24 @@ function nextApp(config = 'export default { reactStrictMode: true, distDir: "bui
   return root;
 }
 
-function bareRemote(): string {
-  const dir = mkdtempSync(path.join(tmpdir(), "inspa-next-remote-"));
-  dirs.push(dir);
-  const remote = path.join(dir, "site.git");
-  git(dir, "init", "-q", "--bare", remote);
-  return remote;
-}
-
+const siteUrl = "https://files.invalid/shop/";
 const frames: SnapshotFrame[] = [
   { name: "Home", route: "/" },
   { name: "About", route: "/about", search: "?state=sample" },
 ];
-const live = classifyPagesSupport({
-  owner: "acme",
-  repo: "shop",
-  private: false,
-  plan: "free",
-  pages: { buildType: "legacy", source: { branch: "inspa-pages", path: "/" }, htmlUrl: "https://acme.github.io/shop/" },
-});
-const pagesOff = classifyPagesSupport({ owner: "acme", repo: "shop", private: false, plan: "free", pages: null });
 
-describe("publishSnapshot for a Next app", () => {
+describe("buildSnapshot for a Next app", () => {
   it("exports under the snapshot's own path, boots every page and opens each route's folder", async () => {
     const root = nextApp();
-    const remote = bareRemote();
-    const r = await publishSnapshot({ root, remote, title: "Shop", frames, publicAcknowledged: true, support: live, id: "nextsnap1" });
+    const r = await buildSnapshot({ root, siteUrl, frames, id: "nextsnap1" });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.url).toBe("https://acme.github.io/shop/s/nextsnap1/");
-    const show = (f: string) => git(remote, "show", `inspa-pages:s/nextsnap1/${f}`);
+    const show = (f: string) => String(r.files.find((x) => x.path === f)!.data);
     const config = JSON.parse(show("app/config.json")) as Record<string, unknown>;
     expect(config).toMatchObject({ output: "export", basePath: "/shop/s/nextsnap1/app", assetPrefix: "/shop/s/nextsnap1/app", reactStrictMode: true });
     expect(config.distDir).toBeUndefined();
-    const record = JSON.parse(show("snapshot.json")) as SnapshotRecord;
-    expect(record.kind).toBe("next");
-    expect(record.frames.map((f) => f.page)).toEqual(["index.html", "about/index.html"]);
-    const viewer = show("index.html");
-    expect(viewer).toContain('src="app/"');
-    expect(viewer).toContain('src="app/about/?state=sample"');
+    expect(r.kind).toBe("next");
+    expect(r.pages.map((p) => p.src)).toEqual(["app/", "app/about/?state=sample"]);
     for (const page of ["app/index.html", "app/about/index.html"]) {
       const html = show(page);
       expect(html).toContain("data-inspa-snapshot");
@@ -111,55 +89,22 @@ describe("publishSnapshot for a Next app", () => {
     expect(show("app/index.html")).not.toContain("not the app");
   });
 
-  it("with Pages off, takes the repo's default site address for the basePath", async () => {
-    const root = nextApp();
-    const remote = bareRemote();
-    const support = { ...pagesOff } as PagesSupport & { siteUrl?: string };
-    delete support.siteUrl;
-    const r = await publishSnapshot({
-      root,
-      remote,
-      title: "Shop",
-      frames: [frames[0]!],
-      publicAcknowledged: true,
-      support,
-      repo: { owner: "acme", repo: "shop" },
-      id: "nextsnap2",
-    });
-    expect(r.ok).toBe(true);
-    const config = JSON.parse(git(remote, "show", "inspa-pages:s/nextsnap2/app/config.json")) as Record<string, unknown>;
-    expect(config.basePath).toBe("/shop/s/nextsnap2/app");
-  });
-
-  it("blocks a value the config's env puts in the bundle, whatever its name, and nothing is pushed", async () => {
+  it("blocks a value the config's env puts in the bundle, whatever its name", async () => {
     // Next inlines config.env into the client bundle; a server-only name (no NEXT_PUBLIC_) still ships.
     const value = `srv${randomBytes(12).toString("hex")}`;
     const root = nextApp(`export default { env: { SERVER_TOKEN: ${JSON.stringify(value)}, MODE: "prod" } };\n`);
-    const remote = bareRemote();
-    const r = await publishSnapshot({ root, remote, title: "Shop", frames, publicAcknowledged: true, support: live, env: new Map() });
+    const r = await buildSnapshot({ root, siteUrl, frames, env: new Map() });
     expect(r.ok).toBe(false);
-    if (r.ok || r.reason !== "scan") throw new Error("expected a scan block");
+    if (r.ok) throw new Error("expected a scan block");
     expect(r.findings.map((f) => f.file)).toContain("app/_next/static/app.js");
     // Every hit is the token; a short value ("prod") identifies nothing and is not searched for.
     expect(r.findings.every((f) => f.what === "built env value SERVER_TOKEN (next.config env)")).toBe(true);
     expect(r.message).toContain("SERVER_TOKEN (next.config env)");
     expect(r.message).not.toContain(value);
-    expect(() => git(remote, "rev-parse", "inspa-pages")).toThrow();
   });
 
-  it("refuses before building when the site's address can't be known", async () => {
+  it("refuses a frame on a route the export has no page for", async () => {
     const root = nextApp();
-    const remote = bareRemote();
-    await expect(publishSnapshot({ root, remote, title: "Shop", frames, publicAcknowledged: true })).rejects.toThrow(SnapshotRefusedError);
-    expect(() => git(remote, "rev-parse", "inspa-pages")).toThrow();
-  });
-
-  it("refuses a frame on a route the export has no page for, before anything is pushed", async () => {
-    const root = nextApp();
-    const remote = bareRemote();
-    await expect(
-      publishSnapshot({ root, remote, title: "Shop", frames: [{ name: "Invoice", route: "/invoices/42" }], publicAcknowledged: true, support: live }),
-    ).rejects.toThrow(/no page for \/invoices\/42/);
-    expect(() => git(remote, "rev-parse", "inspa-pages")).toThrow();
+    await expect(buildSnapshot({ root, siteUrl, frames: [{ name: "Invoice", route: "/invoices/42" }] })).rejects.toThrow(/no page for \/invoices\/42/);
   });
 });

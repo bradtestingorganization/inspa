@@ -10,7 +10,7 @@ import type { EditorCommands } from "./stores.js";
 import type { ViewStore } from "./view.js";
 import type { Region } from "./focus.js";
 
-export { escRung, nextRegion, routeKey, type EscRung, type EscState, type KeyAction, type KeyFocus, type Region } from "./focus.js";
+export { nextRegion, type Region } from "./focus.js";
 
 /** A focused text field (or anything editable) owns the keyboard. */
 export function isTextField(t: EventTarget | null): boolean {
@@ -97,6 +97,25 @@ export const SHORTCUT_GROUPS: ReadonlyArray<{
       { label: "Lock from agents", keys: ["L"] },
       { label: "Undo · redo", keys: ["⌘Z", "⌘⇧Z"] },
       { label: "Open in code editor", keys: ["⌘O"] },
+    ],
+  },
+  {
+    title: "Drawing",
+    region: "canvas",
+    rows: [
+      { label: "Screen · rectangle · circle", keys: ["F", "R", "O"] },
+      { label: "Arrow · line", keys: ["L", "⇧L"] },
+      { label: "Pencil · highlighter · eraser", keys: ["P", "⇧P", "⇧E"] },
+      { label: "Text", keys: ["T"] },
+      { label: "Keep the tool", keys: ["Q"] },
+      { label: "Straight, square or in line (hold)", keys: ["⇧"] },
+      { label: "From the center · move a copy (hold)", keys: ["⌥"] },
+      { label: "No snapping (hold)", keys: ["⌘"] },
+      { label: "Move it while you draw it (hold)", keys: ["Space"] },
+      { label: "Copy · paste a look", keys: ["⌥⌘C", "⌥⌘V"] },
+      { label: "Forward · backward", keys: ["⌘]", "⌘["] },
+      { label: "Group · ungroup", keys: ["⌘G", "⇧⌘G"] },
+      { label: "See-through", keys: ["1", "to", "0"] },
     ],
   },
   {

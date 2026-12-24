@@ -290,6 +290,13 @@ body {
       ]);
     });
 
+    it("reads any stylesheet's :root in an app with no token file at all", () => {
+      put("src/index.css", `:root { --brand: #f00; }\n.card { --card-pad: 8px; }\n`);
+      expect(discoverTokens(dir).tokens).toEqual([{ name: "--brand", value: "#f00", file: "src/index.css" }]);
+      put("src/tokens.css", `:root { --ink: #111; }\n`);
+      expect(discoverTokens(dir).files).toEqual(["src/tokens.css"]);
+    });
+
     it("reads a plain (no Tailwind) globals.css in src/app, styles and src/styles", () => {
       put("src/app/globals.css", `:root { --brand: #f00; }\n.card { --card-pad: 8px; }\n[data-theme="dark"] { --brand: #900; }\n`);
       put("styles/globals.css", `:root { --gap: 4px; }\n`);

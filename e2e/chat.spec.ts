@@ -158,13 +158,14 @@ test("Stop ends the message; one sent meanwhile waits its turn and can be cancel
   await expect(entry(page, "Quieter header").last().getByTestId("chat-changes")).toBeVisible({ timeout: 90_000 });
 });
 
-test("a message that waits its turn stays in the new chat it was sent from", async ({ page }) => {
+test("a message in a new chat runs beside the first and stays in its own chat", async ({ page }) => {
   hold!.hold();
   await say(page, "Lighter sidebar");
   await expect(entry(page, "Lighter sidebar")).toHaveAttribute("data-status", "working", { timeout: 10_000 });
   await page.getByTestId("chat-new").click();
   await say(page, "Rounder cards");
-  await expect(entry(page, "Rounder cards")).toHaveAttribute("data-status", "queued");
+  await expect(entry(page, "Rounder cards")).toHaveAttribute("data-status", "working", { timeout: 30_000 });
+  await expect(entry(page, "Lighter sidebar")).toHaveCount(0);
   await expect(page.getByTestId("chat-title")).not.toHaveText(/header|sidebar/i);
   const rows = page.getByTestId("chat-row");
   await page.getByTestId("chat-list-open").click();

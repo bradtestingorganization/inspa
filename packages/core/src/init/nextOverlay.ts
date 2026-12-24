@@ -14,7 +14,7 @@
  * positions; a shape it does not recognise is refused with a reason, and the caller prints the lines
  * to paste (`inspaScriptManual`). Pure functions.
  */
-import ts from "typescript";
+import ts = require("typescript");
 import { applyConfigEdits, configLineEnding, configLineIndent, configSyntaxErrorCount, unwrapConfigExpression, type ConfigTextEdit } from "./configSyntax.js";
 
 /** The module `<InspaScript />` is imported from. */
@@ -65,7 +65,8 @@ function topLevelBinding(sf: ts.SourceFile, name: string): ts.Node | undefined {
   for (const stmt of sf.statements) {
     if ((ts.isFunctionDeclaration(stmt) || ts.isClassDeclaration(stmt)) && stmt.name?.text === name) return stmt;
     if (ts.isVariableStatement(stmt)) {
-      for (const decl of stmt.declarationList.declarations) if (ts.isIdentifier(decl.name) && decl.name.text === name && decl.initializer) return decl.initializer;
+      for (const decl of stmt.declarationList.declarations)
+        if (ts.isIdentifier(decl.name) && decl.name.text === name && decl.initializer) return decl.initializer;
     }
   }
   return undefined;
@@ -103,7 +104,11 @@ function defaultComponent(sf: ts.SourceFile): FunctionLike | string {
   const found: ts.Node[] = [];
   for (const stmt of sf.statements) {
     if (ts.isExportAssignment(stmt) && !stmt.isExportEquals) found.push(stmt.expression);
-    else if ((ts.isFunctionDeclaration(stmt) || ts.isClassDeclaration(stmt)) && (ts.getModifiers(stmt) ?? []).some((m) => m.kind === ts.SyntaxKind.DefaultKeyword)) found.push(stmt);
+    else if (
+      (ts.isFunctionDeclaration(stmt) || ts.isClassDeclaration(stmt)) &&
+      (ts.getModifiers(stmt) ?? []).some((m) => m.kind === ts.SyntaxKind.DefaultKeyword)
+    )
+      found.push(stmt);
     else if (ts.isExportDeclaration(stmt) && stmt.exportClause && ts.isNamedExports(stmt.exportClause)) {
       for (const el of stmt.exportClause.elements) {
         if (el.name.text !== "default" || stmt.moduleSpecifier) continue;
@@ -199,7 +204,10 @@ function appEdits(src: string, sf: ts.SourceFile, fn: FunctionLike, eol: string)
     walkOwn(fn, (node) => {
       if (ts.isReturnStatement(node)) returns.push(node);
     });
-    if (returns.length !== 1) return returns.length === 0 ? "Could not find what the App component returns." : "The App component has more than one `return`, so it can't be edited safely.";
+    if (returns.length !== 1)
+      return returns.length === 0
+        ? "Could not find what the App component returns."
+        : "The App component has more than one `return`, so it can't be edited safely.";
     returned = returns[0]!.expression;
   }
   const root = returned ? unwrapConfigExpression(returned) : undefined;
@@ -241,7 +249,12 @@ function importEdit(src: string, sf: ts.SourceFile, eol: string): ConfigTextEdit
   const line = `import { ${NAME} } from ${quote}${NEXT_CLIENT_PACKAGE}${quote}${semi}`;
   if (last) return { pos: last.getEnd(), end: last.getEnd(), text: `${eol}${line}` };
   // No imports: after the directives (`"use client"`), else before the first statement, below the file's opening comments.
-  const directives = sf.statements.filter((s, i) => ts.isExpressionStatement(s) && ts.isStringLiteral(s.expression) && sf.statements.slice(0, i).every((p) => ts.isExpressionStatement(p) && ts.isStringLiteral(p.expression)));
+  const directives = sf.statements.filter(
+    (s, i) =>
+      ts.isExpressionStatement(s) &&
+      ts.isStringLiteral(s.expression) &&
+      sf.statements.slice(0, i).every((p) => ts.isExpressionStatement(p) && ts.isStringLiteral(p.expression)),
+  );
   const afterDirectives = directives.at(-1);
   if (afterDirectives) return { pos: afterDirectives.getEnd(), end: afterDirectives.getEnd(), text: `${eol}${line}` };
   const at = sf.statements[0]?.getStart(sf) ?? 0;
@@ -276,6 +289,9 @@ export function addInspaScript(input: string, host: InspaScriptHost, filename = 
   return {
     changed: true,
     source,
-    edits: [`added \`${imported.text.trim()}\``, host === "layout" ? `added \`<${NAME} />\` at the end of \`<body>\`` : `added \`<${NAME} />\` after what the App renders`],
+    edits: [
+      `added \`${imported.text.trim()}\``,
+      host === "layout" ? `added \`<${NAME} />\` at the end of \`<body>\`` : `added \`<${NAME} />\` after what the App renders`,
+    ],
   };
 }

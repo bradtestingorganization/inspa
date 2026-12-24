@@ -32,7 +32,7 @@
  * statement (with nested blocks folded) and each JSX attribute or expression only one side has.
  */
 import { isTokenFile } from "@inspa/agents";
-import ts from "typescript";
+import ts = require("typescript");
 
 // moved to @inspa/agents with the leases that need it (#200); re-exported so callers are unchanged.
 export { isTokenFile };

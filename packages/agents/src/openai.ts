@@ -43,6 +43,7 @@ import { splitHeadline } from "./headline.js";
 import { isInside, resolveInside } from "./paths.js";
 import { AgentError, withAgentErrors } from "./errors.js";
 import { ProviderConfigError, providerEnv, providerFor, type AgentProviderConfig, type CodexProviderConfig } from "./provider.js";
+import { codexExtraServers, type ExtraServer } from "./extra-servers.js";
 import { codexLookServer, LOOK_TURNS, type LookServer } from "./look-tools.js";
 import { OPEN_MAX_TURNS, runWithModes, SCOPED_MAX_TURNS, ScopedRunIncomplete, type ModeAttempt } from "./mode.js";
 import { throwIfAborted } from "./adapter.js";
@@ -177,7 +178,9 @@ export interface CodexClientOptions {
   /** `CODEX_CONFIG` (`CODEX_GUEST_CONFIG` for a guest's run, #240), plus the Azure `model_provider` (#241). */
   config: (typeof CODEX_CONFIG | typeof CODEX_GUEST_CONFIG | ((typeof CODEX_CONFIG | typeof CODEX_GUEST_CONFIG) & CodexProviderConfig)) & {
     /** Inspa's looking tools, for a run (look-tools.ts). */
-    mcp_servers?: ReturnType<typeof codexLookServer>;
+    mcp_servers?: Record<string, object>;
+    /** What a command Codex runs doesn't see. */
+    shell_environment_policy?: { inherit?: string; exclude?: string[] };
     /** Codex's own Windows sandbox, when the user never picked one. */
     windows?: { sandbox: "elevated" };
   };
@@ -283,6 +286,9 @@ function codexVersion(exe: string): Promise<string> {
     execFile(exe, ["--version"], { timeout: 5000 }, (err, stdout) => done(err ? "" : String(stdout)));
   });
 }
+
+const cleanEnv = (env: Record<string, string | undefined>): Record<string, string> =>
+  Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => e[1] !== undefined));
 
 async function loadCodex(options: CodexClientOptions): Promise<CodexLike> {
   try {
@@ -533,7 +539,14 @@ export class OpenAIAgent implements AgentAdapter {
    * A Codex thread for one run (#241: its client is built on every run, so the provider and the env are read fresh).
    * Throws the saved provider's plain fix when it can't be used.
    */
-  private async thread(cwd: string, mode: "edit" | "plan", sandbox?: RunSandbox, look?: LookServer, canAsk = false): Promise<CodexThreadLike> {
+  private async thread(
+    cwd: string,
+    mode: "edit" | "plan",
+    sandbox?: RunSandbox,
+    look?: LookServer,
+    canAsk = false,
+    servers?: readonly ExtraServer[],
+  ): Promise<CodexThreadLike> {
     const bad = this.options.providerError;
     if (bad) throw new AgentError(bad.message, "auth", "openai", bad.fix, { cause: bad });
     let options: CodexClientOptions;
@@ -560,6 +573,18 @@ export class OpenAIAgent implements AgentAdapter {
       options = { ...options, config: config as CodexClientOptions["config"], configOverrides: profile };
     }
     if (look && sandbox === undefined) options = { ...options, config: { ...options.config, mcp_servers: codexLookServer(look, canAsk) } };
+    if (servers?.length && sandbox === undefined) {
+      const extra = codexExtraServers(servers);
+      options = {
+        ...options,
+        config: {
+          ...options.config,
+          mcp_servers: { ...options.config.mcp_servers, ...extra.mcp_servers },
+          shell_environment_policy: { exclude: Object.keys(extra.env) },
+        },
+        env: { ...(options.env ?? cleanEnv(this.options.env ?? process.env)), ...extra.env },
+      };
+    }
     const codex = this.options.createCodex ? this.options.createCodex(options) : await loadCodex(options);
     return codex.startThread(codexThreadOptions(cwd, mode, this.model, useProfile));
   }
@@ -587,10 +612,10 @@ export class OpenAIAgent implements AgentAdapter {
     const emit = opts.onEvent ?? (() => {});
     const scoped = attempt.mode === "scoped" && !!attempt.files;
     const maxTurns = scoped
-      ? Math.min(SCOPED_MAX_TURNS + (opts.look ? LOOK_TURNS : 0), this.options.maxTurns ?? Infinity)
+      ? Math.min(SCOPED_MAX_TURNS + (opts.look ? LOOK_TURNS : 0) + (opts.servers?.length ? LOOK_TURNS : 0), this.options.maxTurns ?? Infinity)
       : (this.options.maxTurns ?? OPEN_MAX_TURNS);
     const prompt: EditPromptOptions = { ...(scoped ? { scopedFiles: attempt.files! } : {}), ...(attempt.retry ? { retry: attempt.retry } : {}) };
-    const thread = await this.thread(opts.cwd, "edit", task.sandbox, opts.look, !!opts.ask);
+    const thread = await this.thread(opts.cwd, "edit", task.sandbox, opts.look, !!opts.ask, opts.servers);
     emit({ type: "status", message: `OpenAI Codex: working on ${formatSourceLabel(task.context.target)}` });
     const {
       answer,

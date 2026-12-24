@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { TOKEN_HEADER } from "./guard.js";
-import { parseSelectionBody, readServerInfo, removeServerInfo, serverInfoPath, writeServerInfo } from "./selection-api.js";
+import { readServerInfo, removeServerInfo, serverInfoPath, writeServerInfo } from "./selection-api.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 
 const fakeUi = fileURLToPath(new URL("../test/fixtures/fake-ui/", import.meta.url));
@@ -53,14 +53,6 @@ describe("/api/selection (#591)", () => {
     server = await startInspaServer({ uiDir: fakeUi, appUrl: "http://x/", port: 0 });
     const res = await fetch(new URL("/api/selection", server.url), { method: "PUT", headers: { "content-type": "application/json" }, body: "null" });
     expect(res.status).toBe(403);
-  });
-
-  it("parseSelectionBody drops empty optionals and the primary from also", () => {
-    expect(parseSelectionBody({ src: " a.tsx:1:2 ", component: "", also: null }, () => new Date(0))).toEqual({
-      src: "a.tsx:1:2",
-      also: [],
-      updatedAt: "1970-01-01T00:00:00.000Z",
-    });
   });
 });
 

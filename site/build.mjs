@@ -22,7 +22,7 @@ const REPO = "https://github.com/bradtestingorganization/inspa";
 const SECTIONS = [
   { title: "Start here", pages: ["index", "quickstart", "install", "supported-apps"] },
   { title: "Using inspa", pages: ["canvas", "edit-by-hand", "chat", "versions", "prototypes", "draw-and-comment", "library", "designs", "export"] },
-  { title: "Your AI", pages: ["agents", "skills", "mcp"] },
+  { title: "Your AI", pages: ["agents", "skills", "mcp-servers", "mcp"] },
   { title: "Reference", pages: ["shortcuts", "cli", "troubleshooting", "security"] },
 ];
 /** Built and linked to, but not in the menu. */

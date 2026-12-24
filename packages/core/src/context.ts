@@ -484,6 +484,7 @@ export function parseJsonTokens(json: unknown): ThemedToken[] {
  * then the `@theme` tokens of Tailwind v4 stylesheets (#749, see tailwind-tokens.ts),
  * then the `:root` / theme custom properties of a Next.js `globals.css` under `app/`,
  * `src/app/`, `styles/` or `src/styles/` (#1217; a file with none is not used).
+ * An app with none of these (a Vite starter's `index.css`) has its other stylesheets' `:root` and theme properties read.
  * Tokens are deduplicated by name; the first file wins. CSS files are read
  * per theme (#747, ./token-themes.ts): `value` is the base (`:root`) value
  * whatever the block order, and `themes` holds the dark / other theme values.
@@ -518,6 +519,10 @@ export function discoverTokens(root: string, config: InspaConfig = {}): TokenSet
     const globals = all.filter((f) => GLOBALS_CSS.has(toPosix(path.relative(root, f))) && !explicit.has(f));
     nextGlobals = new Set(globals);
     files = [...css, ...json, ...tw, ...globals.filter((f) => !tailwind.has(f))];
+    if (!files.length) {
+      files = all.filter((f) => f.endsWith(".css"));
+      nextGlobals = new Set(files);
+    }
     // TK-4 (#1693): configured sources and generated files are token files too, wherever they are.
     for (const rel of [...(config.tokenGenerated ?? []), ...(config.tokenSource ?? [])]) {
       const abs = resolveInsideRoot(root, rel);

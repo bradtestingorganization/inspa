@@ -26,7 +26,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path, { join } from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { AssetError, type AssetUpload, detectAssetsFolder, parseAssetUpload, prepareAsset, writeAsset } from "../assets.js";
 import { resolveInsideRoot } from "../context.js";
 import { buildFileDiff, type FileDiff } from "./diff.js";
@@ -147,7 +147,14 @@ function usedElsewhere(sf: ts.SourceFile, name: string, skip: ts.Node): boolean 
 /** The default import that binds `name` (`import name from "…"`), if that's what it is. */
 function defaultImportOf(sf: ts.SourceFile, name: string): ts.ImportDeclaration | undefined {
   for (const st of sf.statements) {
-    if (ts.isImportDeclaration(st) && st.importClause && !st.importClause.isTypeOnly && st.importClause.name?.text === name && ts.isStringLiteral(st.moduleSpecifier)) return st;
+    if (
+      ts.isImportDeclaration(st) &&
+      st.importClause &&
+      !st.importClause.isTypeOnly &&
+      st.importClause.name?.text === name &&
+      ts.isStringLiteral(st.moduleSpecifier)
+    )
+      return st;
   }
   return undefined;
 }
@@ -155,7 +162,8 @@ function defaultImportOf(sf: ts.SourceFile, name: string): ts.ImportDeclaration 
 /** The binding of an existing default import of `spec`, so a second element reuses it. */
 function existingImportOf(sf: ts.SourceFile, spec: string): string | undefined {
   for (const st of sf.statements) {
-    if (ts.isImportDeclaration(st) && st.importClause?.name && ts.isStringLiteral(st.moduleSpecifier) && st.moduleSpecifier.text === spec) return st.importClause.name.text;
+    if (ts.isImportDeclaration(st) && st.importClause?.name && ts.isStringLiteral(st.moduleSpecifier) && st.moduleSpecifier.text === spec)
+      return st.importClause.name.text;
   }
   return undefined;
 }
@@ -188,7 +196,11 @@ interface Found {
 function find(code: string, file: string, target: { line: number; column: number }): Found {
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
   const el = findJsxElement(sf, target.line, target.column);
-  if (!el) throw new ReplaceImageError("not-found", `No JSX element starts at ${file}:${target.line}:${target.column}; the file may have changed. Reload the app and try again.`);
+  if (!el)
+    throw new ReplaceImageError(
+      "not-found",
+      `No JSX element starts at ${file}:${target.line}:${target.column}; the file may have changed. Reload the app and try again.`,
+    );
   const opening = ts.isJsxElement(el) ? el.openingElement : el;
   const tag = opening.tagName.getText(sf);
   let attr: ts.JsxAttribute | undefined;

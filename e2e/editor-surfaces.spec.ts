@@ -326,9 +326,11 @@ test("SF-8: the drag shield: an open page gives up the pointer while files are d
 
 /**
  * A point on the invoice table inside the frame's page, on screen: an element for sure, wherever earlier tests left the
- * camera (the frame's middle can fall on bare page). The frame's middle when the page has no table.
+ * camera (the frame's middle can fall on bare page). The frame's middle when the page has no table. Read once the camera
+ * holds still: on a first open it still moves, and the point would be on the page's heading by the time of the drag.
  */
 async function onTable(frame: Locator) {
+  await settled(frame.page());
   const f = await box(frame);
   const table = frame.frameLocator("iframe").first().locator("table").first();
   await expect(table).toBeVisible({ timeout: 20_000 });

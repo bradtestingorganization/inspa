@@ -3,7 +3,7 @@ import type { RequestImage } from "../images.js";
 import type { AssetUploadRequest } from "../assets.js";
 import type { MultiEditSelection } from "../protocol.js";
 import type { DrawnMark } from "@inspa/editor";
-import type { DesignFinding, FileDiff as ProtocolFileDiff } from "@inspa/protocol";
+import type { DesignFinding, FileDiff as ProtocolFileDiff, ReviewAsk } from "@inspa/protocol";
 import { ApiError, readJson, type Http } from "./http.js";
 import { noteOwnEdit } from "./source-rev.js";
 
@@ -48,6 +48,8 @@ export interface EditRequest {
   marks?: DrawnMark[];
   /** Plan first (#736): the plan the designer approved; the agent carries it out in this edit. */
   plan?: { steps: string[]; answers?: Array<{ question: string; answer: string }> };
+  /** The pull request comment it asks to fix. */
+  review?: ReviewAsk;
   /** RN-10 (#443): when the agent's step fails, the server sends it back once with the error before the failure card. */
   oneFix?: boolean;
   /** The agent works in its own copy of the app, beside what else is going; its change lands when it is done. */

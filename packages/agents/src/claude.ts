@@ -55,6 +55,7 @@ import type { QueryFn, SdkUserMessage } from "./claude-sdk.js";
 import { StartMarks } from "./claude-marks.js";
 import { askServer, type AskSdk } from "./claude-ask.js";
 import { defaultWarmPool, WarmFailure, type StartupFn, type WarmPool } from "./claude-warm.js";
+import { claudeExtraServers, extraKey, type ExtraServer } from "./extra-servers.js";
 import { claudeLookServer, LOOK_TURNS, type LookServer } from "./look-tools.js";
 import { OPEN_MAX_TURNS, runWithModes, SCOPED_MAX_TURNS, SCOPED_TOOLS, ScopedRunIncomplete, WIDER_MARKER, type ModeAttempt } from "./mode.js";
 import type { AgentAdapter, EditResult, EditTask, RunOptions, SessionPrimer } from "./adapter.js";
@@ -250,12 +251,12 @@ export class ClaudeAgent implements AgentAdapter {
    * Warm agent (#1371): the designer selected something, so start the Claude Code process now
    * (no model call) and keep it for the edits that follow. Never throws.
    */
-  prepare(opts: { cwd: string; primer?: () => SessionPrimer; look?: LookServer }): void {
+  prepare(opts: { cwd: string; primer?: () => SessionPrimer; look?: LookServer; servers?: readonly ExtraServer[] }): void {
     if (!this.warmEnabled) return;
-    void this.startWarm(opts.cwd, opts.primer, opts.look).catch(() => undefined);
+    void this.startWarm(opts.cwd, opts.primer, opts.look, opts.servers).catch(() => undefined);
   }
 
-  private async startWarm(cwd: string, primer?: () => SessionPrimer, look?: LookServer): Promise<void> {
+  private async startWarm(cwd: string, primer?: () => SessionPrimer, look?: LookServer, servers?: readonly ExtraServer[]): Promise<void> {
     const env = this.childEnv();
     // An injected startup (tests) prepares the pool in this same tick, before any await: a run that
     // follows prepare() at once must find the session (#1371). Only the real SDK is loaded here.
@@ -272,6 +273,7 @@ export class ClaudeAgent implements AgentAdapter {
       ...(hasAsk ? { askServer: (current: () => RunOptions["ask"] | undefined) => askServer(sdk as AskSdk, current) } : {}),
       primer,
       ...(look ? { look } : {}),
+      ...(servers?.length ? { servers } : {}),
       idleMs: this.options.warmIdleMs,
       firstMessageMs: this.options.warmFirstMessageMs,
     });
@@ -281,12 +283,12 @@ export class ClaudeAgent implements AgentAdapter {
   private async attempt(task: EditTask, attempt: ModeAttempt, opts: RunOptions): Promise<EditResult> {
     const maxTurns =
       attempt.mode === "scoped"
-        ? Math.min(SCOPED_MAX_TURNS + (opts.look ? LOOK_TURNS : 0), this.options.maxTurns ?? Infinity)
+        ? Math.min(SCOPED_MAX_TURNS + (opts.look ? LOOK_TURNS : 0) + (opts.servers?.length ? LOOK_TURNS : 0), this.options.maxTurns ?? Infinity)
         : (this.options.maxTurns ?? OPEN_MAX_TURNS);
     // Options run cold in their own worktrees.
     // A guest's run (#240) runs cold too: its process gets the guest env, which a kept-alive process does not have.
     const warmable = this.warmEnabled && task.variant === undefined && task.sandbox === undefined;
-    const session = warmable ? this.pool.take(opts.cwd, this.options.model, this.warmProviderKey, task.chat) : undefined;
+    const session = warmable ? this.pool.take(opts.cwd, this.options.model, this.warmProviderKey, task.chat, extraKey(opts.servers)) : undefined;
     if (session) {
       try {
         const done = await session.run(task, attempt, opts, { maxTurns });
@@ -324,6 +326,7 @@ export class ClaudeAgent implements AgentAdapter {
       stopped: () => abortController.signal.aborted,
       scope,
       sandbox: task.sandbox,
+      servers: opts.servers,
       beforeWrite: opts.beforeWrite,
       afterWrite: opts.afterWrite,
     });
@@ -352,6 +355,12 @@ export class ClaudeAgent implements AgentAdapter {
     // A guest's run keeps its own short env; the service's address, key and model are all it adds.
     else if (this.options.service) options.env = { ...(options.env as Record<string, string>), ...serviceVars(this.options.service, this.options.model ?? "") };
     if (opts.look && task.sandbox === undefined) options.mcpServers = claudeLookServer(opts.look);
+    if (opts.servers?.length && task.sandbox === undefined) {
+      const extra = claudeExtraServers(opts.servers);
+      options.mcpServers = { ...(options.mcpServers as object | undefined), ...extra.mcpServers };
+      options.disallowedTools = [...(options.disallowedTools as string[]), ...extra.disallowedTools];
+      options.env = { ...((options.env as Record<string, string> | undefined) ?? this.options.env ?? process.env), ...extra.env };
+    }
     // RN-6: a run that can ask the designer (an editor run) gets the in-process ask_designer tool.
     if (opts.ask && task.sandbox === undefined && !this.options.query) {
       const sdk = await loadSdk();

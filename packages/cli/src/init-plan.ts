@@ -88,11 +88,6 @@ export function installCommand(cliRoot: string = defaultCliRoot(), manager: Pack
   return packageInstallCommand(PLUGIN_PACKAGE, "vite-plugin", cliRoot, manager);
 }
 
-/** The command that installs @inspa/next as a linked folder or from the registry (see `packageInstallCommand`). */
-export function nextInstallCommand(cliRoot: string, manager: PackageManager = "npm"): string {
-  return packageInstallCommand(NEXT_PACKAGE, "next", cliRoot, manager);
-}
-
 /** How to install @inspa/next: the commands to run in order, and one sentence about them when they need it. */
 export interface NextInstall {
   /** The commands, one per line (one command, or two when the checkout is packed first). */

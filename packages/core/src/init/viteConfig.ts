@@ -15,7 +15,7 @@
  * only". There the plugins array gets `import("...").then((m) => m.default())`, which Vite accepts
  * (a plugin may be a promise) and which is valid in every module system.
  */
-import ts from "typescript";
+import ts = require("typescript");
 import {
   applyConfigEdits,
   configLineEnding,
@@ -298,9 +298,7 @@ export function addInspaPlugin(input: string, options: AddPluginOptions = {}): A
   const obj = findConfigObject(sf);
   if (!obj) {
     if ((existingName && hasCallTo(sf, existingName)) || hasDynamicImport(sf)) return already();
-    return fail(
-      "Could not find a `defineConfig({ ... })`, `export default { ... }` or `module.exports = { ... }` object to edit (is the config a function?).",
-    );
+    return fail("Could not find a `defineConfig({ ... })`, `export default { ... }` or `module.exports = { ... }` object to edit (is the config a function?).");
   }
 
   const plugins = findPlugins(obj);

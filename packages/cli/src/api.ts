@@ -101,7 +101,8 @@ import type { EventBus } from "./event-bus.js";
 import { BodyTooLargeError, readBody, sendJson } from "./http.js";
 import { handoffIdProblem } from "./handoff-body.js";
 import type { GithubAccount } from "./github-account.js";
-import { githubPrReader, githubRunner } from "./github-runner.js";
+import { githubPrReader, githubReviewReader, githubRunner } from "./github-runner.js";
+import { createReviews } from "./reviews-api.js";
 import { createHandoffStatus } from "./handoff-status.js";
 import { readSessionHandoffBody, SessionHandoffBodyError, type SessionHandoffBody } from "./session-handoff-body.js";
 import { parseChatId, parseOpenTarget, parsePlanFiles, parseRoute, parseShotView, shotConditions, shotUrl, type OpenTarget } from "./edit-routes/request.js";
@@ -178,6 +179,8 @@ export interface VariantsApiOptions {
   basePreview?: BasePreviewFn;
   /** Reads the state of a session's PR for Create PR. Default: `gh`; null never asks. */
   prReader?: core.PrReader | null;
+  /** Reads the comments on a session's PR. Default: `gh`, and null where `prReader` is null. */
+  reviewReader?: core.ReviewReader | null;
   /** The GitHub sign-in that Create PR offers. Default: the one this computer has. */
   github?: GithubAccount;
   /** Branch the session handoff PR targets. Default: the checked-out branch, else `main`. */
@@ -1294,6 +1297,12 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     ...(opts.github ? { github: opts.github } : {}),
   });
 
+  const reviews = createReviews({
+    session: () => opts.session?.current() ?? undefined,
+    openedFrom: async () => (await pullRequestOfBranch())?.existingPr?.url,
+    read: opts.reviewReader ?? (opts.prReader === null ? null : githubReviewReader()),
+  });
+
   /** The base branch a session handoff targets: `opts.baseRef`, else the checked-out branch, else `main`. */
   async function sessionBaseRef(): Promise<string> {
     if (opts.baseRef) return opts.baseRef;
@@ -1461,7 +1470,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       await sendShot(path, res);
       return true;
     }
-    if (await handoffStatus.handle(req, res, path)) return true;
+    if ((await handoffStatus.handle(req, res, path)) || (await reviews.handle(req, res, path))) return true;
     const handlers: Record<string, (body: Record<string, unknown>) => Promise<unknown>> = {
       "/api/session/handoff": postSessionHandoff,
       "/api/variants": postVariants,

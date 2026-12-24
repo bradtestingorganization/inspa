@@ -28,4 +28,7 @@ it("says a run of steps in a few lines with no file, tool or command names", () 
   expect(stepLines(steps).map((l) => l.text)).toEqual(["Looked at the Invoices page and the status pill", "Changed the status pill", "Ran a quick check"]);
   expect(stepLines(steps.slice(0, 6), true).at(-1)!.text).toBe("Changing the status pill");
   expect(stepLines([{ at: "", activity: "Grep" }], true)[0]!.text).toBe("Looking at your app");
+  // An added MCP server, as Claude Code and as Codex name it.
+  const servers = ["mcp__my_our_notes__search_pages", "my_linear: list_issues"].map((activity) => ({ at: "", activity }));
+  expect(stepLines(servers)).toEqual([{ kind: "use", text: "Used Our notes and Linear" }]);
 });

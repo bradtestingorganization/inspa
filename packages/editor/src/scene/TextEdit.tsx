@@ -1,39 +1,70 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Layer } from "@inspa/protocol";
 import type { Pt } from "./draw.js";
+import { NOTE_FILL, noteLook, textLook } from "./SceneView.js";
 
 /**
- * Edit a text layer or a note where it sits, with the caret in it from the first frame. Enter is a new line; ⌘Enter, Esc
- * or a click away keeps what was typed. An empty one is the caller's to remove (`onDone("")`).
+ * Type a text layer or a note where it sits, looking as it will when done and growing with the words. Enter is a new
+ * line; ⌘Enter, Esc or a click away keeps what was typed, with the size it took. Empty words are the caller's to remove.
  */
-export function TextEdit({ layer, origin, onDone }: { layer: Extract<Layer, { kind: "text" | "note" }>; origin: Pt; onDone(text: string): void }) {
+export function TextEdit({
+  layer,
+  origin,
+  onDone,
+}: {
+  layer: Extract<Layer, { kind: "text" | "note" }>;
+  origin: Pt;
+  onDone(text: string, size: { w: number; h: number }): void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   const done = useRef(false);
+  const [text, setText] = useState(layer.text);
   useEffect(() => {
-    ref.current?.focus();
+    ref.current?.focus({ preventScroll: true });
     ref.current?.select();
   }, []);
-  const finish = (text: string) => {
-    if (done.current) return;
+  const finish = () => {
+    const el = box.current;
+    if (done.current || !el) return;
     done.current = true;
-    onDone(text);
+    onDone(ref.current?.value ?? text, { w: Math.ceil(el.offsetWidth), h: Math.ceil(el.offsetHeight) });
   };
+  const note = layer.kind === "note";
+  const hugs = !note && layer.sizing?.w === "hug";
+  const { rotation, w, h } = layer.box;
   return (
-    <textarea
-      ref={ref}
+    <div
+      ref={box}
       className="ed-dc-edit"
-      aria-label={layer.kind === "note" ? "Note text" : "Text"}
-      defaultValue={layer.text}
-      style={{ left: origin.x, top: origin.y, width: Math.max(layer.box.w, 120), height: Math.max(layer.box.h, 28) }}
-      onPointerDown={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
-          e.preventDefault();
-          finish(e.currentTarget.value);
-        }
+      data-kind={layer.kind}
+      style={{
+        ...(note ? { ...noteLook(layer), background: NOTE_FILL[layer.color ?? "yellow"] } : textLook(layer)),
+        left: origin.x,
+        top: origin.y,
+        width: hugs ? "max-content" : w,
+        ...(note ? { minHeight: h } : {}),
+        ...(rotation ? { transform: `rotate(${rotation}deg)` } : {}),
       }}
-      onBlur={(e) => finish(e.currentTarget.value)}
-    />
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      {/* The words again, unseen: they give the field its size. */}
+      <span aria-hidden="true">{`${text}\u200b`}</span>
+      <textarea
+        ref={ref}
+        rows={1}
+        aria-label={note ? "Note text" : "Text"}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
+            e.preventDefault();
+            finish();
+          }
+        }}
+        onBlur={finish}
+      />
+    </div>
   );
 }

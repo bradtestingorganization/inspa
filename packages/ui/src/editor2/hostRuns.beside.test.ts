@@ -18,6 +18,7 @@ function setup() {
     store,
     forNext: async () => store.getState().openId ?? undefined,
     fresh: async () => `new${++made}`,
+    sentNew: () => 0,
     joined: () => undefined,
     gone: () => undefined,
     poke: () => undefined,

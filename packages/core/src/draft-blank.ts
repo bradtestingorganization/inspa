@@ -21,7 +21,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { writeFileAtomic } from "./atomic-write.js";
 import { discoverTokens, walkProjectFiles } from "./context.js";
 import { DRAFT_FIRST_TAKE, draftDir, ensureDesignWorkspace, isDraftName } from "./design-workspace.js";

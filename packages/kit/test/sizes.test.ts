@@ -9,8 +9,6 @@ import { block, decl, kit, read, ruleOf, rules } from "./css";
 const BELOW_1440 = "@media (max-width: 1439px) {";
 const rail = read("rail.css");
 const insp = read("inspector.css");
-const composer = read("composer.css");
-const px = (v: string | undefined) => Number(v?.match(/^(\d+(?:\.\d+)?)px$/)?.[1] ?? Number.NaN);
 
 /** Every block that opens with `head` in `src`, matched by brace depth. */
 function blocks(src: string, head: string): string[] {
@@ -42,15 +40,6 @@ describe("SY-5 window sizes", () => {
     for (const src of [rail, insp]) expect(src.match(/@media \([a-z-]*width/g)).toEqual(["@media (max-width"]);
   });
 
-  it("1024 to 1279: the composer input shrinks to no less than 280 px, and the composer is not centred on the window", () => {
-    const cm = ruleOf(composer);
-    expect(decl(cm(".v-in"), "min-width")).toBe("280px");
-    // The editor centres the composer on the canvas area between open panels (E02 Geometry); the kit never pins it
-    // to the viewport.
-    expect(composer).not.toMatch(/position:\s*fixed/);
-    expect(composer).not.toMatch(/left:\s*50%/);
-  });
-
   it("1024 to 1279: Share folds into the people island's overflow menu, a .v-menu under the island from its right edge", () => {
     const shell = read("shell.css");
     const more = ruleOf(shell)(".v-menu--more");
@@ -73,22 +62,6 @@ describe("SY-5 window sizes", () => {
 });
 
 describe("SY-2 targets, focus and reduced motion", () => {
-  it("targets: 32 px in islands and the rail, 28 px in panels, never under 24 px", () => {
-    const shell = ruleOf(read("shell.css"));
-    for (const sel of [".v-ib", ".v-tb", ".v-mark"]) expect(px(decl(shell(sel), "height")), sel).toBe(32);
-    expect(px(decl(ruleOf(insp)(".v-f"), "height"))).toBe(28);
-    expect(decl(ruleOf(read("menu.css"))(".v-li"), "height")).toBe("var(--row)");
-    expect(read("tokens.css")).toMatch(/--row:\s*28px;/);
-    // Under 24 px drawn, a 24 px hit area: the scope chip (22 + 2 + 2), a header's action (20 + 2 + 2), the switch
-    // (16 + 4 + 4), the lock (16 + 4 + 4)
-    const ins = ruleOf(insp);
-    expect(decl(ins(":is(button.v-scope, .v-sh button.n)::before"), "inset")).toBe("-2px 0");
-    expect(decl(ins("button.v-scope, .v-sh button.n"), "position")).toBe("relative");
-    expect(decl(ins(".v-tg::before"), "inset")).toBe("-4px");
-    expect(decl(ins(".v-tg"), "height")).toBe("16px");
-    expect(decl(ruleOf(rail)(".v-lock::before"), "inset")).toBe("-4px");
-  });
-
   it("the five landmarks, in F6 order, carry the markup E14 lists in the chrome fixture the editor copies", () => {
     const html = readFileSync(join(kit, "test", "fixtures", "chrome.html"), "utf8").replace(/<!--[\s\S]*?-->/g, "");
     const order = [

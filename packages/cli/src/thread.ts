@@ -33,7 +33,7 @@ import {
   type Selection,
   type Session,
 } from "@inspa/core";
-import { saidWords, type ChatMessageSchema, type ChatSchema, type ChatSummarySchema } from "@inspa/protocol";
+import { saidWords, type ReviewAsk, type ChatMessageSchema, type ChatSchema, type ChatSummarySchema } from "@inspa/protocol";
 import type { z } from "zod";
 import { readChatImage, readChats, removeChat, removeChatImage, writeChat, writeChatImage, type Chat, type UnreadableChat } from "./chats.js";
 
@@ -62,6 +62,8 @@ export interface ThreadEntry {
   route?: string;
   /** What the designer drew on the page. */
   marks?: DrawnMark[];
+  /** The pull request comment it asks to fix. */
+  review?: ReviewAsk;
   /** "Start fresh": the agent got none of the chat's earlier messages, and later ones get none from before it either. */
   fresh?: true;
   status: ThreadStatus;
@@ -318,6 +320,7 @@ export class Thread {
     kind?: ThreadEntry["kind"];
     route?: string;
     marks?: DrawnMark[];
+    review?: ReviewAsk;
     fresh?: boolean;
     replaces?: string;
     images?: EditImage[];
@@ -338,6 +341,7 @@ export class Thread {
       kind: input.kind ?? "app",
       ...(input.route ? { route: input.route } : {}),
       ...(input.marks?.length ? { marks: input.marks } : {}),
+      ...(input.review ? { review: input.review } : {}),
       ...(input.fresh ? { fresh: true as const } : {}),
       status: "running",
       steps: [],

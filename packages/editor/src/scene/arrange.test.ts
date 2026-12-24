@@ -13,9 +13,8 @@ import {
   treeDropOps,
   ungroupOps,
   zOrderOps,
-  GROUP_NAME,
 } from "./arrange.js";
-import { hitTest } from "./draw.js";
+import { GROUP_NAME, hitTest } from "./draw.js";
 import { applyOp, readScene, sceneUndo } from "./yscene.js";
 
 const ME = "me";

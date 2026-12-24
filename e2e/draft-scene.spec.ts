@@ -94,6 +94,7 @@ test("AC1: a no-repo draft's frame with a rectangle and text reopens in a fresh 
   await page.keyboard.press("t");
   // Under the rectangle, clear of what floats over the frame: the rectangle's "Add to message", the toast, the tool bar.
   await drag(page, [470, 610], [600, 632]);
+  await page.keyboard.type("Total");
   await page.keyboard.press("Escape");
   await expect(layers(page)).toHaveCount(3);
   await expect.poll(() => (onDisk()?.scene?.layers ?? []).map((l) => l.kind).sort(), { timeout: 10_000 }).toEqual(["frame", "rect", "text"]);

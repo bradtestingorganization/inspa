@@ -6,7 +6,7 @@
  */
 import path from "node:path";
 import { walkProjectFiles } from "@inspa/core";
-import ts from "typescript";
+import ts = require("typescript");
 import { fixtureStem } from "../codec.js";
 import { objectOf, type Shape, unionOf } from "../shape.js";
 import type { ShapeSource } from "@inspa/protocol";

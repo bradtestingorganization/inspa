@@ -26,7 +26,7 @@ import { existsSync, readdirSync, readFileSync, statSync, unlinkSync } from "nod
 import { mkdir, mkdtemp, rm, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { componentCatalog } from "./components.js";
 import { resolveInsideRoot } from "./context.js";
 import { assertInDesignerScope } from "./designer-scope.js";
@@ -49,8 +49,6 @@ export * from "./decisions.js";
 export * from "./draft-layout.js";
 // Open ×3 option sets (#1309, OP-3): the same arrangement.
 export * from "./open-option-drafts.js";
-// Proposed tokens (#137): the same arrangement, until engine adds `draft-tokens.ts` to index.ts.
-export * from "./draft-tokens.js";
 
 /** The hidden dev route the Vite plugin renders a proposal's sheet at: `/__inspa/proposal/<Name>`. */
 export const PROPOSAL_ROUTE = "/__inspa/proposal";
@@ -297,12 +295,6 @@ export function listProposals(root: string): ProposalInfo[] {
       const i = meta && info(root, meta);
       return i ? [i] : [];
     });
-}
-
-export function getProposal(root: string, name: string): ProposalInfo | null {
-  if (!isProposalName(name)) return null;
-  const meta = readMeta(root, name);
-  return meta && info(root, meta);
 }
 
 /** The app's component names. Drafts (proposals and screens in `inspa/drafts/`) are not the app's components. */

@@ -8,6 +8,7 @@ export type {
   ContextInput,
   DesignCommands,
   ExportCommands,
+  ShareCommands,
   EditorCommands,
   ContextItem,
 } from "./stores.js";
@@ -21,7 +22,9 @@ export { saidText } from "./runs/chats.js";
 export { type RunsHost } from "./runs/cards.js";
 export {
   createRunsStore,
+  isLive,
   keepOptions,
+  needsYou,
   SOLO,
   type Run,
   type RunOption,
@@ -59,7 +62,6 @@ export {
 } from "./session.js";
 export { startsDesign } from "./designs/model.js";
 export {
-  arrowBetween,
   chromeScale,
   createDocStore,
   DOC_EMPTY,
@@ -67,7 +69,6 @@ export {
   frameBounds,
   zoomAt,
   type Arrow,
-  type ArrowPath,
   type Box,
   type Camera,
   type DocData,
@@ -276,3 +277,4 @@ export {
   type Prototype,
   type PrototypeCommands,
 } from "./drafts/prototypes.js";
+export { NO_REVIEWS, reviews, type ReviewCommands } from "./panels/review-store.js";

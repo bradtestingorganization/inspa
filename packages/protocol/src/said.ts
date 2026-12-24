@@ -8,7 +8,7 @@
 export const NOTES_HEAD = "Notes from Inspa:";
 
 const NOTES =
-  /\n\n(?:Notes from Inspa:|Screen: |Selected: |Context: |Element: |Component: |Drawn on the canvas, selected:|While this waited, the element |Only change how it looks\. |Only change this place\. |Edited by hand\. |Its own file; leave the other pages|Make one new reusable component for this project's library|(?:Rules for this file|Rules|Its steps now): ?|[^\n]{1,200} crashed: )/;
+  /\n\n(?:Notes from Inspa:|Screen: |Selected: |Context: |Element: |Component: |Drawn on the canvas, selected:|From Figma: |While this waited, the element |Only change how it looks\. |Only change this place\. |Edited by hand\. |Its own file; leave the other pages|Make one new reusable component for this project's library|(?:Rules for this file|Rules|Its steps now): ?|[^\n]{1,200} crashed: )/;
 
 /** `words` with notes for the agent after them, always told apart from the words. */
 export function withNotes(words: string, notes: string | undefined): string {

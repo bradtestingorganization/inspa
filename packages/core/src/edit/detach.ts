@@ -26,7 +26,7 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path, { join } from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { resolveInsideRoot } from "../context.js";
 import { buildFileDiff, type FileDiff } from "./diff.js";
 import { bareSpecifier, importBinding } from "./insert.js";
@@ -119,7 +119,8 @@ function stripParens(e: ts.Expression): ts.Expression {
 
 function stripAssertions(e: ts.Expression): ts.Expression {
   for (;;) {
-    if (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isTypeAssertionExpression(e) || ts.isNonNullExpression(e)) e = e.expression;
+    if (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isTypeAssertionExpression(e) || ts.isNonNullExpression(e))
+      e = e.expression;
     else return e;
   }
 }
@@ -257,10 +258,18 @@ function topLevelOf(sf: ts.SourceFile): Map<string, TopLevel> {
       const c = st.importClause;
       if (c.name) out.set(c.name.text, { kind: "import", name: c.name.text, from, isDefault: true, imported: "default", typeOnly: c.isTypeOnly });
       const nb = c.namedBindings;
-      if (nb && ts.isNamespaceImport(nb)) out.set(nb.name.text, { kind: "import", name: nb.name.text, from, isDefault: false, imported: "*", namespace: true, typeOnly: c.isTypeOnly });
+      if (nb && ts.isNamespaceImport(nb))
+        out.set(nb.name.text, { kind: "import", name: nb.name.text, from, isDefault: false, imported: "*", namespace: true, typeOnly: c.isTypeOnly });
       else if (nb) {
         for (const el of nb.elements) {
-          out.set(el.name.text, { kind: "import", name: el.name.text, from, isDefault: false, imported: (el.propertyName ?? el.name).text, typeOnly: c.isTypeOnly || el.isTypeOnly });
+          out.set(el.name.text, {
+            kind: "import",
+            name: el.name.text,
+            from,
+            isDefault: false,
+            imported: (el.propertyName ?? el.name).text,
+            typeOnly: c.isTypeOnly || el.isTypeOnly,
+          });
         }
       }
       continue;
@@ -296,8 +305,14 @@ function resolveModule(fromFile: string, spec: string, load: LoadSource): { file
   const stem = base.replace(/\.(?:[cm]?[jt]sx?)$/, "");
   const cands = [
     ...(stem !== base ? [`${stem}.tsx`, `${stem}.ts`, `${stem}.jsx`, `${stem}.js`, base] : []),
-    `${base}.tsx`, `${base}.ts`, `${base}.jsx`, `${base}.js`,
-    `${base}/index.tsx`, `${base}/index.ts`, `${base}/index.jsx`, `${base}/index.js`,
+    `${base}.tsx`,
+    `${base}.ts`,
+    `${base}.jsx`,
+    `${base}.js`,
+    `${base}/index.tsx`,
+    `${base}/index.ts`,
+    `${base}/index.jsx`,
+    `${base}/index.js`,
   ];
   for (const f of cands) {
     const code = load(f);
@@ -324,7 +339,11 @@ export function rewriteJsxDetach(code: string, file: string, target: { line: num
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
   const el = findJsxElement(sf, target.line, target.column);
   if (!el) {
-    throw new DetachError("not-found", `No JSX element starts at ${file}:${target.line}:${target.column}; the file may have changed. Reload the app and try again.`, false);
+    throw new DetachError(
+      "not-found",
+      `No JSX element starts at ${file}:${target.line}:${target.column}; the file may have changed. Reload the app and try again.`,
+      false,
+    );
   }
   const opening = ts.isJsxElement(el) ? el.openingElement : el;
   const tag = opening.tagName.getText(sf);
@@ -339,7 +358,8 @@ export function rewriteJsxDetach(code: string, file: string, target: { line: num
   let isDefault = false;
   let compName = tag;
   if (binding?.kind === "import") {
-    if (!binding.from.startsWith(".")) throw new DetachError("not-repo", `<${tag}> comes from the package "${binding.from}", not from this repo, so its code can't be inlined.`, false);
+    if (!binding.from.startsWith("."))
+      throw new DetachError("not-repo", `<${tag}> comes from the package "${binding.from}", not from this repo, so its code can't be inlined.`, false);
     const imp = topLevelOf(sf).get(tag);
     if (imp?.kind === "import") {
       if (imp.namespace) throw new DetachError("not-repo", `<${tag}> is a namespace import.`);
@@ -386,7 +406,11 @@ export function rewriteJsxDetach(code: string, file: string, target: { line: num
   if (hook) throw new DetachError("hooks", `${where} uses the hook ${hook}(), so its JSX can't be copied without its state.`);
 
   const rest = fn.parameters[0] && ts.isObjectBindingPattern(fn.parameters[0].name) ? fn.parameters[0].name.elements.find((b) => b.dotDotDotToken) : undefined;
-  if (rest) throw new DetachError("spread", `${where} collects the rest of its props (\`...${rest.name.getText(csf)}\`) and spreads them, so they can't be substituted.`);
+  if (rest)
+    throw new DetachError(
+      "spread",
+      `${where} collects the rest of its props (\`...${rest.name.getText(csf)}\`) and spreads them, so they can't be substituted.`,
+    );
 
   let returned: ts.Expression | undefined;
   const body = fn.body!;
@@ -421,7 +445,11 @@ export function rewriteJsxDetach(code: string, file: string, target: { line: num
     if (ts.isIdentifier(param.name)) propsName = param.name.text;
     else if (ts.isObjectBindingPattern(param.name)) {
       for (const b of param.name.elements) {
-        if (b.dotDotDotToken) throw new DetachError("spread", `${where} collects the rest of its props (\`...${b.name.getText(csf)}\`) and spreads them, so they can't be substituted.`);
+        if (b.dotDotDotToken)
+          throw new DetachError(
+            "spread",
+            `${where} collects the rest of its props (\`...${b.name.getText(csf)}\`) and spreads them, so they can't be substituted.`,
+          );
         if (!ts.isIdentifier(b.name)) throw new DetachError("props", `${where} destructures its props in nested patterns.`);
         const pn = b.propertyName ? (ts.isIdentifier(b.propertyName) || ts.isStringLiteral(b.propertyName) ? b.propertyName.text : null) : b.name.text;
         if (pn === null) throw new DetachError("props", `${where} has a computed prop name.`);
@@ -447,7 +475,8 @@ export function rewriteJsxDetach(code: string, file: string, target: { line: num
     if (ts.isIdentifier(n) && isReference(n) && !inner.has(n.text)) {
       if (propOfLocal.has(n.text)) return propOfLocal.get(n.text);
     }
-    if (propsName && ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === propsName && !inner.has(propsName)) return n.name.text;
+    if (propsName && ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === propsName && !inner.has(propsName))
+      return n.name.text;
     return undefined;
   };
   const used = new Set<string>();
@@ -500,7 +529,10 @@ export function rewriteJsxDetach(code: string, file: string, target: { line: num
     } else if (init && isJsx(init)) v = { kind: "jsx", text: init.getText(sf), node: init };
     if (v) given.set(name, v);
     else if (used.has(name)) {
-      throw new DetachError("props", `This <${tag}>'s \`${name}\` is \`${givenText.get(name) ?? init?.getText(sf)}\`, which can't be substituted safely (only literals, JSX and plain references can).`);
+      throw new DetachError(
+        "props",
+        `This <${tag}>'s \`${name}\` is \`${givenText.get(name) ?? init?.getText(sf)}\`, which can't be substituted safely (only literals, JSX and plain references can).`,
+      );
     }
   }
   if (ts.isJsxElement(el)) {
@@ -661,7 +693,8 @@ export function rewriteJsxDetach(code: string, file: string, target: { line: num
   const siteIndent = lineIndent(code, el.getStart(sf));
   const unit = indentUnit(code);
   const eol = eolOf(code);
-  const reindent = (s: string): string => s.replace(/\n([ \t]*)/g, (_m, ind: string) => "\n" + (ind.startsWith(compIndent) ? siteIndent + ind.slice(compIndent.length) : ind));
+  const reindent = (s: string): string =>
+    s.replace(/\n([ \t]*)/g, (_m, ind: string) => "\n" + (ind.startsWith(compIndent) ? siteIndent + ind.slice(compIndent.length) : ind));
   const seg = (from: number, to: number): string => reindent(compCode.slice(from, to));
   /** The indentation a component line at `pos` gets at the call site. */
   const indentAt = (pos: number): string => {
@@ -804,7 +837,8 @@ export function rewriteJsxDetach(code: string, file: string, target: { line: num
       if (sameModule(has.from, spec)) return;
       throw new DetachError("name-clash", `${file} already imports a different \`${name}\` (from "${has.from}") than ${where} uses.`);
     }
-    if (has?.kind === "declared" || siteDecls.has(name)) throw new DetachError("name-clash", `${file} already has its own \`${name}\`, which isn't the one ${where} uses.`);
+    if (has?.kind === "declared" || siteDecls.has(name))
+      throw new DetachError("name-clash", `${file} already has its own \`${name}\`, which isn't the one ${where} uses.`);
     stmts.push(`import ${dflt ? name : `{ ${name} }`} from ${q}${spec}${q}${semi ? ";" : ""}`);
   };
   if (!sameFile) {

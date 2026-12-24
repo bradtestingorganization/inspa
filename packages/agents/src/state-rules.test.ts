@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyStateRule, restSelector, setDeclarations, stateSelector } from "./state-rules.js";
+import { applyStateRule, restSelector, setDeclarations } from "./state-rules.js";
 
 const BUTTON = `.btn {
   padding: var(--space-2);
@@ -20,14 +20,6 @@ const BUTTON = `.btn {
 `;
 
 describe("stateSelector / restSelector (#453)", () => {
-  it("writes each state as CSS does", () => {
-    expect(stateSelector(".btn--secondary", "hover")).toBe(".btn--secondary:hover");
-    expect(stateSelector(".btn", "focus-visible")).toBe(".btn:focus-visible");
-    expect(stateSelector(".btn", "disabled")).toBe(".btn:disabled");
-    expect(stateSelector(".menu", "expanded")).toBe('.menu[aria-expanded="true"]');
-    expect(stateSelector(".a, .b", "hover")).toBe(".a:hover, .b:hover");
-  });
-
   it("finds the resting selector of a state selector", () => {
     expect(restSelector(".btn--secondary:hover")).toBe(".btn--secondary");
     expect(restSelector(".btn:focus-visible")).toBe(".btn");

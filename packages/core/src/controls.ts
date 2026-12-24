@@ -204,7 +204,7 @@ export type RunMode = "ask" | "visual" | "auto";
  */
 export interface RunLeash {
   visualOnly?: boolean;
-  approval?: { maxFiles?: number };
+  approval?: { maxFiles?: number; newDependencies?: boolean };
 }
 
 /**
@@ -237,7 +237,7 @@ export function applyLeash(controls: AgentControls, leash: RunLeash | undefined)
   return {
     ...controls,
     ...(leash.visualOnly === undefined ? {} : { visualOnly: leash.visualOnly }),
-    approval: { ...controls.approval, ...(leash.approval?.maxFiles === undefined ? {} : { maxFiles: leash.approval.maxFiles }) },
+    approval: { ...controls.approval, ...leash.approval },
   };
 }
 

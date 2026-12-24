@@ -126,7 +126,7 @@ export function createGithubRunner(deps: GithubRunnerDeps = {}): core.CommandRun
     };
 
     const what = args.slice(0, 2).join(" ");
-    const { flags, rest } = parse(args.slice(2), ["draft"]);
+    const { flags, rest } = parse(args.slice(2), ["draft", "private", "public"]);
     try {
       if (args[0] === "--version") return ok("Inspa's own GitHub sign-in");
       if (what === "auth status" || what === "api user") {
@@ -138,6 +138,14 @@ export function createGithubRunner(deps: GithubRunnerDeps = {}): core.CommandRun
         if (!worked(repo)) return bad(refusal(repo));
         const can = (repo.body.permissions ?? {}) as Record<string, unknown>;
         return ok(can.admin ? "ADMIN" : can.maintain ? "MAINTAIN" : can.push ? "WRITE" : "READ");
+      }
+      if (what === "repo create") {
+        const [name, owner] = rest[0]!.split("/").reverse();
+        const me = owner ? await ask("GET", "/user") : null;
+        if (me && !worked(me)) return bad(refusal(me));
+        const mine = !owner || text(me?.body.login).toLowerCase() === owner.toLowerCase();
+        const made = await ask("POST", mine ? "/user/repos" : `/orgs/${owner}/repos`, { name, private: flags.has("private") });
+        return worked(made) ? ok(text(made.body.html_url)) : bad(refusal(made));
       }
       if (what === "pr create") {
         const repo = flags.get("repo") ?? (await here());
@@ -157,6 +165,16 @@ export function createGithubRunner(deps: GithubRunnerDeps = {}): core.CommandRun
         const from = head.includes(":") ? head : `${repo.split("/")[0]}:${head}`;
         const open = await ask("GET", `/repos/${repo}/pulls?state=open&head=${encodeURIComponent(from)}`);
         return bad(`${why}\n${text((Object.values(open.body)[0] as Record<string, unknown> | undefined)?.html_url)}`);
+      }
+      if (what === "api graphql") {
+        // As gh reads them: -f is text, and a number after -F is one.
+        const given = args.flatMap((a, i) => {
+          const [, name, value] = (/^-[fF]$/.test(args[i - 1] ?? "") && /^([^=]+)=(.*)$/s.exec(a)) || [];
+          return name ? [[name, args[i - 1] === "-F" && /^\d+$/.test(value!) ? Number(value) : value!] as const] : [];
+        });
+        const { query, ...variables } = Object.fromEntries(given);
+        const got = await ask("POST", "/graphql", { query, variables });
+        return worked(got) && !got.body.errors ? ok(JSON.stringify(got.body)) : bad(refusal(got));
       }
       if (what === "pr view") return await prView(ask, rest[0] ?? "", here);
       if (what === "issue create") {
@@ -211,3 +229,5 @@ async function prView(ask: (method: string, path: string, body?: unknown) => Pro
 export const githubRunner = createGithubRunner();
 /** The state of a pull request, asked the same way. */
 export const githubPrReader = (): core.PrReader => core.ghPrReader(createGithubRunner({ base: core.ghRunner }));
+/** The comments on a pull request, asked the same way. */
+export const githubReviewReader = (): core.ReviewReader => core.ghReviewReader(createGithubRunner({ base: core.ghRunner }));

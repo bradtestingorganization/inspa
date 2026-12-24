@@ -4,8 +4,7 @@
  * built on a staged copy with `ssr: false`, every static route prerendered and `basename`/`base` pinned to the
  * snapshot's own `s/<id>/app/`, flattened so each route is `app/<route>/index.html`, and each frame opens its route's
  * folder. `@react-router/dev` isn't a workspace dependency, so the project carries a stand-in whose `build` loads the
- * generated `react-router.config.js` the way the plugin does and writes what a prerendered build writes. Pushed to a
- * local bare remote; GitHub is never called.
+ * generated `react-router.config.js` the way the plugin does and writes what a prerendered build writes.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -22,8 +21,7 @@ import {
   reactRouterWrapperConfig,
   stageReactRouterProject,
 } from "./react-router-export.js";
-import { frameSrc, publishSnapshot, type SnapshotFrame, type SnapshotRecord, SnapshotRefusedError } from "./snapshot.js";
-import { classifyPagesSupport } from "./support.js";
+import { frameSrc, buildSnapshot, type SnapshotFrame, SnapshotRefusedError } from "./snapshot.js";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, {
@@ -93,23 +91,11 @@ function reactRouterApp(config: string | null = 'export default { ssr: true, app
   return root;
 }
 
-function bareRemote(): string {
-  const remote = path.join(tmp("inspa-rr-remote-"), "site.git");
-  git(path.dirname(remote), "init", "-q", "--bare", remote);
-  return remote;
-}
-
+const siteUrl = "https://files.invalid/shop/";
 const frames: SnapshotFrame[] = [
   { name: "Home", route: "/" },
   { name: "About", route: "/about", search: "?state=sample" },
 ];
-const live = classifyPagesSupport({
-  owner: "acme",
-  repo: "shop",
-  private: false,
-  plan: "free",
-  pages: { buildType: "legacy", source: { branch: "inspa-pages", path: "/" }, htmlUrl: "https://acme.github.io/shop/" },
-});
 
 describe("React Router app detection and settings", () => {
   it("is a React Router app with a react-router.config or @react-router/dev, and nothing else is", () => {
@@ -204,33 +190,27 @@ describe("React Router app detection and settings", () => {
   });
 });
 
-describe("publishSnapshot for a React Router app", () => {
+describe("buildSnapshot for a React Router app", () => {
   it("builds under the snapshot's own path, boots every page and opens each route's folder", async () => {
     const root = reactRouterApp();
-    const remote = bareRemote();
-    const r = await publishSnapshot({ root, remote, title: "Shop", frames, publicAcknowledged: true, support: live, id: "rrsnap1", env: new Map() });
+    const r = await buildSnapshot({ root, siteUrl, frames, id: "rrsnap1", env: new Map() });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.url).toBe("https://acme.github.io/shop/s/rrsnap1/");
-    const show = (f: string) => git(remote, "show", `inspa-pages:s/rrsnap1/${f}`);
+    const show = (f: string) => String(r.files.find((x) => x.path === f)!.data);
     const config = JSON.parse(show("app/config.json")) as Record<string, unknown>;
     expect(config).toMatchObject({ ssr: false, prerender: true, basename: "/shop/s/rrsnap1/app/", buildDirectory: "build", appDirectory: "app" });
     expect(config.viteWrapper).toContain('base: "/shop/s/rrsnap1/app/"');
-    const record = JSON.parse(show("snapshot.json")) as SnapshotRecord;
-    expect(record.kind).toBe("react-router");
-    expect(record.frames.map((f) => f.page)).toEqual(["index.html", "about/index.html"]);
-    const viewer = show("index.html");
-    expect(viewer).toContain('src="app/"');
-    expect(viewer).toContain('src="app/about/?state=sample"');
+    expect(r.kind).toBe("react-router");
+    expect(r.pages.map((p) => p.src)).toEqual(["app/", "app/about/?state=sample"]);
     for (const page of ["app/index.html", "app/about/index.html"]) {
       const html = show(page);
       expect(html).toContain("data-inspa-snapshot");
       expect(html).not.toContain("document.head.prepend(b)");
     }
     expect(show("app/about/index.html")).toContain('new URL("../",location.href)');
-    const files = git(remote, "ls-tree", "-r", "--name-only", "inspa-pages", "s/rrsnap1/").split("\n");
-    expect(files).toContain("s/rrsnap1/app/about.data");
-    expect(files).toContain("s/rrsnap1/app/assets/entry.js");
+    const files = r.files.map((f) => f.path);
+    expect(files).toContain("app/about.data");
+    expect(files).toContain("app/assets/entry.js");
     expect(files.some((f) => f.includes(".vite/") || f.endsWith(".map") || f.includes("old.js"))).toBe(false);
     expect(show("app/assets/entry.js")).not.toContain("sourceMappingURL");
     // Nothing was built in, or written to, the designer's folder.
@@ -240,40 +220,25 @@ describe("publishSnapshot for a React Router app", () => {
 
   it("builds an app with no react-router.config of its own", async () => {
     const root = reactRouterApp(null);
-    const remote = bareRemote();
-    const r = await publishSnapshot({ root, remote, title: "Shop", frames, publicAcknowledged: true, support: live, id: "rrsnap2", env: new Map() });
-    expect(r.ok).toBe(true);
-    const config = JSON.parse(git(remote, "show", "inspa-pages:s/rrsnap2/app/config.json")) as Record<string, unknown>;
+    const r = await buildSnapshot({ root, siteUrl, frames, id: "rrsnap2", env: new Map() });
+    if (!r.ok) throw new Error(r.message);
+    const config = JSON.parse(String(r.files.find((f) => f.path === "app/config.json")!.data)) as Record<string, unknown>;
     expect(config).toMatchObject({ ssr: false, prerender: true, basename: "/shop/s/rrsnap2/app/" });
   });
 
-  it("refuses before building when the site's address can't be known", async () => {
+  it("refuses a frame on a route the build has no page for", async () => {
     const root = reactRouterApp();
-    const remote = bareRemote();
-    await expect(publishSnapshot({ root, remote, title: "Shop", frames, publicAcknowledged: true, env: new Map() })).rejects.toThrow(
-      /React Router app's snapshot needs its GitHub Pages address/,
-    );
-    expect(() => git(remote, "rev-parse", "inspa-pages")).toThrow();
-  });
-
-  it("refuses a frame on a route the build has no page for, before anything is pushed", async () => {
-    const root = reactRouterApp();
-    const remote = bareRemote();
-    const r = publishSnapshot({
+    const r = buildSnapshot({
       root,
-      remote,
-      title: "Shop",
+      siteUrl,
       frames: [{ name: "Invoice", route: "/invoices/3" }],
-      publicAcknowledged: true,
-      support: live,
       env: new Map(),
     });
     await expect(r).rejects.toThrow(SnapshotRefusedError);
-    expect(() => git(remote, "rev-parse", "inspa-pages")).toThrow();
   });
 
   it("opens a react-router frame at its route's folder", () => {
-    expect(frameSrc({ name: "About", route: "/about", page: "about/index.html" }, "react-router")).toBe("app/about/");
-    expect(frameSrc({ name: "Home", route: "/", page: "index.html", search: "?state=empty" }, "react-router")).toBe("app/?state=empty");
+    expect(frameSrc({ name: "About", route: "/about" }, "react-router", "about/index.html")).toBe("app/about/");
+    expect(frameSrc({ name: "Home", route: "/", search: "?state=empty" }, "react-router", "index.html")).toBe("app/?state=empty");
   });
 });

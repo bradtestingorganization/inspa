@@ -97,7 +97,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AnswerRunRequestSchema, AskRunRequestSchema, MAX_QUICK_ANSWERS, ResolveRunRequestSchema, saidWords, type EditStreamItem } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
+import type { ExtraServer } from "@inspa/agents";
 import { lookServer } from "./inspa-command.js";
+import { mcpServers } from "./mcp-servers.js";
 import { openComments } from "./mcp/tools/notes.js";
 import { checkViews, pageRenderer } from "./check-render.js";
 import { pinnedRecipes } from "./pinned-state.js";
@@ -184,6 +186,8 @@ import {
   openRunContext,
   screenScope,
   screenSelectionSrc,
+  reviewNote,
+  reviewPlace,
   splitSelectionToken,
   isRuntimeSession,
   type ScreenScope,
@@ -319,7 +323,13 @@ const STATUS: Record<EditErrorReason, number> = {
 export function prepareEditAgent(opts: Pick<EditApiOptions, "root" | "agent">): void {
   try {
     const agent = typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"));
-    agent.prepare?.({ cwd: opts.root, primer: () => sessionPrimer(opts.root), look: lookServer(opts.root) });
+    const prepare = (servers?: ExtraServer[]) =>
+      agent.prepare?.({ cwd: opts.root, primer: () => sessionPrimer(opts.root), look: lookServer(opts.root), ...(servers ? { servers } : {}) });
+    if (mcpServers().list().length)
+      void mcpServers()
+        .forRun()
+        .then(prepare, () => undefined);
+    else prepare();
   } catch {
     /* nothing to warm */
   }
@@ -512,6 +522,14 @@ export function createEditApi(opts: EditApiOptions) {
     const root = copy?.root ?? opts.root;
     try {
       input = parseEditRequest(raw);
+      if (input.review) {
+        const place = reviewPlace(root, input.review);
+        // Where the comment is says what it is about: the run starts there, and changes it wherever it is used.
+        if (place) {
+          const { target: _open, screen: _screen, ...rest } = input;
+          input = { ...rest, selection: { src: screenSelectionSrc(root, { page: place }) }, reach: rest.reach ?? "all" };
+        }
+      }
       // Open run (#1133): nothing selected; the run is anchored on the app's entry (runJob gives it the screens). The
       // anchor is a selection token the server makes itself, as a screen run's is (#1387), so a zero-config app takes it.
       if (input.target) {
@@ -630,12 +648,14 @@ export function createEditApi(opts: EditApiOptions) {
         ...(input.chat ? { chat: input.chat } : {}),
         ...(input.route ? { route: input.route } : {}),
         ...(input.marks ? { marks: input.marks } : {}),
+        ...(input.review ? { review: input.review } : {}),
         ...(input.fresh ? { fresh: true } : {}),
         ...(input.replaces ? { replaces: input.replaces } : {}),
         ...(images.length ? { images } : {}),
       });
       const { asset: _upload, fromHeldStep: _held, leash: asked, ...rest } = input;
-      const leash = asked;
+      // Someone else's words are behind it: a package they get in waits for a yes.
+      const leash = input.review ? { ...asked, approval: { ...asked?.approval, newDependencies: true } } : asked;
       const as = {};
       const landed = await runJob(
         req,
@@ -864,6 +884,7 @@ export function createEditApi(opts: EditApiOptions) {
     let shotStep = session ? nextStep(session) : undefined;
     let shotFrom = session?.cur;
     // Open run (#1133): its context once, for the agent and for finding the screen its plan changes (#1582).
+    const servers = await mcpServers().forRun();
     const openRun = input.target ? await openRunFor(root, input.target, input.planFiles) : undefined;
     /**
      * The route the step records and is shot at: the page the designer was on; for an open run, the screen its plan
@@ -958,6 +979,7 @@ export function createEditApi(opts: EditApiOptions) {
       ...(input.selection.also?.length ? { also: checkpointAlso(input.selection.also) } : {}),
       ...(input.selection.count ? { count: input.selection.count } : {}),
       ...(input.route ? { route: input.route } : {}),
+      ...(input.review ? { review: input.review.id } : {}),
       model: agent.model ?? DEFAULT_MODEL,
     };
     /**
@@ -979,6 +1001,7 @@ export function createEditApi(opts: EditApiOptions) {
           ? { summary: last.summary }
           : {}),
       ...(stepRoute ? { route: stepRoute } : {}),
+      ...(input.review ? { review: input.review.id } : {}),
       model: agent.model ?? DEFAULT_MODEL,
       // #141: the adapter that ran; the session adds the person.
       author: last.author ?? { agent: agent.name },
@@ -997,7 +1020,7 @@ export function createEditApi(opts: EditApiOptions) {
         root,
         ...(id ? { id } : {}),
         selection,
-        prompt: note ? `${input.prompt}\n\n${note}` : input.prompt,
+        prompt: [input.prompt, input.review && reviewNote(input.review), note].filter(Boolean).join("\n\n"),
         agent,
         ...(openRun
           ? {
@@ -1048,6 +1071,7 @@ export function createEditApi(opts: EditApiOptions) {
         // RN-6: the agent's ask_designer; the run waits on the designer's answer (and may clash, RN-7).
         ask: (q) => desk.ask(job.id, q),
         ...(copied ? {} : { look: lookServer(opts.root) }),
+        ...(servers.length ? { servers } : {}),
         signal: controller.signal, // a cancel during setup cancels the job at once
         ...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
       });

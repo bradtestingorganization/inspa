@@ -17,7 +17,8 @@ import { toast } from "../surfaces/toasts.js";
 const EYE = "M1.800 8S4 3.800 8 3.800 14.200 8 14.200 8 12 12.200 8 12.200 1.800 8 1.800 8zM8 9.600a1.600 1.600 0 1 0 0-3.200 1.600 1.600 0 0 0 0 3.200z";
 const PENCIL = "M2.5 13.5l2.5-.6 8-8L11.1 3l-8 8z";
 const CHECK = "M3 8.500l3.300 3.300L13 4.500";
-const ICON = { look: EYE, change: PENCIL, check: CHECK } as const;
+const PLUG = "M6 2v3.500M10 2v3.500M4 5.500h8v2a4 4 0 0 1-8 0zM8 11.500V14";
+const ICON = { look: EYE, change: PENCIL, check: CHECK, use: PLUG } as const;
 
 function Step({ line, now = false }: { line: StepLine; now?: boolean }) {
   return (
@@ -190,6 +191,7 @@ export function ChatEntry({ item, commands, last = false }: { item: ChatItem; co
   const failed = run ? run.state === "failed" : m?.status === "error";
   const prompt = m?.prompt ?? run!.prompt;
   const drawn = drawnIn(prompt);
+  const review = m?.review ?? run?.review;
   const about = run?.about ?? (m && aboutText(m));
   const changed =
     m?.status === "done" && (!!m.pages?.length || m.files.length > 0) && (!m.approval || m.approval.decision === "approved") && (!m.options || !!m.kept);
@@ -213,6 +215,7 @@ export function ChatEntry({ item, commands, last = false }: { item: ChatItem; co
           </span>
         )}
         <Words text={saidText({ prompt })} />
+        {review && <blockquote>{review.said[0]!.text}</blockquote>}
       </div>
       {run?.state === "queued" ? (
         <div className="ed-wait">

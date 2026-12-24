@@ -135,6 +135,8 @@ export interface CheckpointInput {
   timing?: EditTiming;
   /** #879: the run (edit job) that made the step. A run's steps are one prompt turn in History (`turns.ts`). */
   runId?: string;
+  /** The pull request comment the step fixes (`ReviewComment.id`). */
+  review?: string;
   /** Every page the step's change shows on (`changedParts`), filled in when it is recorded. */
   pages?: string[];
   /** #879: a `revert` step: the steps it took back, so History marks those changes reverted. */

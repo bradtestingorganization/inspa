@@ -6,7 +6,7 @@
  *
  * Pure: no fs. The server lists them with `listRecipes(loadConfig(root).recipes)`.
  */
-import type { Recipe, RecipeCheck, RecipeScope } from "./context.js";
+import type { Recipe, RecipeCheck } from "./context.js";
 
 /** A recipe as the server lists it: the team's, or one that ships with Inspa. */
 export interface ListedRecipe extends Recipe {
@@ -76,12 +76,6 @@ export function listRecipes(own: readonly Recipe[] = []): ListedRecipe[] {
     return text === r.prompt ? { ...r } : { ...r, text };
   });
 }
-
-/** How each scope reads in the UI and in docs. */
-export const RECIPE_SCOPE_LABELS: Record<RecipeScope, string> = { element: "Element", screen: "Screen", session: "Session" };
-
-/** How each check reads in the UI, in docs and in the prompt. */
-export const RECIPE_CHECK_LABELS: Record<RecipeCheck, string> = { design: "Design check", accessibility: "Accessibility" };
 
 const CHECK_LINES: Record<RecipeCheck, string> = {
   design: "the Design Check (tokens and shared components only, no hard-coded colours, spacing, font sizes or radii)",

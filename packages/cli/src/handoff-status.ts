@@ -8,6 +8,7 @@
  */
 import { execFile } from "node:child_process";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { basename, dirname } from "node:path";
 import * as core from "@inspa/core";
 import type { HandoffStatus } from "@inspa/protocol";
 import { githubAccount, type GithubAccount } from "./github-account.js";
@@ -37,6 +38,18 @@ const PROBLEMS: Record<core.HandoffProblem, string> = {
   failed: "GitHub didn't take the changes. Try again in a moment.",
 };
 
+/** The project folder's name as one GitHub takes; a design's folder is inside the project's. Undefined without a commit to send. */
+async function nameOnGithub(root: string): Promise<string | undefined> {
+  if (!(await git(root, ["rev-parse", "--verify", "--quiet", "HEAD"]))) return undefined;
+  const dir = (await git(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]))?.toString().trim();
+  const slug = basename(dir && basename(dir) === ".git" ? dirname(dir) : root)
+    .normalize("NFKD")
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/^[-.]+|[-.]+$|\.git$/g, "")
+    .slice(0, 100);
+  return slug || "my-project";
+}
+
 type Progress = NonNullable<HandoffStatus["progress"]>;
 
 export function createHandoffStatus(o: {
@@ -64,6 +77,7 @@ export function createHandoffStatus(o: {
       into: await o.into(),
       repo,
       hosted: !!remote,
+      ...(remote ? {} : { publishAs: await nameOnGithub(o.root) }),
       ...(pr?.url ? { pr: { number: pr.number, url: pr.url, open: status !== "shipped" && status !== "closed", changed: !!changedSinceHandoff } } : {}),
       progress: live,
       connect: github.connecting(),
