@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { SCRATCH_DIR } from "@inspa/core";
@@ -50,13 +50,22 @@ const AGENT_MARKS = [
 ];
 
 /**
- * Up to version 15 `next dev` saves prerender-manifest.json without waiting for its last save. The canvas opens many pages
- * at once, two saves mix, and every page answers "Internal Server Error" until `.next` is deleted. This saves it in one go,
- * as Next.js 16 does.
+ * `next dev` saves prerender-manifest.json without waiting for its last save. The canvas opens many pages at once, two
+ * saves mix, and every page answers "Internal Server Error" until `.next` is deleted. This saves it in one go, and beside
+ * the file first, so that a page that reads it meanwhile never finds half of it. (A server Inspa did not start:
+ * proxy/next-manifest.ts.)
  */
 const SAVE_MANIFEST_WHOLE = `import fs from "node:fs";
 const save = fs.promises.writeFile;
-fs.promises.writeFile = async (file, ...rest) => String(file).endsWith("prerender-manifest.json") ? fs.writeFileSync(file, ...rest) : save(file, ...rest);`;
+fs.promises.writeFile = async (file, ...rest) => {
+  if (!String(file).endsWith("prerender-manifest.json")) return save(file, ...rest);
+  try {
+    fs.writeFileSync(file + ".inspa", ...rest);
+    fs.renameSync(file + ".inspa", file);
+  } catch {
+    fs.writeFileSync(file, ...rest);
+  }
+};`;
 
 /**
  * Shows Next.js's file watcher an empty, quiet `.inspa` folder. Tailwind CSS 4 has it watch every folder of the app, that
@@ -73,12 +82,8 @@ fs.watch = (p, ...rest) => (inside(p) ? Object.assign(new EventEmitter(), { clos
 
 /** Loads the above into `next dev`. */
 function nextLoadEnv(dir: string, env: NodeJS.ProcessEnv): Record<string, string> {
-  let version: number;
   try {
-    const pkg = JSON.parse(readFileSync(createRequire(path.join(path.resolve(dir), "package.json")).resolve("next/package.json"), "utf8")) as {
-      version: string;
-    };
-    version = Number.parseInt(pkg.version, 10);
+    createRequire(path.join(path.resolve(dir), "package.json")).resolve("next/package.json");
   } catch {
     return {}; // no Next.js here
   }
@@ -87,7 +92,7 @@ function nextLoadEnv(dir: string, env: NodeJS.ProcessEnv): Record<string, string
   const others = [...(env.NODE_OPTIONS ?? "").matchAll(/--import[= ]"?([^\s"]+)/g)].map((m) => m[1]!);
   if (others.some((url) => !/^(file|data):/.test(url))) return {};
   const module = (source: string) => `data:text/javascript,${encodeURIComponent(source)}`;
-  const own = [quietFolder(dir), ...(version > 15 ? [] : [SAVE_MANIFEST_WHOLE])].map(module);
+  const own = [quietFolder(dir), SAVE_MANIFEST_WHOLE].map(module);
   const source = [...others, ...own].map((url) => `import ${JSON.stringify(url)};`).join("\n");
   return { NODE_OPTIONS: [env.NODE_OPTIONS, `--import=${module(source)}`].filter(Boolean).join(" ") };
 }

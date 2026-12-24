@@ -111,6 +111,7 @@ import { CLIENT_PATH, createHtmlInjector, injectionOffset, SCRIPT_TAG, VITE_CLIE
 import { prototypeAsked, prototypePage } from "./prototype.js";
 import { EARLY_PATH, EARLY_TAG, loadEarlySource } from "./react19/early.js";
 import { isCutShort, isNextChunk } from "./next-chunk.js";
+import { isManifestError, MANIFEST_RETRIES, MANIFEST_RETRY_MS, mendManifest } from "./next-manifest.js";
 import { hotUpdateTapSource } from "./hot-update-tap.js";
 import { hashSource } from "@inspa/core";
 import { createUsesPool, type UsesPool } from "./react19/runtime-uses-pool.js";
@@ -745,6 +746,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
     const page = req.method === "GET" && FRAME_DESTS.has(first(req.headers["sec-fetch-dest"]));
     let upstream: http.ClientRequest | undefined;
     let answered = false;
+    let mends = MANIFEST_RETRIES;
     // The browser went away, or its upload broke off: the upstream request goes too.
     res.on("close", () => {
       if (!res.writableEnded) upstream?.destroy();
@@ -793,14 +795,20 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
         sendText(res, 502, `Inspa proxy: could not reach the dev server at ${target} (${why}). Is it still running?\n`);
       });
       asked.on("response", (from) => {
-        if (!chunk || from.statusCode !== 200 || from.headers["content-encoding"]) return answer(from);
+        const failed = page && mends > 0 && from.statusCode === 500;
+        if (!failed && (!chunk || from.statusCode !== 200 || from.headers["content-encoding"])) return answer(from);
         const parts: Buffer[] = [];
         from.on("data", (part: Buffer) => void parts.push(part));
         from.on("error", () => res.destroy());
         from.on("end", () => {
           if (res.destroyed) return;
           const body = Buffer.concat(parts);
-          if (again > 0 && isCutShort(body)) return void setTimeout(() => !res.destroyed && ask(again - 1), CHUNK_RETRY_MS);
+          if (failed) {
+            if (isManifestError(from, body) && mendManifest(options.root)) {
+              mends--;
+              return void setTimeout(() => !res.destroyed && ask(again), MANIFEST_RETRY_MS);
+            }
+          } else if (again > 0 && isCutShort(body)) return void setTimeout(() => !res.destroyed && ask(again - 1), CHUNK_RETRY_MS);
           const { statusCode, statusMessage, headers, rawHeaders } = from;
           answer(Object.assign(Readable.from([body]), { statusCode, statusMessage, headers, rawHeaders }) as unknown as IncomingMessage);
         });
