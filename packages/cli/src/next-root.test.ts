@@ -23,14 +23,10 @@ it("next dev is not told that a coding agent runs it, so it writes no AGENTS.md 
   expect(nextEnv(top, { CLAUDECODE: "1", PATH: "/bin" })).toEqual({ CLAUDECODE: "" });
 });
 
-it("Next.js 15's prerender manifest is never left half written when many pages open at once", () => {
+it("Next.js's prerender manifest is never left half written when many pages open at once", () => {
   const next = path.join(top, "node_modules", "next");
   mkdirSync(next, { recursive: true });
-  const installed = (version: string) => writeFileSync(path.join(next, "package.json"), JSON.stringify({ name: "next", version }));
-  installed("16.0.0");
-  const watchOnly = nextEnv(top, {});
-  installed("15.5.12");
-  expect(nextEnv(top, {})).not.toEqual(watchOnly);
+  writeFileSync(path.join(next, "package.json"), JSON.stringify({ name: "next", version: "16.4.0" }));
   const env = nextEnv(top, { NODE_OPTIONS: "--no-deprecation" });
   expect(env.NODE_OPTIONS).toMatch(/^--no-deprecation --import=data:\S+$/);
 
