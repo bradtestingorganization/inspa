@@ -14,12 +14,22 @@ export interface FakeCloud {
   versions: Array<Record<string, unknown>>;
   published: Array<Record<string, unknown>>;
   comments: Array<Record<string, unknown>>;
+  changed: Array<Record<string, unknown>>;
 }
 
 export const LINK = "abcdefgh234567abcdef";
 
 export async function startFakeCloud(): Promise<FakeCloud> {
-  const cloud = { allowed: false, off: false, token: `t-${Date.now()}`, blobs: new Map(), versions: [], published: [], comments: [] } as unknown as FakeCloud;
+  const cloud = {
+    allowed: false,
+    off: false,
+    token: `t-${Date.now()}`,
+    blobs: new Map(),
+    versions: [],
+    published: [],
+    comments: [],
+    changed: [],
+  } as unknown as FakeCloud;
   const detail = () => ({
     id: LINK,
     url: `${cloud.url}/p/${LINK}`,
@@ -29,14 +39,28 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     comments: true,
     expiresAt: null,
     off: cloud.off,
+    history: true,
     version: cloud.published.length,
     createdAt: 1,
     updatedAt: 1,
     views: 0,
     openComments: 1,
-    versions: [],
+    good: 1,
+    changes: 0,
+    versions: cloud.published.map((p, i) => ({ number: i + 1, bytes: 1, note: p.note ?? null, at: 1, current: i === cloud.published.length - 1 })).reverse(),
+    verdicts: [{ name: "Theo", good: true, version: 1, at: 1 }],
     thread: [
-      { id: "c1", version: 1, parent: null, author: "Ana", body: "Bigger", page: "/", place: { el: "h1", x: 0, y: 0, what: "Shop" }, resolved: false, at: 1 },
+      {
+        id: "c1",
+        version: 1,
+        parent: null,
+        author: "Ana",
+        body: "Bigger",
+        page: "/invoices",
+        place: { el: "h1", x: 0, y: 0, what: "Shop" },
+        resolved: false,
+        at: 1,
+      },
     ],
   });
   const server: Server = createServer(async (req, res) => {
@@ -67,7 +91,10 @@ export async function startFakeCloud(): Promise<FakeCloud> {
       cloud.published.push(body);
       return send(201, detail());
     }
-    if (at === `PATCH /api/shares/${LINK}`) cloud.off = body.off === true;
+    if (at === `PATCH /api/shares/${LINK}`) {
+      cloud.changed.push(body);
+      if (typeof body.off === "boolean") cloud.off = body.off;
+    }
     if (at === "GET /api/shares") return send(200, { shares: cloud.published.length ? [detail()] : [] });
     if (at === `POST /api/shares/${LINK}/comments`) cloud.comments.push(body);
     if (at.startsWith("GET /api/shares/zz")) return send(404, { message: "This link is gone." });
