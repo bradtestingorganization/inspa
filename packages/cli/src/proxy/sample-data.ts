@@ -17,8 +17,8 @@ import path from "node:path";
 import {
   createSampleReader,
   dataCall,
-  readAppForSample,
   readSampleModel,
+  refreshSampleModel,
   sampleAsk,
   sampleDirOf,
   sampleOn,
@@ -88,7 +88,7 @@ export function createSampleHandler(root: string | undefined): SampleHandler {
   const learn = async (): Promise<boolean> => {
     if (Date.now() - readAt < 60_000) return false;
     readAt = Date.now();
-    writeSampleModel(dir, await readAppForSample(root, readSampleModel(dir)));
+    await refreshSampleModel(dir, root);
     return true;
   };
 

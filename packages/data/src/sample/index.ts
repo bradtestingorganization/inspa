@@ -5,8 +5,8 @@ export { createSample, type SampleAnswer, type SampleLook, type SampleModel, typ
 export {
   createSampleReader,
   makeSampleModel,
-  readAppForSample,
   readSampleModel,
+  refreshSampleModel,
   sampleDirOf,
   sampleOn,
   samplePaths,

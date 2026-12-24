@@ -156,6 +156,18 @@ export function pageReportOf(report: unknown): PageReport {
   };
 }
 
+/** The states the app declares, read off the daemon's report: a page drawn as a picture never says them itself. */
+export function declaredIn(report: unknown): DataStates | null {
+  const states = (report as { states?: unknown } | null)?.states;
+  if (!Array.isArray(states)) return null;
+  const mine = (states as { source?: { from?: unknown; query?: unknown; value?: unknown } }[]).flatMap((s) =>
+    s?.source?.from === "declared" && typeof s.source.query === "string" && typeof s.source.value === "string"
+      ? [{ query: s.source.query, value: s.source.value }]
+      : [],
+  );
+  return mine.length ? parseDataStates({ query: mine[0]!.query, values: mine.map((m) => m.value) }) : null;
+}
+
 /**
  * A frame's pictures from the daemon's report (`FrameStatesSchema`), keyed by the editor's state ids: the daemon's
  * `live` is the editor's Normal (`LIVE_STATE`); every other state keeps its id. The daemon pictures each state under the
@@ -320,7 +332,13 @@ export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore):
       const next = pageReportOf(report);
       if (JSON.stringify(next) === JSON.stringify(reports.current[frameId])) return;
       reports.current = { ...reports.current, [frameId]: next };
+      const found = decl.current ? null : declaredIn(report);
+      if (found) {
+        decl.current = found;
+        known.current = true;
+      }
       sync();
+      if (found) repoint();
     };
     // Each route frame's report is asked for once; asking starts its renders, and `frames.states.changed` brings the
     // pictures when they are done.

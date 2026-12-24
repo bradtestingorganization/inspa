@@ -240,8 +240,8 @@ async function openStateMenu(page: Page, id: string): Promise<void> {
  * "<screen> › <state>". Ends with every screen back on its live data.
  */
 export async function visitStates(page: Page, errors: PageErrors, ids: readonly string[], labels: readonly string[]): Promise<number> {
-  // The chips say which states each frame has once its app said inspa:ready: no count before that.
-  for (const id of ids) await expect(chipOf(page, id).locator(".c")).toHaveText(/of \d+/, { timeout: 30_000 });
+  // The chips say which states each frame has once its pictures are in. A page with only its normal look has no count.
+  for (const id of ids) await expect(chipOf(page, id)).not.toHaveAttribute("data-pending", { timeout: 60_000 });
   let visited = 0;
   for (const [i, id] of ids.entries()) {
     const rows = await stateRows(page, id);
@@ -254,7 +254,7 @@ export async function visitStates(page: Page, errors: PageErrors, ids: readonly 
       await expect(page.getByTestId("editor-frame-state-menu")).toHaveCount(0);
       await expect(chipOf(page, id)).toHaveAttribute("data-state", row.id);
       // The frame reloads on the state's URL (a fixture's ?state=<id>); a pinned state replays in the page it is on.
-      await settled(appIframe(page, id), (src) => row.id.startsWith("pin-") || src !== before);
+      await settled(appIframe(page, id), (src) => rows.length === 1 || row.id.startsWith("pin-") || src !== before);
       visited++;
     }
   }

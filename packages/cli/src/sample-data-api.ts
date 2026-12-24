@@ -19,8 +19,8 @@ import { type AgentAdapter, ensureScratchDir } from "@inspa/core";
 import {
   createSampleReader,
   projectContext,
-  readAppForSample,
   readSampleModel,
+  refreshSampleModel,
   sampleReadingPrompt,
   type SampleModel,
   sampleDirOf,
@@ -92,11 +92,12 @@ export function createSampleDataApi(opts: { root: string; agent?: () => AgentAda
       try {
         const learned = takeRead(unknown, await ask(sampleReadingPrompt(unknown)));
         if (mine.signal.aborted) return;
-        if (Object.keys(learned).length)
+        const now = readSampleModel(dir);
+        if (now && Object.keys(learned).length)
           writeSampleModel(dir, {
-            ...old,
-            learned: { ...old.learned, ...learned },
-            shapes: old.shapes.map((s) => (learned[s.key] ? { ...s, shape: learned[s.key]! } : s)),
+            ...now,
+            learned: { ...now.learned, ...learned },
+            shapes: now.shapes.map((s) => (learned[s.key] ? { ...s, shape: learned[s.key]! } : s)),
           });
       } catch (e) {
         wrong = e instanceof Error ? e.message : String(e);
@@ -175,11 +176,9 @@ export function createSampleDataApi(opts: { root: string; agent?: () => AgentAda
       try {
         // Its own ignore file, so what is made here is in no pull request.
         await ensureScratchDir(path.dirname(path.dirname(dir)));
-        await (filling ??= readAppForSample(opts.root, model)
-          .then((m) => writeSampleModel(dir, m))
-          .finally(() => {
-            filling = null;
-          }));
+        await (filling ??= refreshSampleModel(dir, opts.root).finally(() => {
+          filling = null;
+        }));
       } catch {
         if (!model) return refuse(500, "Inspa couldn't read this app's code, so it can't make data for it.");
       }

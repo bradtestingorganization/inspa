@@ -124,6 +124,7 @@ export function StateChip({ frame }: { frame: Frame }) {
         data-open={at ? "" : undefined}
         data-state={cur}
         data-testid="editor-frame-state"
+        data-pending={facts.statesPending ? "" : undefined}
         data-tone={tone}
         onPointerDown={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}

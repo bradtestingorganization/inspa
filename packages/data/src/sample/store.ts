@@ -67,23 +67,32 @@ export function makeSampleModel(root: string, old: SampleModel | null, today: Da
     // Mocks are a bonus.
   }
   for (const key of report.unresolved) if (!shapes.some((s) => s.key === key)) shapes.push({ key, shape: { type: "any" } });
-  const learned = old?.learned ?? {};
-  for (const s of shapes) if (s.shape.type === "any" && learned[s.key]) s.shape = learned[s.key]!;
+  return keeping({ version: 1, seed: 1, made: today.toISOString().slice(0, 10), shapes, words: report.words, edits: {} }, old);
+}
+
+/** `model` as it was just read from the code, with what the person and the AI had made of the one before. */
+function keeping(model: SampleModel, old: SampleModel | null): SampleModel {
+  if (!old) return model;
+  const { seed, edits, learned, written, writtenBy } = old;
   return {
-    version: 1,
-    seed: old?.seed ?? 1,
-    made: today.toISOString().slice(0, 10),
-    shapes,
-    words: report.words,
-    edits: old?.edits ?? {},
-    ...(old?.learned ? { learned } : {}),
-    ...(old?.written ? { written: old.written } : {}),
-    ...(old?.writtenBy ? { writtenBy: old.writtenBy } : {}),
+    ...model,
+    seed,
+    edits,
+    shapes: model.shapes.map((s) => (s.shape.type === "any" && learned?.[s.key] ? { ...s, shape: learned[s.key]! } : s)),
+    ...(learned ? { learned } : {}),
+    ...(written ? { written } : {}),
+    ...(writtenBy ? { writtenBy } : {}),
   };
 }
 
+/** Read the app again and save it. The reading takes a while: what was written or changed meanwhile is kept. */
+export async function refreshSampleModel(dir: string, root: string): Promise<void> {
+  const read = await readAppForSample(root, null);
+  writeSampleModel(dir, keeping(read, readSampleModel(dir)));
+}
+
 /** {@link makeSampleModel} beside this process's own work: reading a big project takes seconds. */
-export function readAppForSample(root: string, old: SampleModel | null): Promise<SampleModel> {
+function readAppForSample(root: string, old: SampleModel | null): Promise<SampleModel> {
   // From source (a test) there is no built worker file.
   if (!import.meta.url.endsWith(".js")) return Promise.resolve(makeSampleModel(root, old));
   return new Promise((resolve, reject) => {

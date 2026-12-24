@@ -1,7 +1,7 @@
 import type { FrameFacts } from "@inspa/editor";
 import { describe, expect, it } from "vitest";
 import type { WorkspaceDoc } from "../canvasModel.js";
-import { pageReportOf, pinsOf, srcFor, statesChangedOf, thumbsOf, withDataState, withStates } from "./hostStates.js";
+import { declaredIn, pageReportOf, pinsOf, srcFor, statesChangedOf, thumbsOf, withDataState, withStates } from "./hostStates.js";
 
 const ws = {
   schemaVersion: 2,
@@ -49,6 +49,16 @@ describe("hostStates (FR-3)", () => {
     const none = withStates(early, null);
     expect(none.s1).not.toBe(early.s1);
     expect("statesPending" in none.s1!).toBe(false);
+  });
+
+  it("knows what the app declares from the daemon when every page is a picture", () => {
+    const state = (value: string) => ({ id: value, name: value, source: { from: "declared", query: "state", value } });
+    expect(declaredIn({ states: [{ id: "live", source: { from: "live" } }, state("empty"), state("error")] })).toEqual({
+      query: "state",
+      values: ["empty", "error"],
+    });
+    expect(declaredIn({ states: [{ id: "live", source: { from: "live" } }] })).toBeNull();
+    expect(declaredIn(null)).toBeNull();
   });
 
   it("lists a screen's pinned states after its fixtures, from its pinned frames (FR-3, FR-10)", () => {
