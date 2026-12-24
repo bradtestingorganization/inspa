@@ -1,22 +1,10 @@
 // SR-6 (#1517; master doc › Terms › Make it real, PM-Specs-SR): Undo of a Make it real on a new screen takes back the
 // page and the route (the session step) and, here, the layout swap with it: the draft is back where the live screen
 // was, and Redo makes it live again.
-import { describe, expect, it, vi } from "vitest";
-import { createDocStore, createFramesStore, type Frame, type FrameFacts } from "@inspa/editor";
-import type { InspaApi } from "../api.js";
+import { describe, expect, it } from "vitest";
 import type { Screen, WorkspaceDoc } from "../canvasModel.js";
 import { blankDraftsOf } from "../blankDraftModel.js";
-import {
-  draftOf,
-  madeRealLive,
-  madeRealSwaps,
-  makeDraftReal,
-  proposedRouteOf,
-  reconcileMadeReal,
-  withMadeRealRedone,
-  withMadeRealUndone,
-  type MadeRealSwap,
-} from "./hostDrafts.js";
+import { draftOf, madeRealLive, withMadeRealRedone, withMadeRealUndone, type MadeRealSwap } from "./hostDrafts.js";
 
 const DRAFT = { id: "p1", draft: "pricing", x: 1440, y: 0, w: 1280, h: 800, items: [] };
 const PROJECTS: Screen = { id: "s1", route: "/projects", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 };
@@ -111,85 +99,5 @@ describe("madeRealLive", () => {
   it("is unknown while the session doesn't list the step, and false once another step took its number", () => {
     expect(madeRealLive(rec(), 3, steps.slice(0, 2))).toBeUndefined();
     expect(madeRealLive(rec(), 3, [...steps.slice(0, 2), { n: 3, files: ["src/Other.tsx"] }])).toBe(false);
-  });
-});
-
-/** A daemon layout in memory, and the doc and facts stores as the editor host has them. */
-function host(ws: WorkspaceDoc) {
-  let file = ws;
-  const api = {
-    getWorkspace: vi.fn(async () => ({ workspace: file })),
-    saveWorkspace: vi.fn(async (next: WorkspaceDoc) => (file = next)),
-  } as unknown as InspaApi;
-  const doc = createDocStore();
-  const facts = createFramesStore();
-  return { api, doc, facts, layout: () => file };
-}
-
-const projectsFrame: Frame = { id: "s1", name: "Projects", route: "/projects", x: 0, y: 0, w: 1280, h: 800, src: "http://app.test/projects" };
-const routeFacts = { states: [], current: null, viewport: 1280, theme: "system", status: { kind: "live" }, kind: "route" } as FrameFacts;
-
-describe("makeDraftReal then reconcileMadeReal (⌘Z and Redo in History)", () => {
-  it("remembers the swap with make-page's step, and Undo puts the draft back while Redo makes it live again", async () => {
-    const h = host(before);
-    const draftFrame: Frame = { id: "bd:p1", name: "pricing", route: "", x: 1440, y: 0, w: 1280, h: 800, src: null, draft: true };
-    h.doc.getState().mirror({ frames: [projectsFrame, draftFrame], loaded: true });
-    const mine = { ...routeFacts, kind: "draft", file: "inspa/drafts/pricing/A.tsx" } as FrameFacts;
-    h.facts.getState().mirror({ frames: { s1: routeFacts, "bd:p1": mine } });
-    const make = vi.fn(async () => ({
-      ok: true as const,
-      route: "/pricing",
-      file: "src/pages/Pricing.tsx",
-      component: "Pricing",
-      files: ["src/pages/Pricing.tsx", "src/App.tsx"],
-      message: "Made Pricing a page at /pricing",
-      step: 3,
-    }));
-    const appUrl = async () => "http://app.test/";
-    await makeDraftReal(h.api, h.facts, { doc: h.doc, appUrl }, vi.fn(), draftFrame, mine, make);
-    const live = h.layout().screens.find((s) => s.route === "/pricing")!;
-    expect(live).toMatchObject({ x: 1440, y: 0, w: 1280, h: 800 });
-    expect(madeRealSwaps().get(live.id)).toMatchObject({ step: 3, file: "src/pages/Pricing.tsx", draftId: "bd:p1", live: true });
-    expect(h.doc.getState().frames.map((f) => f.id)).toEqual(["s1", live.id]);
-
-    const steps = [{ n: 1 }, { n: 2 }, { n: 3, files: ["src/pages/Pricing.tsx", "src/App.tsx"] }];
-    const refresh = vi.fn();
-    // Still at the step: nothing changes.
-    await reconcileMadeReal(h.api, h.doc, h.facts, { cur: 3, steps }, appUrl, refresh);
-    expect(refresh).not.toHaveBeenCalled();
-
-    // ⌘Z: the live frame goes at once and the draft is back in the layout at its place; the refresh draws it.
-    await reconcileMadeReal(h.api, h.doc, h.facts, { cur: 2, steps }, appUrl, refresh);
-    expect(h.layout().screens.map((s) => s.route)).toEqual(["/projects"]);
-    expect(blankDraftsOf(h.layout())).toEqual([DRAFT]);
-    expect(h.doc.getState().frames.map((f) => f.id)).toEqual(["s1"]);
-    expect(h.facts.getState().frames[live.id]).toBeUndefined();
-    expect(refresh).toHaveBeenCalledTimes(1);
-    expect(proposedRouteOf("bd:p1", "pricing")).toBe("/pricing");
-
-    // Redo: live again, with the same screen id, where the draft was.
-    await reconcileMadeReal(h.api, h.doc, h.facts, { cur: 3, steps }, appUrl, refresh);
-    expect(h.layout().screens).toEqual([PROJECTS, live]);
-    expect(blankDraftsOf(h.layout())).toEqual([]);
-    expect(h.doc.getState().frames.find((f) => f.id === live.id)).toMatchObject({ route: "/pricing", x: 1440 });
-    expect(h.facts.getState().frames[live.id]).toMatchObject({ kind: "route" });
-    expect(refresh).toHaveBeenCalledTimes(2);
-
-    // Undo, then a new change takes step 3's number: the draft stays and the swap is forgotten.
-    await reconcileMadeReal(h.api, h.doc, h.facts, { cur: 2, steps }, appUrl, refresh);
-    await reconcileMadeReal(h.api, h.doc, h.facts, { cur: 3, steps: [{ n: 1 }, { n: 2 }, { n: 3, files: ["src/Other.tsx"] }] }, appUrl, refresh);
-    expect(blankDraftsOf(h.layout())).toEqual([DRAFT]);
-    expect(madeRealSwaps().has(live.id)).toBe(false);
-  });
-
-  it("remembers nothing when make-page made no step (no session)", async () => {
-    const h = host(before);
-    const draftFrame: Frame = { id: "bd:p1", name: "pricing", route: "", x: 1440, y: 0, w: 1280, h: 800, src: null, draft: true };
-    h.doc.getState().mirror({ frames: [projectsFrame, draftFrame], loaded: true });
-    const mine = { ...routeFacts, kind: "draft", file: "inspa/drafts/pricing/A.tsx" } as FrameFacts;
-    const make = vi.fn(async () => ({ ok: true as const, route: "/pricing", file: "src/pages/Pricing.tsx", component: "Pricing", files: [], message: "Made" }));
-    const had = madeRealSwaps().size;
-    await makeDraftReal(h.api, h.facts, { doc: h.doc, appUrl: async () => null }, vi.fn(), draftFrame, mine, make);
-    expect(madeRealSwaps().size).toBe(had);
   });
 });

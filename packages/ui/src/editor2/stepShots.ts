@@ -5,20 +5,7 @@
  * being taken, and why there is none (with the fix when there is no screenshot browser to be had).
  */
 import type { StepShotsView } from "@inspa/editor";
-import type { SessionShots, ShotConditions, ShotSide, StepShots } from "../api.js";
-
-/** The picture of one side: the element close-up when there is one, else the screen. */
-export function thumbOf(side: ShotSide | undefined): { src: string; of: "element" | "screen" } | null {
-  if (side?.element) return { src: side.element, of: "element" };
-  if (side?.page) return { src: side.page, of: "screen" };
-  return null;
-}
-
-/** `1280 × 800 · dark theme · /invoices?state=empty`: what both sides were shot in. */
-export function conditionsText(c: ShotConditions | undefined): string {
-  if (!c) return "";
-  return [`${c.width} × ${c.height}`, c.theme ? `${c.theme} theme` : "the app's own theme", ...(c.route ? [c.route] : [])].join(" · ");
-}
+import type { SessionShots, StepShots } from "../api.js";
 
 /**
  * A reason that means there is no screenshot browser to be had (so the fix applies). One that is still being looked

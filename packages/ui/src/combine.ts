@@ -45,32 +45,3 @@ export function optionHunks(v: { diffs?: FileDiff[]; changedFiles?: string[] }):
   for (const f of v.changedFiles ?? []) if (!seen.has(f)) out.push({ key: `${f}#all`, file: f, text: "", label: "file changed" });
   return out;
 }
-
-export interface UiConflict {
-  /** `optionId|hunkKey` of both sides. */
-  keys: [string, string];
-  message: string;
-}
-
-/** Ticked hunks (`optionId → keys`) from different options that overlap in the same file. */
-export function findConflicts(options: { id: string; letter: string; hunks: UiHunk[] }[], ticked: Record<string, string[]>): UiConflict[] {
-  const list = options.flatMap((o) => o.hunks.filter((h) => ticked[o.id]?.includes(h.key)).map((h) => ({ o, h })));
-  const out: UiConflict[] = [];
-  for (let i = 0; i < list.length; i++) {
-    for (let j = i + 1; j < list.length; j++) {
-      const x = list[i]!;
-      const y = list[j]!;
-      if (x.o.id === y.o.id || x.h.file !== y.h.file) continue;
-      const whole = x.h.oldStart === undefined || y.h.oldStart === undefined;
-      if (!whole && !(x.h.oldStart! <= y.h.oldEnd! && y.h.oldStart! <= x.h.oldEnd!)) continue;
-      const a = Math.max(x.h.oldStart ?? 0, y.h.oldStart ?? 0);
-      const b = Math.min(x.h.oldEnd ?? 0, y.h.oldEnd ?? 0);
-      const where = whole ? x.h.file : `${x.h.file} line${a === b ? "" : "s"} ${a === b ? a : `${a}–${b}`}`;
-      out.push({
-        keys: [`${x.o.id}|${x.h.key}`, `${y.o.id}|${y.h.key}`],
-        message: `${x.o.letter} and ${y.o.letter} both change ${where}`,
-      });
-    }
-  }
-  return out;
-}
