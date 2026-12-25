@@ -27,6 +27,7 @@ import {
 } from "@inspa/data/node";
 import { rendersOnServer } from "../data-env.js";
 import { readBody } from "../http.js";
+import { FIREBASE_PATH, firebaseServer } from "../stand-in/firebase.js";
 import { CLERK_PATH, clerkHandshake, clerkHost, clerkToken } from "../stand-in/clerk.js";
 import { standInDirOf, standInNote } from "../stand-in/index.js";
 import { SIGN_IN_PAGE, signInOf } from "../stand-in/sign-in.js";
@@ -94,7 +95,11 @@ export function createSampleHandler(root: string | undefined): SampleHandler {
   const read = createSampleReader(dir);
   const onServer = rendersOnServer(root);
   /** The app's own server keeps its data in the stand-in database: what a page writes to it stays there. */
-  const ownDatabase = () => onServer && !!standInNote(root)?.database;
+  const ownDatabase = () => {
+    const database = onServer && standInNote(root)?.database;
+    return !!database && database !== "firebase";
+  };
+  const firebase = firebaseServer(standInDirOf(root));
   let lastOn = 0;
   const isOn = () => {
     const on = sampleOn(dir);
@@ -110,7 +115,7 @@ export function createSampleHandler(root: string | undefined): SampleHandler {
     const back = url.searchParams.get("redirect_url");
     if (at.endsWith("/handshake") && back && URL.canParse(back) && new URL(back).host === req.headers.host)
       return void res.writeHead(307, { Location: clerkHandshake(standInDirOf(root), back), "Cache-Control": "no-store" }).end();
-    const token = isOn() && !SIGN_IN_PAGE.test(pageOf(req) ?? "/") ? clerkToken(standInDirOf(root), `http://${req.headers.host}`) : null;
+    const token = isOn() && !SIGN_IN_PAGE.test(pageOf(req) ?? "/") ? clerkToken(standInDirOf(root), `http://${req.headers.host}`, signInOf(root)?.clerk) : null;
     const a = clerkFrontend(url.searchParams.get("_method") ?? req.method ?? "GET", at, token, Date.now(), url.searchParams.get("payer_type") ?? undefined);
     res.writeHead(a.status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
     res.end(JSON.stringify(a.body));
@@ -171,6 +176,7 @@ export function createSampleHandler(root: string | undefined): SampleHandler {
       const cfg = {
         on,
         clerk: clerk() ? [clerk()!, CLERK_PATH] : null,
+        firebase: standInNote(root)?.database === "firebase" && (on || standInNote(root)?.firebase) ? FIREBASE_PATH : null,
         signIn: person,
         walls: SIGN_IN_PAGE.source,
         server: onServer,
@@ -183,6 +189,10 @@ export function createSampleHandler(root: string | undefined): SampleHandler {
       const url = new URL(req.url ?? "/", "http://x");
       if (url.pathname.startsWith(`${CLERK_PATH}/`)) {
         serveClerk(req, res, url);
+        return true;
+      }
+      if (url.pathname.startsWith(`${FIREBASE_PATH}/`)) {
+        firebase(req, res, url);
         return true;
       }
       if (url.pathname === SERVER) {
@@ -229,7 +239,7 @@ export function createSampleHandler(root: string | undefined): SampleHandler {
       const page = req.headers["sec-fetch-mode"] === "navigate" || !req.headers.referer ? new URL(url, "http://x").pathname : pageOf(req);
       const mine =
         person && !SIGN_IN_PAGE.test(page ?? "/")
-          ? { ...person.cookies, ...(stood ? { __session: clerkToken(standInDirOf(root), `http://${req.headers.host}`) ?? "" } : {}) }
+          ? { ...person.cookies, ...(stood ? { __session: clerkToken(standInDirOf(root), `http://${req.headers.host}`, signInOf(root)?.clerk) ?? "" } : {}) }
           : stood
             ? NO_ONE
             : {};
@@ -290,6 +300,8 @@ interface PageConfig {
   known: string[];
   /** The made-up Clerk instance's address, and where it is answered. */
   clerk: string[] | null;
+  /** Where Firebase is answered, when the page is not to ask the real one. */
+  firebase: string | null;
   /** The sample person's session (`stand-in/sign-in.ts`), or null. */
   signIn: { cookies: Record<string, string>; storage: Record<string, string> } | null;
   /** Pages that sign people in: nobody is signed in there. */
@@ -416,7 +428,8 @@ function pageSample(w: Page, cfg: PageConfig, kindOf: typeof dataCall): void {
     // An app that builds Clerk's address from its key alone (no setting for another one).
     const [host, to] = cfg.clerk as [string, string];
     const src = Object.getOwnPropertyDescriptor(w.HTMLScriptElement.prototype, "src")!;
-    const moved = (u: unknown) => String(u).replace(`https://${host}/`, `${here.origin}${to}/`);
+    // Clerk 4 puts https before any address it is given.
+    const moved = (u: unknown) => String(u).replace(`https://${host}/`, `${here.origin}${to}/`).replace(`https://${here.host}${to}/`, `${here.origin}${to}/`);
     Object.defineProperty(w.HTMLScriptElement.prototype, "src", {
       ...src,
       set(v) {
@@ -542,6 +555,36 @@ function pageSample(w: Page, cfg: PageConfig, kindOf: typeof dataCall): void {
             ? JSON.stringify(Object.fromEntries(body as Iterable<[string, unknown]>))
             : body,
       );
+    };
+  }
+
+  if (cfg.firebase) {
+    // Its library asks these by itself, with whichever way of asking the browser has. Outside the two above, which see the new address.
+    const to = (u: unknown) => String(u).replace(/^https:\/\/(firestore|identitytoolkit|securetoken)\.googleapis\.com\//, `${here.origin}${cfg.firebase!}/$1/`);
+    const asksWith = w.fetch;
+    w.fetch = (input: Page, init?: Page) => {
+      const url = String(input?.url ?? input);
+      if (to(url) === url) return asksWith.call(w, input, init);
+      if (!input?.url) return asksWith.call(w, to(url), init);
+      // A request made beforehand holds its body as a stream, which can't be sent on.
+      const { method, headers, signal } = input;
+      const body = /^(?:GET|HEAD)$/.test(method) ? Promise.resolve(undefined) : input.text();
+      return body.then((text: string | undefined) => asksWith.call(w, to(url), { method, headers, signal, body: text, ...init }));
+    };
+    const { open } = w.XMLHttpRequest.prototype;
+    w.XMLHttpRequest.prototype.open = function (method: string, url: unknown, ...rest: unknown[]) {
+      return open.call(this, method, to(url), ...rest);
+    };
+    // Who is signed in is found in this page's own store, not in the browser's: it has no place for them there.
+    const asks = w.indexedDB?.open;
+    if (asks)
+      w.IDBFactory.prototype.open = function (name: string, ...rest: unknown[]) {
+        if (name === "firebaseLocalStorageDb") throw new w.DOMException("Not here", "InvalidStateError");
+        return asks.call(this, name, ...rest);
+      };
+    const { setItem } = w.Storage.prototype;
+    w.Storage.prototype.setItem = function (name: string, value: string) {
+      if (!name.startsWith("firebase:authUser:")) setItem.call(this, name, value);
     };
   }
 

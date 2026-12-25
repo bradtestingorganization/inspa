@@ -11,7 +11,7 @@ interface ClerkKeys {
   jwks: { keys: object[] };
 }
 /** Clerk's settings, for an app without its secret key: a made-up instance whose tokens this project's own key signs. */
-export function clerkSettings(dir: string, publishableKey: string): Record<string, string> {
+export function clerkSettings(dir: string, publishableKey: string, files: Iterable<string> = []): Record<string, string> {
   const file = path.join(dir, "clerk.json");
   const old = keysOf(dir);
   const host =
@@ -27,7 +27,25 @@ export function clerkSettings(dir: string, publishableKey: string): Record<strin
     };
     writeFileSync(file, JSON.stringify(keys), { mode: 0o600 });
   }
-  return { INSPA_STAND_IN_CLERK: file, NEXT_PUBLIC_CLERK_PROXY_URL: CLERK_PATH, CLERK_TELEMETRY_DISABLED: "1", NEXT_PUBLIC_CLERK_TELEMETRY_DISABLED: "1" };
+  // The app's own pages to sign in and up on, which it names in settings it left out here.
+  const pages: Record<string, string> = {};
+  for (const f of files) {
+    const at =
+      /[\\/](?:app|pages)((?:[\\/][^\\/[]+)*[\\/]((?:sign|log)-?(?:in|up)|register))[\\/]\[{1,2}\.\.\.[^\\/]*$|[\\/](?:app|pages)((?:[\\/][^\\/[]+)*[\\/]((?:sign|log)-?(?:in|up)|register))[\\/]\[{1,2}\.\.\.[^\\/]*[\\/]page\.[jt]sx?$/i.exec(
+        f,
+      );
+    const page = at?.[1] ?? at?.[3];
+    if (!page) continue;
+    const to = page.replace(/[\\/]\([^)]*\)/g, "").replaceAll("\\", "/");
+    pages[/up$|register$/i.test(page) ? "NEXT_PUBLIC_CLERK_SIGN_UP_URL" : "NEXT_PUBLIC_CLERK_SIGN_IN_URL"] ??= to;
+  }
+  return {
+    ...pages,
+    INSPA_STAND_IN_CLERK: file,
+    NEXT_PUBLIC_CLERK_PROXY_URL: CLERK_PATH,
+    CLERK_TELEMETRY_DISABLED: "1",
+    NEXT_PUBLIC_CLERK_TELEMETRY_DISABLED: "1",
+  };
 }
 /** Where Clerk's own script asks, on the proxy. */
 export const CLERK_PATH = "/__inspa/clerk";
@@ -42,8 +60,11 @@ function signed(dir: string, claims: object): string | null {
   return `${text}.${signWith("RSA-SHA256", Buffer.from(text), createPrivateKey(keys.key)).toString("base64url")}`;
 }
 /** The sample person's session, for the page at `origin`. */
-export const clerkToken = (dir: string, origin: string): string | null =>
+export const clerkToken = (dir: string, origin: string, more?: { userId: unknown; four: boolean }): string | null =>
   signed(dir, {
+    ...(more ? { userId: more.userId, role: "admin", metadata: { role: "admin" } } : {}),
+    // Clerk 4 only takes the address it works out itself, or none, and has its own words for a team.
+    ...(more?.four ? { iss: undefined, org_id: CLERK_ORG, org_slug: SAMPLE_TEAM.slug, org_role: "admin" } : {}),
     azp: origin,
     sub: CLERK_USER,
     sid: CLERK_SESSION,

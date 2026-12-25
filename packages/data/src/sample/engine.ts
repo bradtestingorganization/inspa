@@ -7,13 +7,16 @@
  *
  * Pure (no files, no clock): `store.ts` keeps the model, the local proxy and the dev server's preload ask it.
  */
-import { matchPath, parseFixtureName } from "../codec.js";
+import { matchEnd, parseFixtureName } from "../codec.js";
 import { isListKey } from "../gap.js";
 import type { Shape } from "../shape.js";
 import { graphqlShape } from "./graphql-shape.js";
 import { serviceAnswer } from "./services.js";
 import { supabaseRows } from "./supabase.js";
 import { ARTICLES, COMPANIES, DAYS, EVENTS, JOBS, MONTHS, PEOPLE, PLACES, PRODUCTS, PROJECTS, SENTENCES, STREETS, TAGS, TASKS, TEAMS } from "./words.js";
+
+/** A place on a map as a pair of numbers: `latlng`, `coordinates`. */
+export const PLACE = /^(?:lat_?l(?:o?ng|on)|l(?:o?ng|on)_?lat|coordinates|coords|geo_?point)$/i;
 
 export interface SampleShape {
   /** `GET api.customers.[id]`. */
@@ -99,6 +102,15 @@ function solid(s: Shape | undefined): Shape {
   if (s.type !== "union") return s;
   const rank = (m: Shape) => ["object", "array", "enum", "string", "number", "boolean"].indexOf(m.type);
   return [...s.of].filter((m) => m.type !== "null" && m.type !== "any").sort((a, b) => rank(a) - rank(b))[0] ?? { type: "null" };
+}
+/** Rows told one by one (an app's settings, each with its key), not one kind of row there are many of. */
+function givenRows(s: Extract<Shape, { type: "array" }>): Array<Record<string, unknown>> | null {
+  if (s.items.type !== "union") return null;
+  const rows = s.items.of.map((m) => (m.type === "object" ? Object.entries(m.props) : []));
+  if (!rows.every((r) => r.some(([, v]) => v.type === "enum" && v.values.length === 1))) return null;
+  return rows.map((r) =>
+    Object.fromEntries(r.map(([k, v]) => [k, v.type === "enum" ? v.values[0] : v.type === "array" ? [] : v.type === "object" ? {} : null])),
+  );
 }
 const canBeNull = (s: Shape) => s.type === "union" && s.of.some((m) => m.type === "null");
 
@@ -506,6 +518,7 @@ export function createSample(model: SampleModel) {
     const item = solid(s.items);
     const at = `${e?.name ?? ""}/${i}/${prop}`;
     if (item.type === "null") return [];
+    if (PLACE.test(prop) && /^(?:number|any)$/.test(item.type)) return [39 + (i % 5), -8 + (i % 5)];
     if (isObjectShape(item)) {
       const to = entityOf(prop, item);
       if (to) {
@@ -626,7 +639,7 @@ export function createSample(model: SampleModel) {
     if (/image|picture|thumbnail|cover|banner|poster|img/.test(k)) return picture(called(), i, false);
     if (/url|link|href|website|site$|homepage|domain/.test(k))
       return /domain/.test(k) ? `${slug(called())}.example.com` : `https://${slug(called()).slice(0, 30)}.example.com`;
-    if (/phone|mobile|tel$|fax/.test(k))
+    if (/phone|mobile|tel$|fax|contactn(?:o|umber)$/.test(k))
       return `(555) 01${String(10 + (i % 90)).slice(-2)}-${String(1000 + (hash(at) % 9000))}`.replace(/01(\d\d)-(\d)/, "01$1 $2");
     const place = pickFrom(PLACES, i, "place");
     if (/city|town/.test(k)) return place[0];
@@ -647,9 +660,14 @@ export function createSample(model: SampleModel) {
     // allow-raw-hex: made-up data, not a style
     if (/color|colour/.test(k)) return ["#2563eb", "#16a34a", "#d97706", "#dc2626", "#7c3aed", "#0891b2"][i % 6];
     if (/company|organi[sz]ation|employer|vendor|merchant|supplier|brand|client|customer/.test(k)) return pickFrom(COMPANIES, i);
-    if (/(?:author|owner|assignee|manager|contact|by|user|person|member|sender|recipient|rep)(?:name)?$/.test(k)) return person;
+    if (/(?:author|owner|assignee|manager|contact|by|user|person|member|sender|recipient|rep|doctor|physician|teacher|instructor)(?:name)?$/.test(k))
+      return person;
     if (/jobtitle|position|occupation|designation|headline/.test(k) || (k === "title" && full)) return pickFrom(JOBS, i);
-    if (/^(?:invoice|order|ticket|payment|reference|ref|tracking|account)?(?:number|no|code|ref|reference)$|sku/.test(k))
+    if (
+      /^(?:invoice|order|ticket|payment|reference|ref|tracking|account|\w*(?:policy|licen[cs]e|identification|passport|serial))?(?:number|no|code|ref|reference)$|sku/.test(
+        k,
+      )
+    )
       return `${
         (parts(prop)[0] ?? name)
           .replace(/number|code|reference|ref|no/, "")
@@ -679,7 +697,8 @@ export function createSample(model: SampleModel) {
     if (/description|bio|about|note|comment|message|text|excerpt|details|review|feedback|reason|instructions|answer|caption/.test(k))
       return pickFrom(SENTENCES, i);
     if (/question/.test(k)) return "How do I change my plan?";
-    return title(name, i, k);
+    // Something said of a person, not what they are called.
+    return full ? pickFrom(SENTENCES, i) : title(name, i, k);
   }
 
   const COUNTRY_CODES = ["us usa 840", "gb gbr 826", "ca can 124", "de deu 276", "fr fra 250", "es esp 724"];
@@ -839,6 +858,8 @@ export function createSample(model: SampleModel) {
     const main = (x: Shape, name: string): unknown => {
       const inner = solid(x);
       if (inner.type === "array") {
+        const given = givenRows(inner);
+        if (given) return given;
         const item = solid(inner.items);
         const to = name === a.resource ? e : entityOf(name, item);
         if (to && (isObjectShape(item) || item.type === "any")) return listed(to, a, c).rows.map((r) => project(to, r, item, c));
@@ -931,16 +952,11 @@ export function createSample(model: SampleModel) {
 
   /** The shape that describes a request: its method and the end of its path (`/api/v1/customers/7` is `/customers/[id]`). */
   function describe(method: string, pathname: string) {
-    const segs = pathname.split("/").filter(Boolean);
     let best: { s: (typeof byKey)[number]; params: Record<string, string>; score: number } | null = null;
     for (const s of byKey) {
       if (s.parsed.kind !== "rest" || s.parsed.method !== method) continue;
-      const len = s.parsed.path.split("/").filter(Boolean).length;
-      if (!len || len > segs.length) continue;
-      const m = matchPath(s.parsed.path, `/${segs.slice(-len).join("/")}`);
-      if (!m || !m.literals) continue;
-      const score = m.literals * 100 + len;
-      if (!best || score > best.score) best = { s, params: m.params, score };
+      const m = matchEnd(s.parsed.path, pathname);
+      if (m && m.score > (best?.score ?? 0)) best = { s, ...m };
     }
     return best;
   }
@@ -1110,7 +1126,7 @@ export function createSample(model: SampleModel) {
       return { status: 200, body: url.searchParams.get("batch") === "1" ? bodies : bodies[0], guessed: all.some((x) => !x.known) };
     }
 
-    const service = serviceAnswer(method, url, now);
+    const service = serviceAnswer(method, url, now, req.body);
     if (service) return { ...service, guessed: false };
     // A database behind an address (Supabase): the table's name, and whether one row or all of them.
     if (/\/rest\/v1\/[^/]+$/.test(url.pathname) && (method === "GET" || method === "HEAD")) {

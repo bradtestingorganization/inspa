@@ -8,6 +8,8 @@
 export function dataCall(method: string, url: URL, pageOrigin: string | null, accept: string, known: readonly string[]): "data" | "drop" | "pass" {
   if (!/^https?:$/.test(url.protocol)) return "pass";
   const p = url.pathname;
+  // Inspa's own stand-in for a service, wherever it is.
+  if (p.startsWith("/__inspa/")) return "pass";
   const same = url.origin === pageOrigin;
   const get = method === "GET" || method === "HEAD";
   if (/^\/(?:__|@|node_modules\/|_next\/|_astro\/|_nuxt\/|\.vite|sockjs-node|src\/)/.test(p) && (same || !pageOrigin)) return "pass";

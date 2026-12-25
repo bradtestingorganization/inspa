@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SampleModel, SampleTable } from "./engine.js";
+import { createSample, type SampleModel, type SampleTable } from "./engine.js";
 import { sampleAsk, sampleReadingPrompt, sampleWritingPrompt, takeRead, takeWritten, unknownRequests } from "./write.js";
 
 const table: SampleTable = {
@@ -46,7 +46,35 @@ describe("sample data the AI writes", () => {
     const read = takeRead(keys, 'Here: {"GET api.pets": [{"id": 1, "name": "Rex"}], "GET api.other": []}');
     expect(Object.keys(read)).toEqual(keys);
     expect(read["GET api.pets"]!.type).toBe("array");
+    expect(Object.keys(takeRead(keys, 'It reads `{ pets }`, so:\n{"GET api.pets": [{"id": 1}]}'))).toEqual(keys);
     expect(takeRead(keys, "no idea")).toEqual({});
+    const status = takeRead(["GET api.setup"], '{"GET api.setup": {"installed": true, "user": {"id": 1, "admin": false}}}')["GET api.setup"];
+    expect(status).toMatchObject({ props: { installed: { type: "enum", values: [true] }, user: { props: { admin: { type: "boolean" } } } } });
+  });
+
+  it("has it read what a page asked for and the code only half describes", () => {
+    const text = { type: "string" };
+    const shapes = [
+      { key: "GET list", shape: { type: "object", props: { result: { type: "any" } }, required: [] } },
+      { key: "GET api.owners", shape: { type: "array", items: text } },
+      { key: "GET pets", shape: { type: "any" } },
+    ];
+    const asked = ["/api/owners", "/api/pets", "/api/pets/:id", "/api/pets/7", "/api/pets/undefined", "/api/orders/list"];
+    const keys = unknownRequests({ shapes } as unknown as SampleModel, asked);
+    expect(keys).toEqual(["GET api.pets", "GET api.pets.[id]", "GET api.orders.list"]);
+    const learned = Object.fromEntries(keys.map((k) => [k, text]));
+    expect(unknownRequests({ shapes, learned } as unknown as SampleModel, asked)).toEqual([]);
+  });
+
+  it("keeps an app's settings as they are looked up", () => {
+    const key = "GET api.setting.listAll";
+    const rows = [
+      { settingKey: "currency", settingValue: "USD" },
+      { settingKey: "digits", settingValue: 2 },
+    ];
+    const shape = takeRead([key], JSON.stringify({ [key]: { success: true, result: rows } }))[key]!;
+    const sample = createSample({ version: 1, seed: 1, made: "2026-01-02", shapes: [{ key, shape }], words: {}, edits: {} } as unknown as SampleModel);
+    expect(sample.answer({ method: "GET", url: "http://localhost/api/setting/listAll" } as never)).toMatchObject({ body: { success: true, result: rows } });
   });
 
   it("reads a page's state off its address", () => {

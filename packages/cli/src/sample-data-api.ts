@@ -18,6 +18,7 @@ import path from "node:path";
 import { type AgentAdapter, ensureScratchDir } from "@inspa/core";
 import {
   createSampleReader,
+  learnShapes,
   projectContext,
   readSampleModel,
   refreshSampleModel,
@@ -45,6 +46,13 @@ export const SAMPLE_PATH = "/api/fixtures/sample";
 
 /** How many things the AI writes at once. */
 const AT_ONCE = 3;
+
+/** Requests the AI reads the code of, in all and in one go. */
+const READ_AT_MOST = 32;
+const READ_TOGETHER = 6;
+const READ_TURNS = 60;
+/** How long pages get to load again with what was written. */
+const SETTLE_MS = Number(process.env.INSPA_SAMPLE_SETTLE_MS) || 10_000;
 
 /** The AI at work: which thing it is on, how many are done, and why it gave up. Kept once it has ended, until the next one. */
 interface Writing {
@@ -134,63 +142,96 @@ export function createSampleDataApi(opts: {
     writing = run;
     stop = mine;
     const ask = (prompt: string) =>
-      agent.planOpen!({ prompt, context: { target: { file: "package.json", line: 1 } } }, prompt, { cwd: opts.root, signal: mine.signal });
+      agent.planOpen!({ prompt, context: { target: { file: "package.json", line: 1 } } }, prompt, { cwd: opts.root, signal: mine.signal, turns: READ_TURNS });
     let wrong: string | undefined;
-    const old = readSampleModel(dir);
-    const unknown = old ? unknownRequests(old) : [];
-    if (old && unknown.length) {
-      try {
-        const learned = takeRead(unknown, await ask(sampleReadingPrompt(unknown)));
-        if (mine.signal.aborted) return;
-        const now = readSampleModel(dir);
-        if (now && Object.keys(learned).length)
-          writeSampleModel(dir, {
-            ...now,
-            learned: { ...now.learned, ...learned },
-            shapes: now.shapes.map((s) => (learned[s.key] ? { ...s, shape: learned[s.key]! } : s)),
-          });
-      } catch (e) {
-        wrong = e instanceof Error ? e.message : String(e);
-      }
-    }
-    const tables = read()?.sample.tables() ?? [];
-    run.total = tables.length;
-    const written: NonNullable<SampleModel["written"]> = {};
-    const app = projectContext(opts.root);
-    const left = [...tables];
-    const next = async (): Promise<void> => {
-      for (let t = left.shift(); t && !mine.signal.aborted; t = left.shift()) {
-        const { id } = t;
-        run.now.push(id);
-        try {
-          const prompt = sampleWritingPrompt(t, {
-            app,
-            about,
-            others: tables.filter((x) => x.id !== id).map((x) => x.id),
-            today: new Date().toISOString().slice(0, 10),
-          });
-          const got = takeWritten(t, await ask(prompt));
-          if (got) Object.assign(written, got);
-          else wrong ??= "Its answer wasn't a list of records.";
-        } catch (e) {
-          wrong ??= e instanceof Error ? e.message : String(e);
-        }
-        run.now = run.now.filter((x) => x !== id);
-        run.done++;
-      }
+    /** Read what the pages asked for and the code says too little of; false when there is nothing left to read. */
+    const learn = async (): Promise<boolean> => {
+      const pages = [true, false].flatMap((on) => Object.values(sampleReports(opts.root, on)) as Array<{ used?: string[]; failed?: string[] }>);
+      const asked = pages.flatMap((p) => [...(p.used ?? []), ...(p.failed ?? [])]);
+      const model = readSampleModel(dir);
+      const keys = model
+        ? unknownRequests(model, [...new Set(asked)])
+            .filter((k) => !tried.has(k))
+            .slice(0, READ_AT_MOST)
+        : [];
+      for (const k of keys) tried.add(k);
+      const groups = Array.from({ length: Math.ceil(keys.length / READ_TOGETHER) }, (_, i) => keys.slice(i * READ_TOGETHER, (i + 1) * READ_TOGETHER));
+      let found = 0;
+      const one = async (): Promise<void> => {
+        for (let group = groups.shift(); group && !mine.signal.aborted; group = groups.shift())
+          try {
+            const read = takeRead(group, await ask(sampleReadingPrompt(group)));
+            // Kept at once: the pages it is about need not wait for the others.
+            if (!mine.signal.aborted) learnShapes(dir, read);
+            found += Object.keys(read).length;
+          } catch (e) {
+            wrong ??= e instanceof Error ? e.message : String(e);
+          }
+      };
+      await Promise.all(Array.from({ length: AT_ONCE }, one));
+      return !mine.signal.aborted && found > 0;
     };
-    await Promise.all(Array.from({ length: AT_ONCE }, next));
+    const tried = new Set<string>();
+    const app = projectContext(opts.root);
+    const had = new Set<string>();
+    /** Write the records of what isn't written yet, and put them on the pages; false when there was nothing. */
+    const fill = async (): Promise<boolean> => {
+      const tables = read()?.sample.tables() ?? [];
+      const left = tables.filter((t) => !had.has(t.id));
+      for (const t of left) had.add(t.id);
+      run.total += left.length;
+      const written: NonNullable<SampleModel["written"]> = {};
+      const next = async (): Promise<void> => {
+        for (let t = left.shift(); t && !mine.signal.aborted; t = left.shift()) {
+          const { id } = t;
+          run.now.push(id);
+          try {
+            const prompt = sampleWritingPrompt(t, {
+              app,
+              about,
+              others: tables.filter((x) => x.id !== id).map((x) => x.id),
+              today: new Date().toISOString().slice(0, 10),
+            });
+            const got = takeWritten(t, await ask(prompt));
+            if (got) Object.assign(written, got);
+            else wrong ??= "Its answer wasn't a list of records.";
+          } catch (e) {
+            wrong ??= e instanceof Error ? e.message : String(e);
+          }
+          run.now = run.now.filter((x) => x !== id);
+          run.done++;
+        }
+      };
+      await Promise.all(Array.from({ length: AT_ONCE }, next));
+      const model = readSampleModel(dir);
+      if (mine.signal.aborted || !model || !Object.keys(written).length) return false;
+      const more = run.state === "done";
+      if (!more) before = model;
+      writeSampleModel(dir, {
+        ...model,
+        ...(more ? {} : { edits: {} }),
+        written: { ...(more ? model.written : {}), ...written },
+        writtenBy: { agent: agent.name, ...(about ? { about } : {}) },
+      });
+      await settle();
+      return true;
+    };
+    const learned = await learn();
     if (mine.signal.aborted) return;
-    const model = readSampleModel(dir);
-    if (!Object.keys(written).length || !model) {
+    const wrote = await fill();
+    if (mine.signal.aborted) return;
+    if (!wrote && !learned) {
       run.state = "failed";
       run.error = wrong ?? "This app's code doesn't say what its data looks like.";
       return;
     }
-    before = model;
-    writeSampleModel(dir, { ...model, edits: {}, written, writtenBy: { agent: agent.name, ...(about ? { about } : {}) } });
-    await settle();
     run.state = "done";
+    // A page that broke on its first answer asks for the rest now.
+    for (let round = 0; round < 2; round++) {
+      await new Promise((r) => setTimeout(r, SETTLE_MS));
+      if (mine.signal.aborted || writing !== run || !(await learn())) return;
+      await fill();
+    }
   }
   const halt = () => {
     stop?.abort();

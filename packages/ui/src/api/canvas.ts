@@ -70,6 +70,7 @@ export function parseRoutes(v: unknown): RouteList {
       source: r.source === "router" || r.source === "file" ? r.source : "link",
       file: typeof r.file === "string" ? r.file : "",
       line: typeof r.line === "number" ? r.line : 0,
+      ...(typeof r.example === "string" && r.example.startsWith("/") ? { example: r.example } : {}),
       ...(pageOf(r.page) ?? {}),
       ...(Array.isArray(r.layouts) ? { layouts: r.layouts.filter((l): l is string => typeof l === "string" && l.length > 0) } : {}),
     });

@@ -26,13 +26,14 @@ You can open an app whose keys, database or backend aren't on your computer. For
 | Missing | What the app gets |
 | --- | --- |
 | Settings and keys from a `.env` file | Made-up values of the right kind. Your own values are always used first |
-| Postgres or SQLite | A small database of its own, with your app's tables |
-| Clerk, Supabase, Redis on Upstash | Answers made on your computer |
-| Any other backend | Answers made from the types in your code |
+| Postgres, MySQL or SQLite | A small database of its own, with your app's tables |
+| MongoDB, Firebase or Appwrite | A small copy of it on your computer, with the kinds of records your code describes |
+| Clerk, Supabase, Redis on Upstash, Plaid | Answers made on your computer |
+| Any other backend | Answers made from the types in your code. For plain JavaScript, your AI reads the code to learn what the answers look like |
 
 When a page has nothing to show, or asks for a sign-in, press **Fill with sample data** on it. inspa fills the pages with made-up records and signs in a made-up person. All of it is kept in the project's `.inspa` folder, which git ignores.
 
-A made-up key can't reach a real service, so a payment or an email doesn't happen. MySQL, MongoDB, Appwrite and Firebase have nothing in their place yet: pages that read from them on the server stay empty or show an error. The database is a package that is downloaded from npm the first time an app needs it.
+A made-up key can't reach a real service, so a payment or an email doesn't happen. Firebase's Realtime Database and Atlas Search have nothing in their place yet. Postgres and MongoDB need a package that is downloaded from npm the first time an app uses them.
 
 ## Styles
 

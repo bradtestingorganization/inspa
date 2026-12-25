@@ -464,7 +464,7 @@ async function runPlan(
   const options: Record<string, unknown> = {
     cwd: opts.cwd,
     abortController,
-    maxTurns: 8,
+    maxTurns: opts.turns ?? 8,
     permissionMode: "default",
     disallowedTools: [...DISALLOWED_TOOLS, ...WRITE_TOOLS],
     tools: toolOptionsFor(opts.cwd, false).tools.filter((t) => !WRITE_TOOLS.has(t)),

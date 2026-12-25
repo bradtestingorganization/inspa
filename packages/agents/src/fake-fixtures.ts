@@ -131,7 +131,7 @@ export function fakeSampleData(prompt: string): string | undefined {
     return JSON.parse(prompt.slice(start, prompt.indexOf("\n]", start) + 2));
   };
   if (prompt.startsWith("This app asks a backend that does not exist yet")) {
-    const calls = json(/for the pages to draw\.\n\n/) as { key: string }[];
+    const calls = json(/\n\n(?=\[)/) as { key: string }[];
     return JSON.stringify(
       Object.fromEntries(
         calls.map(({ key }) => [

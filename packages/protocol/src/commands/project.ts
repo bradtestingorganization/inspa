@@ -600,6 +600,8 @@ export const AppRouteSchema = z.object({
   label: z.string(),
   /** Has `:param` or `*` segments, so it needs a value before it opens. */
   dynamic: z.boolean(),
+  /** An address it opens at, of something in the app's stand-in database. */
+  example: z.string().optional(),
   source: z.enum(["router", "file", "link"]),
   /** Where it is declared, root-relative. */
   file: z.string(),
