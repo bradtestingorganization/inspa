@@ -50,7 +50,8 @@ page.on("request", (r) => r.url().includes("/api/") && sent.set(r, Date.now()));
 const done = (r) => {
   const ms = Date.now() - (sent.get(r) ?? Date.now());
   sent.delete(r);
-  if (ms > 1500 && !/events|stream/.test(r.url())) console.log(`${secs()}s   ${r.method()} ${new URL(r.url()).pathname} took ${ms} ms`);
+  const t = r.timing();
+  if (ms > 1500 && !/events|stream/.test(r.url())) console.log(`${secs()}s   ${r.method()} ${new URL(r.url()).pathname} took ${ms} ms: queued ${Math.round(t.requestStart)}, server ${Math.round(t.responseStart - t.requestStart)}`);
 };
 page.on("requestfinished", done);
 page.on("requestfailed", done);
