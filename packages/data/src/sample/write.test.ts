@@ -46,7 +46,22 @@ describe("sample data the AI writes", () => {
     const read = takeRead(keys, 'Here: {"GET api.pets": [{"id": 1, "name": "Rex"}], "GET api.other": []}');
     expect(Object.keys(read)).toEqual(keys);
     expect(read["GET api.pets"]!.type).toBe("array");
+    expect(Object.keys(takeRead(keys, 'It reads `{ pets }`, so:\n{"GET api.pets": [{"id": 1}]}'))).toEqual(keys);
     expect(takeRead(keys, "no idea")).toEqual({});
+  });
+
+  it("has it read what a page asked for and the code only half describes", () => {
+    const text = { type: "string" };
+    const shapes = [
+      { key: "GET list", shape: { type: "object", props: { result: { type: "any" } }, required: [] } },
+      { key: "GET api.owners", shape: { type: "array", items: text } },
+      { key: "GET pets", shape: { type: "any" } },
+    ];
+    const asked = ["/api/owners", "/api/pets", "/api/pets/:id", "/api/pets/undefined", "/api/orders/list"];
+    const keys = unknownRequests({ shapes } as unknown as SampleModel, asked);
+    expect(keys).toEqual(["GET api.pets", "GET api.pets.[id]", "GET api.orders.list"]);
+    const learned = Object.fromEntries(keys.map((k) => [k, text]));
+    expect(unknownRequests({ shapes, learned } as unknown as SampleModel, asked)).toEqual([]);
   });
 
   it("reads a page's state off its address", () => {

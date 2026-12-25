@@ -107,3 +107,13 @@ export function matchPath(pattern: string, path: string): { params: Record<strin
   }
   return { params, literals };
 }
+
+/**
+ * How well `pattern` (`/invoices/[id]`) fits the end of an address, or null: more of its words count most, then that the
+ * last one is among them (`/articles/feed` is the feed, not an article called so).
+ */
+export function matchEnd(pattern: string, path: string): { params: Record<string, string>; score: number } | null {
+  const [want, got] = [pathSegments(pattern), pathSegments(path)];
+  const m = want.length && want.length <= got.length ? matchPath(pattern, `/${got.slice(-want.length).join("/")}`) : null;
+  return m?.literals ? { params: m.params, score: m.literals * 100 + (PARAM.test(want.at(-1)!) ? 0 : 50) + want.length } : null;
+}

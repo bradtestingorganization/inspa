@@ -13,6 +13,7 @@ import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:f
 import http from "node:http";
 import path from "node:path";
 import { SAMPLE_PERSON, sampleToken, supabaseSession } from "@inspa/data/node";
+import { firebasePerson } from "./firebase.js";
 import { appFolders, standInDirOf, standInNote } from "./index.js";
 import { codeFiles, readSettings } from "./settings.js";
 
@@ -20,6 +21,8 @@ export interface SignIn {
   cookies: Record<string, string>;
   /** What the page finds in `localStorage`. */
   storage: Record<string, string>;
+  /** With Clerk: the person's id in the app's own database, which apps have Clerk's token carry, and whether it is Clerk 4. */
+  clerk?: { userId: unknown; four: boolean };
 }
 
 /** Pages for a person who isn't signed in: they are shown as such. */
@@ -132,7 +135,7 @@ export async function signIn(root: string, people: People | null, form: SignIn |
   let size = 0;
   for (const file of codeFiles(folders.length > 1 ? folders.slice(0, -1) : folders)) {
     const text = readFileSync(file, "utf8");
-    if (text.length > 300_000 || !/auth|token|cookie|session|localStorage/i.test(text)) continue;
+    if (text.length > 300_000 || !/auth|token|cookie|session|localStorage|apiKey/i.test(text)) continue;
     if ((size += text.length) > 8_000_000) break;
     code.push(text);
   }
@@ -141,7 +144,15 @@ export async function signIn(root: string, people: People | null, form: SignIn |
   const row = (await people?.person().catch(() => undefined)) ?? {};
   const id = row.id ?? row.user_id ?? SAMPLE_PERSON.id;
 
+  if (uses.has("firebase")) {
+    // The library keeps who is signed in under the app's key.
+    const { firebase } = readSettings(folders, process.env);
+    const name = Object.keys(firebase).find((n) => firebase[n] === "apiKey");
+    const key = (name && (process.env[name] || settings[name])) || /\bapiKey["']?\s*:\s*["'`]([^"'`]+)["'`]/.exec(all)?.[1];
+    if (key) Object.assign(out.storage, firebasePerson(key, Date.now()));
+  }
   if ([...uses].some((d) => d.startsWith("@clerk/"))) {
+    out.clerk = { userId: id, four: versionOf(folders[0]!, "@clerk/nextjs") === 4 };
     if (standInNote(root)?.settings.some((s) => /CLERK/.test(s)))
       Object.assign(out.cookies, { __clerk_db_jwt: "dvb_sample", __client_uat: String(Math.floor(Date.now() / 1000) - 60) });
   } else if (uses.has("next-auth") || uses.has("@auth/core")) {

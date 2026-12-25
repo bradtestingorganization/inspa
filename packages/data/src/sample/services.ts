@@ -3,6 +3,7 @@
  * about their shape. Only what a page shows is here (a plan's price, who is signed in).
  */
 import { clerkBackend } from "./clerk.js";
+import { plaid } from "./plaid.js";
 import { SAMPLE_PERSON, sampleToken } from "./person.js";
 
 type Obj = Record<string, unknown>;
@@ -97,9 +98,10 @@ function supabaseAuth(path: string, now: number): unknown {
 }
 
 /** The answer of a service known by its address, or undefined for any other. */
-export function serviceAnswer(method: string, url: URL, now: number): { status: number; body: unknown } | undefined {
+export function serviceAnswer(method: string, url: URL, now: number, said = ""): { status: number; body: unknown } | undefined {
   if (url.hostname === "api.stripe.com") return { status: 200, body: stripe(method, url.pathname, url.searchParams, now) };
-  if (url.hostname === "api.clerk.com") return clerkBackend(url.pathname, now);
+  if (/^(?:sandbox|development|production)\.plaid\.com$/.test(url.hostname)) return { status: 200, body: plaid(url.pathname, said, now) };
+  if (/^api\.clerk\.(?:com|dev)$/.test(url.hostname)) return clerkBackend(url.pathname, now);
   if (/\/auth\/v1\//.test(url.pathname)) return { status: 200, body: supabaseAuth(url.pathname, now) };
   return undefined;
 }

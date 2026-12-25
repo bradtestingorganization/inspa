@@ -16,6 +16,7 @@ export { SAMPLE_PERSON, SAMPLE_TEAM, sampleToken } from "./person.js";
 export { sampleRedis } from "./redis.js";
 export { serviceAnswer, supabaseSession } from "./services.js";
 export {
+  learnShapes,
   createSampleReader,
   makeSampleModel,
   readSampleModel,

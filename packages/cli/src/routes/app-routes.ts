@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { discoverRoutes, sharedSections, type RouteDiscovery, warmRouteScan } from "@inspa/core";
 import { listPages } from "../static/handoff.js";
+import { pageExamples } from "../stand-in/fill.js";
 import { isStaticProject } from "../static/project.js";
 import { isRead, reply, replyWith, type RouteFactory } from "./types.js";
 
@@ -54,7 +55,11 @@ export const createAppRoutesRoutes: RouteFactory = (ctx) => (req, res, path) => 
   const root = ctx.projectRoot;
   if (!root) return reply(res, { router: "none", routes: [] });
   void appRoutes(root).then(
-    (found) => reply(res, found),
+    async (found) => {
+      const waiting = found.routes.filter((r) => r.dynamic && !r.path.includes("*")).map((r) => r.path);
+      const examples = waiting.length ? await pageExamples(root, waiting) : {};
+      return reply(res, { ...found, routes: found.routes.map((r) => (examples[r.path] ? { ...r, example: examples[r.path] } : r)) });
+    },
     (e: unknown) => reply(res, { error: (e as Error).message }, 500),
   );
   return true;

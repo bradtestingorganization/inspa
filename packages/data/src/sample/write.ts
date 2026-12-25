@@ -4,8 +4,8 @@
  * AI only writes the words and numbers a person reads, and a wrong or missing one falls back to the made-up value.
  */
 import type { Shape } from "../shape.js";
-import { parseFixtureName } from "../codec.js";
-import { shapeOfValue } from "./store.js";
+import { fixtureStem, matchEnd, parseFixtureName } from "../codec.js";
+import { isLoose, shapeOfValue } from "./store.js";
 import type { SampleModel, SampleState, SampleTable } from "./engine.js";
 
 /** Longest list asked for: more rows than this keep the built-in words. */
@@ -18,9 +18,36 @@ export function sampleAsk(state: string | null | undefined): { state: SampleStat
   return state?.startsWith("is-") ? { state: "normal", look: state.slice(3) } : { state: "normal" };
 }
 
-/** What the app asks for (`GET api.customers`) without its code saying what comes back. */
-export const unknownRequests = (m: SampleModel): string[] =>
-  m.shapes.filter((s) => s.shape.type === "any" && !/^(?:POST|PUT|PATCH|DELETE|HEAD|OPTIONS) /.test(s.key)).map((s) => s.key);
+/**
+ * What the app asks for (`GET api.customers`) without its code saying what comes back.
+ * @param asked the addresses its pages did ask for (`/api/customers/:id`): of those, also what is only half described
+ */
+export function unknownRequests(m: SampleModel, asked: readonly string[] = []): string[] {
+  const read = m.shapes.flatMap((s) => {
+    const key = parseFixtureName(s.key);
+    return key && !(key.kind === "rest" && /^(?:POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/.test(key.method)) ? [{ ...s, parsed: key }] : [];
+  });
+  const out = new Set<string>();
+  const seen: string[] = [];
+  for (const said of asked) {
+    // Asked with nothing to ask for, or of a service whose answers are known.
+    if (/\/(?:undefined|null|NaN)(?:\/|$)|\/(?:rest|auth)\/v1\//.test(said)) continue;
+    const at = said.replace(/:([\w-]+)/g, "[$1]");
+    seen.push(at);
+    const best = read
+      .flatMap((s) => (s.parsed.kind === "rest" ? [{ s, fit: matchEnd(s.parsed.path, at)?.score ?? 0 }] : []))
+      .filter((x) => x.fit)
+      .sort((a, b) => b.fit - a.fit)[0];
+    const key = fixtureStem({ kind: "rest", method: "GET", path: at });
+    if (!m.learned?.[key] && (!best || isLoose(best.s.shape))) out.add(key);
+  }
+  for (const s of read) {
+    const { parsed } = s;
+    if (s.shape.type === "any" && !m.learned?.[s.key] && !(parsed.kind === "rest" && seen.some((at) => matchEnd(parsed.path, at))))
+      out.add(s.key);
+  }
+  return [...out];
+}
 
 /** Asks the AI to read what those requests answer out of the code that uses the answers. */
 export function sampleReadingPrompt(keys: readonly string[]): string {
@@ -28,11 +55,11 @@ export function sampleReadingPrompt(keys: readonly string[]): string {
     const k = parseFixtureName(key);
     return { key, request: k?.kind === "rest" ? `${k.method} ${k.path}` : key };
   });
-  return `This app asks a backend that does not exist yet for data. Find the code that makes each of these requests, follow where its answer goes, and work out what the answer has to look like for the pages to draw.
+  return `This app asks a backend that isn't there for data. Find the code that makes each of these requests, follow where its answer goes (the store, the selectors, the pages and every component they hand it to), and work out what the answer has to look like for the pages to draw. If the backend's code is in this repository, read there what it answers.
 
 ${JSON.stringify(calls, null, 1)}
 
-Give one example answer for each: every field the code reads, with its exact name and a value of the right kind, in the wrapper the code expects. A list has 2 records, and each record has an \`id\`. Do not change any file.
+Give one example answer for each: every field the code reads, with its exact name and a value of the right kind, in the wrapper the code expects, as deep as the code goes into it: a missing one breaks the page. A list has 2 records. A record has the name for its id that the code uses. Dates are ISO text. Do not change any file.
 
 Answer with only a JSON object from \`key\` to its example answer, and nothing around it.`;
 }
@@ -40,11 +67,13 @@ Answer with only a JSON object from \`key\` to its example answer, and nothing a
 /** The shapes in the AI's answer to {@link sampleReadingPrompt}. */
 export function takeRead(keys: readonly string[], answer: string): Record<string, Shape> {
   let got: unknown;
-  try {
-    got = JSON.parse(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1));
-  } catch {
-    return {};
-  }
+  // Some explain themselves first, and code they quote has braces too.
+  for (const from of [answer.indexOf("{"), answer.search(/\{\s*"[A-Z]+ /)])
+    try {
+      got ??= JSON.parse(answer.slice(from, answer.lastIndexOf("}") + 1));
+    } catch {
+      // Not from here.
+    }
   if (!got || typeof got !== "object") return {};
   return Object.fromEntries(
     Object.entries(got)
