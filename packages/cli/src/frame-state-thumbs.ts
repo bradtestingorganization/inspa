@@ -63,8 +63,8 @@ const RETRY_FAILED_MS = 30_000;
 const DEFAULT_WIDTH = 1280;
 
 export function createStateThumbs(opts: StateThumbsOptions): StateThumbs {
-  /** Per route: the source fingerprint its pictures are of. */
-  const source = new Map<string, string>();
+  /** Per route: the source fingerprint its pictures are of. Being read counts: a page's states ask for it all at once. */
+  const source = new Map<string, Promise<string>>();
   /** Per route: how many edits landed on it. */
   const landed = new Map<string, number>();
   /** Renders running, by key; renders that failed, by key, with when (tried again after a while or a landed edit). */
@@ -90,11 +90,12 @@ export function createStateThumbs(opts: StateThumbsOptions): StateThumbs {
 
   const build = async (shots: FrameShots, route: string): Promise<string> => {
     let fp = source.get(route);
-    if (fp === undefined) {
-      fp = await shots.fingerprint(true);
+    if (!fp) {
+      fp = shots.fingerprint(true);
       source.set(route, fp);
+      fp.catch(() => source.delete(route));
     }
-    return `${fp}:${landed.get(route) ?? 0}${shots.data?.() ?? ""}`;
+    return `${await fp}:${landed.get(route) ?? 0}${shots.data?.() ?? ""}`;
   };
 
   const specOf = (screen: ThumbScreen, state: string, at?: string): StateThumbSpec => ({

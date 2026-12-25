@@ -22,7 +22,8 @@
  *   <tools>/bin <name>`, with `COREPACK_HOME=<tools>/corepack`, so the launcher and what it downloads stay
  *   in the app's folder. Corepack then runs the version the project pins.
  * - pnpm, yarn without Corepack, and bun: `npm install --prefix <tools>/<name> --ignore-scripts`, a plain
- *   local install of the registry package (for bun the executable is the platform package's file).
+ *   local install of the registry package (for bun the executable is the platform package's file). A link to it goes
+ *   into <tools>/bin, which is on the PATH of everything the app starts (./runtime.ts): the project's dev server too.
  * - npm: it comes with Node.js and cannot be fetched without it; that is reported, not worked around.
  * What it never does: install globally (no `-g`, `--global=false` is passed), use sudo, run a remote
  * install script (no `curl | sh`), run a package's install scripts, or touch the user's shell profile.
@@ -40,7 +41,7 @@
  * tree; nothing it starts outlives it.
  */
 import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from "node:child_process";
-import { accessSync, constants, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { configDir } from "../config-dir.js";
 import { detectProject, LOCKFILES, type DetectFs, type PackageManager } from "../detect/project.js";
@@ -437,6 +438,20 @@ function privateBin(name: PackageManager, prefix: string, env: NodeJS.ProcessEnv
   return inFolder(join(prefix, "node_modules", ".bin"), name, env);
 }
 
+/** Put `name` in `folder`, running `bin`. Not there is no failure: the caller has `bin` itself. */
+function linkInto(folder: string, name: PackageManager, bin: string): void {
+  try {
+    mkdirSync(folder, { recursive: true });
+    const at = join(folder, isWindows ? `${name}.cmd` : name);
+    rmSync(at, { force: true });
+    // Making links needs a permission on Windows that people don't have.
+    if (isWindows) writeFileSync(at, `@call "${bin}" %*\r\n`);
+    else symlinkSync(bin, at);
+  } catch {
+    /* a read-only tools folder */
+  }
+}
+
 /** Find the package manager's executable; get it into the app's own folder when it is missing. Never throws. */
 export async function ensurePackageManager(name: PackageManager, options: EnsureOptions = {}): Promise<EnsureResult> {
   const baseEnv = options.env ?? process.env;
@@ -498,18 +513,21 @@ export async function ensurePackageManager(name: PackageManager, options: Ensure
     source: "path" | "node" | "private",
     via: "corepack" | "npm" | null,
     installed: boolean,
-  ): EnsureResult => ({
-    ok: true,
-    name,
-    bin,
-    version,
-    source,
-    via,
-    installed,
-    // A launcher of the user's own keeps its own Corepack folder; only ours is pointed at the app's.
-    env: envFor(bin, via === "corepack" ? corepackEnv : source === "private" ? {} : quietCorepack),
-    log,
-  });
+  ): EnsureResult => {
+    if (via === "npm") linkInto(join(tools, "bin"), name, bin);
+    return {
+      ok: true,
+      name,
+      bin,
+      version,
+      source,
+      via,
+      installed,
+      // A launcher of the user's own keeps its own Corepack folder; only ours is pointed at the app's.
+      env: envFor(bin, via === "corepack" ? corepackEnv : source === "private" ? {} : quietCorepack),
+      log,
+    };
+  };
 
   try {
     // 1. Already on this computer.
@@ -536,7 +554,7 @@ export async function ensurePackageManager(name: PackageManager, options: Ensure
     }
 
     // 2. Already in the app's own folder, from an earlier run.
-    const shim = () => inFolder(join(tools, "bin"), name, baseEnv);
+    const shim = () => (name === "bun" ? null : inFolder(join(tools, "bin"), name, baseEnv)); // Corepack has no Bun
     const prefix = join(tools, name);
     const earlier: Array<[string | null, "corepack" | "npm"]> = [
       [shim(), "corepack"],
