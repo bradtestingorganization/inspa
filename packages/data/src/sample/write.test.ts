@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SampleModel, SampleTable } from "./engine.js";
+import { createSample, type SampleModel, type SampleTable } from "./engine.js";
 import { sampleAsk, sampleReadingPrompt, sampleWritingPrompt, takeRead, takeWritten, unknownRequests } from "./write.js";
 
 const table: SampleTable = {
@@ -64,6 +64,17 @@ describe("sample data the AI writes", () => {
     expect(keys).toEqual(["GET api.pets", "GET api.pets.[id]", "GET api.orders.list"]);
     const learned = Object.fromEntries(keys.map((k) => [k, text]));
     expect(unknownRequests({ shapes, learned } as unknown as SampleModel, asked)).toEqual([]);
+  });
+
+  it("keeps an app's settings as they are looked up", () => {
+    const key = "GET api.setting.listAll";
+    const rows = [
+      { settingKey: "currency", settingValue: "USD" },
+      { settingKey: "digits", settingValue: 2 },
+    ];
+    const shape = takeRead([key], JSON.stringify({ [key]: { success: true, result: rows } }))[key]!;
+    const sample = createSample({ version: 1, seed: 1, made: "2026-01-02", shapes: [{ key, shape }], words: {}, edits: {} } as unknown as SampleModel);
+    expect(sample.answer({ method: "GET", url: "http://localhost/api/setting/listAll" } as never)).toMatchObject({ body: { success: true, result: rows } });
   });
 
   it("reads a page's state off its address", () => {

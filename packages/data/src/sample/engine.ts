@@ -103,6 +103,15 @@ function solid(s: Shape | undefined): Shape {
   const rank = (m: Shape) => ["object", "array", "enum", "string", "number", "boolean"].indexOf(m.type);
   return [...s.of].filter((m) => m.type !== "null" && m.type !== "any").sort((a, b) => rank(a) - rank(b))[0] ?? { type: "null" };
 }
+/** Rows told one by one (an app's settings, each with its key), not one kind of row there are many of. */
+function givenRows(s: Extract<Shape, { type: "array" }>): Array<Record<string, unknown>> | null {
+  if (s.items.type !== "union") return null;
+  const rows = s.items.of.map((m) => (m.type === "object" ? Object.entries(m.props) : []));
+  if (!rows.every((r) => r.some(([, v]) => v.type === "enum" && v.values.length === 1))) return null;
+  return rows.map((r) =>
+    Object.fromEntries(r.map(([k, v]) => [k, v.type === "enum" ? v.values[0] : v.type === "array" ? [] : v.type === "object" ? {} : null])),
+  );
+}
 const canBeNull = (s: Shape) => s.type === "union" && s.of.some((m) => m.type === "null");
 
 export const singular = (w: string): string =>
@@ -849,6 +858,8 @@ export function createSample(model: SampleModel) {
     const main = (x: Shape, name: string): unknown => {
       const inner = solid(x);
       if (inner.type === "array") {
+        const given = givenRows(inner);
+        if (given) return given;
         const item = solid(inner.items);
         const to = name === a.resource ? e : entityOf(name, item);
         if (to && (isObjectShape(item) || item.type === "any")) return listed(to, a, c).rows.map((r) => project(to, r, item, c));

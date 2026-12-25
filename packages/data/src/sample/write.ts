@@ -54,17 +54,27 @@ export function sampleReadingPrompt(keys: readonly string[]): string {
     const k = parseFixtureName(key);
     return { key, request: k?.kind === "rest" ? `${k.method} ${k.path}` : key };
   });
-  return `This app asks a backend that isn't there for data. Find the code that makes each of these requests, follow where its answer goes (the store, the selectors, the pages and every component they hand it to), and work out what the answer has to look like for the pages to draw. If the backend's code is in this repository, read there what it answers.
+  return `This app asks a backend that does not exist yet for data. Find the code that makes each of these requests, follow where its answer goes (the store, the selectors, the pages and every component they hand it to), and work out what the answer has to look like for the pages to draw. If the backend's code is in this repository, read there what it answers.
 
 ${JSON.stringify(calls, null, 1)}
 
-Give one example answer for each: every field the code reads, with its exact name and a value of the right kind, in the wrapper the code expects, as deep as the code goes into it: a missing one breaks the page. It is the answer when all is well: everything is set up and connected, nothing failed, and there is something to show. A list has 2 records. A record has the name for its id that the code uses. Dates are ISO text. Do not change any file.
+Give one example answer for each: every field the code reads, with its exact name and a value of the right kind, in the wrapper the code expects, as deep as the code goes into it: a missing one breaks the page. It is the answer when all is well: everything is set up and connected, nothing failed, and there is something to show. A list has 2 records; a list of settings, each with a key and a value, has every key the code looks up. A record has the name for its id that the code uses. Dates are ISO text. Do not change any file.
 
 Answer with only a JSON object from \`key\` to its example answer, and nothing around it.`;
 }
 
+/** `{ settingKey: "currency", settingValue: "USD" }`: the code looks for it by its key, so it is kept word for word. */
+const isSetting = (v: unknown): v is Record<string, unknown> => {
+  const names = v && typeof v === "object" ? Object.keys(v) : [];
+  return names.some((k) => /(?:^|_)key$|[a-z]Key$/.test(k)) && names.some((k) => /(?:^|_)value$|[a-z]Value$/.test(k));
+};
+const fixed = (x: unknown): Shape => (/^(?:string|number|boolean)$/.test(typeof x) ? { type: "enum", values: [x as string] } : shapeOfValue(x));
+const mapped = (v: object, to: (x: unknown) => Shape) => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, to(x)]));
+
 /** A yes or no about the app itself (`{ installed: true }`), not about a record, stays what the AI said: a page may stop at the other one. */
 function settled(v: unknown, s: Shape): Shape {
+  if (Array.isArray(v) && v.length && v.every((x) => isSetting(x)))
+    return { type: "array", items: { type: "union", of: v.map((x) => ({ type: "object", props: mapped(x, fixed), required: Object.keys(x) })) } };
   if (s.type !== "object" || !v || typeof v !== "object") return s;
   const record = Object.keys(v).some((k) => /^_?id$|^(?:slug|name|title|username|email)$/i.test(k));
   return {
