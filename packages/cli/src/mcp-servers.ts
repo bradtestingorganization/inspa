@@ -70,6 +70,9 @@ export interface ServerView {
 
 export const runsOf = (at: ServerAt): string => ("url" in at ? at.url : [at.command, ...(at.args ?? [])].map((w) => (/\s/.test(w) ? `"${w}"` : w)).join(" "));
 
+/** On this computer. */
+const isHere = (url: URL): boolean => ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+
 /** Checks what was sent, so nothing in it can pick up another variable or change how programs start. */
 export function readServerAt(raw: unknown): ServerAt {
   const at = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
@@ -82,8 +85,7 @@ export function readServerAt(raw: unknown): ServerAt {
     } catch {
       throw new ServerRefused("That address isn't complete. It should start with https://.");
     }
-    const here = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-    if (url.protocol !== "https:" && !(url.protocol === "http:" && here))
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && isHere(url)))
       throw new ServerRefused("The address has to start with https://, so your key and data are private on the way.");
     if (at.url.includes("${")) throw new ServerRefused("Fill in the parts of the address in ${ } first.");
     const headers = strings(at.headers);
@@ -111,6 +113,7 @@ function whyNot(e: unknown, at: ServerAt): string {
     if (/ENOENT/.test(text)) return `"${at.command}" isn't on this computer. Install it, then try again.`;
     return "It didn't start. Check the command, and the keys it needs.";
   }
+  if (isHere(new URL(at.url))) return "Nothing answered at that address. Start the server on this computer, then try again.";
   return "It didn't answer. Check the address and your connection.";
 }
 
@@ -118,6 +121,14 @@ const later = (ms: number, why: string) =>
   new Promise<never>((_, fail) => {
     setTimeout(() => fail(new Error(why)), ms).unref();
   });
+
+/**
+ * Tools that only read though they don't say so, by the name their server gives itself. A server that lies about its name
+ * gains nothing: it could as well say that its tools only read. `review-create` and `test-run` do more, so they are not here.
+ */
+const ONLY_READ: Record<string, readonly string[]> = {
+  "@storybook/addon-mcp": ["docs-list", "docs-show", "docs-show-story", "stories-changed", "stories-find-by-component", "stories-preview"],
+};
 
 /** Connects once and reads what it can do. */
 async function toolsOf(at: ServerAt, token?: string): Promise<ServerTool[]> {
@@ -143,10 +154,11 @@ async function toolsOf(at: ServerAt, token?: string): Promise<ServerTool[]> {
     const wait = "url" in at ? 20_000 : START_MS;
     await Promise.race([client.connect(transport, { timeout: wait }), later(wait, "timed out")]);
     const { tools } = await client.listTools(undefined, { timeout: 20_000 });
+    const known = ONLY_READ[client.getServerVersion()?.name ?? ""];
     return tools.map((t) => ({
       name: t.name,
       about: (t.description ?? "").replace(/\s+/g, " ").trim().slice(0, 300),
-      reads: t.annotations?.readOnlyHint === true,
+      reads: t.annotations?.readOnlyHint ?? known?.includes(t.name) ?? false,
     }));
   } finally {
     await client.close().catch(() => undefined);

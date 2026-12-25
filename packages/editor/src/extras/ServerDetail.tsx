@@ -78,7 +78,7 @@ export function ServerDetail({ api, server, onServer }: { api: ExtrasApi; server
             {server.may === "all"
               ? "It can also change and delete things there, without asking you first."
               : reading
-                ? "Only the tools that say they change nothing."
+                ? "Only the tools known to change nothing."
                 : "None of its tools say that they change nothing, so the chat can't use it yet. Choose Everything it can if you trust it."}
           </p>
           <h4>
