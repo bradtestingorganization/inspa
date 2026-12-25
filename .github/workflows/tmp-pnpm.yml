@@ -15,6 +15,7 @@ jobs:
         with: { node-version: 24 }
       - shell: bash
         run: |
+          set +e
           git config --global core.autocrlf ${{ matrix.crlf }}
           cd /c && git clone -q https://github.com/shadcn-ui/taxonomy t1 && cd t1
           grep -c $'\r' pnpm-lock.yaml || true
