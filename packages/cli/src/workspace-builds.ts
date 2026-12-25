@@ -57,7 +57,8 @@ export function packagesToBuild(root: string): string[] {
 export async function buildPackages(root: string, env: NodeJS.ProcessEnv, say: (text: string) => void = () => {}): Promise<void> {
   const dirs = packagesToBuild(root);
   if (!dirs.length) return;
-  const pm = await ensurePackageManager(detectPackageManager(root).name);
+  const uses = detectPackageManager(root);
+  const pm = await ensurePackageManager(uses.name, { version: uses.version, cwd: uses.root });
   if (!pm.ok) return;
   for (const dir of dirs) {
     say(`Building ${path.basename(dir)}, which the app uses`);
