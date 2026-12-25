@@ -227,7 +227,7 @@ describe("filling a database of documents", () => {
     const id = field("$id", "oid", { hasDefault: true });
     const models = [
       { model: "User", collection: "users", fields: [id, field("name", "text"), field("email", "text")] },
-      { model: "Post", collection: "posts", fields: [id, field("title", "text"), field("userId", "id", { to: "User" })] },
+      { model: "Post", collection: "posts", fields: [id, field("title", "text"), field("latlng", "list"), field("userId", "id", { to: "User" })] },
       { model: "Vote", collection: "votes", fields: [id, field("type", "text", { choices: ["user", "post"] }), field("typeId", "text")] },
     ];
     const root = app({
@@ -245,6 +245,7 @@ describe("filling a database of documents", () => {
     const of = (name: string) => kept.filter(([at]) => at.startsWith(`${name}/`)).map(([at, d]) => ({ id: at.split("/")[1]!, ...d.fields }));
     const ids = { user: of("users").map((d) => d.id), post: of("posts").map((d) => d.id) };
     for (const p of of("posts") as Array<Record<string, string>>) expect(ids.user).toContain(p.userId);
+    expect((of("posts")[0] as unknown as { latlng: number[] }).latlng).toHaveLength(2);
     for (const v of of("votes") as Array<Record<string, string>>) expect(ids[v.type as "user" | "post"]).toContain(v.typeId);
     const examples = await pageExamples(root, ["/posts/:id", "/u/:userId", "/x/:thing"]);
     expect(ids.post).toContain(examples["/posts/:id"]!.split("/").at(-1));

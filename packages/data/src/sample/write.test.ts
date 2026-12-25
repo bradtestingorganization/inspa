@@ -48,6 +48,8 @@ describe("sample data the AI writes", () => {
     expect(read["GET api.pets"]!.type).toBe("array");
     expect(Object.keys(takeRead(keys, 'It reads `{ pets }`, so:\n{"GET api.pets": [{"id": 1}]}'))).toEqual(keys);
     expect(takeRead(keys, "no idea")).toEqual({});
+    const status = takeRead(["GET api.setup"], '{"GET api.setup": {"installed": true, "user": {"id": 1, "admin": false}}}')["GET api.setup"];
+    expect(status).toMatchObject({ props: { installed: { type: "enum", values: [true] }, user: { props: { admin: { type: "boolean" } } } } });
   });
 
   it("has it read what a page asked for and the code only half describes", () => {

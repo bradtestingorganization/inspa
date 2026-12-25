@@ -15,6 +15,9 @@ import { serviceAnswer } from "./services.js";
 import { supabaseRows } from "./supabase.js";
 import { ARTICLES, COMPANIES, DAYS, EVENTS, JOBS, MONTHS, PEOPLE, PLACES, PRODUCTS, PROJECTS, SENTENCES, STREETS, TAGS, TASKS, TEAMS } from "./words.js";
 
+/** A place on a map as a pair of numbers: `latlng`, `coordinates`. */
+export const PLACE = /^(?:lat_?l(?:o?ng|on)|l(?:o?ng|on)_?lat|coordinates|coords|geo_?point)$/i;
+
 export interface SampleShape {
   /** `GET api.customers.[id]`. */
   key: string;
@@ -506,6 +509,7 @@ export function createSample(model: SampleModel) {
     const item = solid(s.items);
     const at = `${e?.name ?? ""}/${i}/${prop}`;
     if (item.type === "null") return [];
+    if (PLACE.test(prop) && /^(?:number|any)$/.test(item.type)) return [39 + (i % 5), -8 + (i % 5)];
     if (isObjectShape(item)) {
       const to = entityOf(prop, item);
       if (to) {

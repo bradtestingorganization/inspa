@@ -3,6 +3,7 @@ export { dataCall } from "./data-call.js";
 export { sampleAsk, sampleReadingPrompt, sampleWritingPrompt, takeRead, takeWritten, unknownRequests } from "./write.js";
 export {
   createSample,
+  PLACE,
   type SampleAnswer,
   type SampleLook,
   type SampleModel,

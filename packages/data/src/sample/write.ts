@@ -58,9 +58,24 @@ export function sampleReadingPrompt(keys: readonly string[]): string {
 
 ${JSON.stringify(calls, null, 1)}
 
-Give one example answer for each: every field the code reads, with its exact name and a value of the right kind, in the wrapper the code expects, as deep as the code goes into it: a missing one breaks the page. A list has 2 records. A record has the name for its id that the code uses. Dates are ISO text. Do not change any file.
+Give one example answer for each: every field the code reads, with its exact name and a value of the right kind, in the wrapper the code expects, as deep as the code goes into it: a missing one breaks the page. It is the answer when all is well: everything is set up and connected, nothing failed, and there is something to show. A list has 2 records. A record has the name for its id that the code uses. Dates are ISO text. Do not change any file.
 
 Answer with only a JSON object from \`key\` to its example answer, and nothing around it.`;
+}
+
+/** A yes or no about the app itself (`{ installed: true }`), not about a record, stays what the AI said: a page may stop at the other one. */
+function settled(v: unknown, s: Shape): Shape {
+  if (s.type !== "object" || !v || typeof v !== "object") return s;
+  const record = Object.keys(v).some((k) => /^_?id$|^(?:slug|name|title|username|email)$/i.test(k));
+  return {
+    ...s,
+    props: Object.fromEntries(
+      Object.entries(s.props).map(([k, p]) => {
+        const x = (v as Record<string, unknown>)[k];
+        return [k, typeof x === "boolean" && !record ? { type: "enum", values: [x] } : settled(x, p)];
+      }),
+    ),
+  };
 }
 
 /** The shapes in the AI's answer to {@link sampleReadingPrompt}. */
@@ -77,7 +92,7 @@ export function takeRead(keys: readonly string[], answer: string): Record<string
   return Object.fromEntries(
     Object.entries(got)
       .filter(([k, v]) => keys.includes(k) && v !== null && typeof v === "object")
-      .map(([k, v]) => [k, shapeOfValue(v)]),
+      .map(([k, v]) => [k, settled(v, shapeOfValue(v))]),
   );
 }
 

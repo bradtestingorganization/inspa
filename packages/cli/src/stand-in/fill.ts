@@ -8,7 +8,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { CLERK_USER, createSample, readSampleModel, SAMPLE_PERSON, type SampleShape, sampleDirOf, writeSampleTables } from "@inspa/data/node";
+import { CLERK_USER, createSample, PLACE, readSampleModel, SAMPLE_PERSON, type SampleShape, sampleDirOf, writeSampleTables } from "@inspa/data/node";
 import { askDatabase, askMongo } from "./database.js";
 import { APPWRITE_FILE } from "./appwrite.js";
 import { Documents, type Fields, fromValue, toValue } from "./firebase.js";
@@ -544,6 +544,8 @@ function value(c: Column, given: unknown, t: Table, i: number, salt: string): un
     case "object":
       return given && typeof given === "object" ? given : {};
     case "list":
+      // Where it is, on a map: whole numbers fit every kind of list.
+      if (PLACE.test(c.name)) return [39 + (i % 5), -8 + (i % 5)];
       return Array.isArray(given) ? given.filter((x) => c.shape || typeof x === "string") : [];
     default: {
       const words = given === null || given === undefined ? "" : String(given);
