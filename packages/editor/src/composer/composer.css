@@ -26,6 +26,11 @@
 .ed-cmenu .v-li { justify-content: flex-start; width: 100%; text-align: left; }
 .ed-cmenu .v-li > :last-child:not(:first-child) { margin-left: auto; }
 
+/* How much the model thinks, as bars. */
+.ed-comp .ed-bars, .ed-cmenu .ed-bars { flex: none; width: 16px; height: 16px; }
+.ed-bars rect { fill: currentColor; opacity: 0.25; }
+.ed-bars rect[data-on] { opacity: 1; }
+
 /* Finding a model in a long list. A menu taller than the space above the message box scrolls. */
 .ed-cmenu--agent { max-height: min(560px, 70vh); overflow-y: auto; }
 .ed-model-find { box-sizing: border-box; width: calc(100% - 8px); height: 30px; margin: 2px 4px 4px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r-3); background: transparent; color: var(--ink); font: var(--fw-regular) var(--fs-small) / 16px var(--sans); }

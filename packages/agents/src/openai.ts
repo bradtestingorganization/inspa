@@ -34,7 +34,7 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { formatSourceLabel } from "@inspa/protocol";
+import { formatSourceLabel, type Effort } from "@inspa/protocol";
 import { buildPlanPrompt } from "./plan.js";
 import type { PlanRequest } from "./plan-requests.js";
 import { buildClaudePrompt } from "./claude.js";
@@ -115,6 +115,8 @@ export type CodexEvent =
 /** Codex `ThreadOptions` as Inspa sets them. */
 export interface CodexThreadOptions {
   model?: string;
+  /** How much it thinks before it answers. Left out: what the person's Codex is set to. */
+  modelReasoningEffort?: Effort;
   /** Left out, with `networkAccessEnabled`, when a permission profile sets the sandbox (`codexKeyFileProfile`). */
   sandboxMode?: "read-only" | "workspace-write";
   workingDirectory: string;
@@ -153,6 +155,8 @@ export const CODEX_GUEST_CONFIG = {
 export interface OpenAIAgentOptions {
   /** Model id. `default`/empty = the user's Codex default. With an Azure provider, the deployment runs instead. */
   model?: string;
+  /** How much the model thinks. Default: what the person's Codex is set to. */
+  effort?: Effort;
   /** Maximum agent steps (commands, file changes, tool calls) per run. Default 30. */
   maxTurns?: number;
   /** Inject the Codex client (tests use a stub; production loads the SDK lazily). */
@@ -304,10 +308,11 @@ async function loadCodex(options: CodexClientOptions): Promise<CodexLike> {
 }
 
 /** Thread options for an edit (`workspace-write`) or a plan (`read-only`) in `cwd`; `profile`: a permission profile sets the sandbox instead. */
-export function codexThreadOptions(cwd: string, mode: "edit" | "plan", model?: string, profile = false): CodexThreadOptions {
+export function codexThreadOptions(cwd: string, mode: "edit" | "plan", model?: string, profile = false, effort?: Effort): CodexThreadOptions {
   const id = openaiModelId(model);
   return {
     ...(id ? { model: id } : {}),
+    ...(effort ? { modelReasoningEffort: effort } : {}),
     ...(profile ? {} : { sandboxMode: mode === "edit" ? "workspace-write" : "read-only", networkAccessEnabled: false }),
     workingDirectory: cwd,
     skipGitRepoCheck: true,
@@ -556,7 +561,7 @@ export class OpenAIAgent implements AgentAdapter {
       if (err instanceof ProviderConfigError) throw new AgentError(err.message, "auth", "openai", err.fix, { cause: err });
       throw err;
     }
-    if (this.options.codex) return this.options.codex.startThread(codexThreadOptions(cwd, mode, this.model));
+    if (this.options.codex) return this.options.codex.startThread(codexThreadOptions(cwd, mode, this.model, false, this.options.effort));
     const exe = this.options.executable?.();
     if (exe) options = { ...options, codexPathOverride: exe };
     // On Windows, Codex runs no command and writes no file until one of its sandboxes is picked. Inspa asks for the
@@ -586,7 +591,7 @@ export class OpenAIAgent implements AgentAdapter {
       };
     }
     const codex = this.options.createCodex ? this.options.createCodex(options) : await loadCodex(options);
-    return codex.startThread(codexThreadOptions(cwd, mode, this.model, useProfile));
+    return codex.startThread(codexThreadOptions(cwd, mode, this.model, useProfile, this.options.effort));
   }
 
   /** Failures are classified (#1222): `AgentError` with a kind and a one-line fix. */

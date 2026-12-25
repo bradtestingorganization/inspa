@@ -1,5 +1,5 @@
 import { join, resolve } from "node:path";
-import { isModelService, MODEL_SERVICE_IDS } from "@inspa/protocol";
+import { isModelService, MODEL_SERVICE_IDS, type Effort } from "@inspa/protocol";
 import { ClaudeAgent } from "@inspa/agents";
 import { CursorAgent } from "@inspa/agents";
 import { FAKE_LOCATE_MODES, FakeAgent, type FakeLocate } from "./fake.js";
@@ -14,7 +14,7 @@ import {
   type ProviderConfigError,
   MODEL_SERVICES,
 } from "@inspa/agents";
-import { DEFAULT_MODEL, resolveAgentSettings, type ModelRole } from "../settings.js";
+import { DEFAULT_MODEL, effortFor, readSettings, resolveAgentSettings, type ModelRole } from "../settings.js";
 import { modelKeysPath, readModelService } from "../model-keys.js";
 import { readAgentProvider, userConfigDir } from "../user-settings.js";
 
@@ -64,12 +64,14 @@ export function getAgent(name: string | undefined = process.env.INSPA_AGENT, opt
   const model = opts.model && opts.model !== DEFAULT_MODEL ? opts.model : undefined;
   // #241: the cloud provider; each adapter applies only the one it serves (provider.ts `providerFor`).
   const provider = { ...(opts.provider ? { provider: opts.provider } : {}), ...(opts.providerError ? { providerError: opts.providerError } : {}) };
+  const effort = opts.effort ? { effort: opts.effort } : {};
   switch (key) {
     case "claude":
       // #1371: the warm agent is opt-in (`INSPA_WARM_AGENT=1`) until it has been trialled on real edits;
       // without it every edit runs cold, as before.
       return new ClaudeAgent({
         ...(model ? { model } : {}),
+        ...effort,
         ...(opts.warm && process.env.INSPA_WARM_AGENT === "1" ? { warm: true } : {}),
         ...provider,
         executable: () => agentExecutable("claude"),
@@ -78,6 +80,7 @@ export function getAgent(name: string | undefined = process.env.INSPA_AGENT, opt
       // `default` is mapped to Codex's own default by `openaiModelId`; INSPA_MODEL is the fallback (#530).
       return new OpenAIAgent({
         model: opts.model ?? process.env.INSPA_MODEL,
+        ...effort,
         ...provider,
         executable: () => agentExecutable("codex"),
         privateFiles: signInFiles,
@@ -93,6 +96,7 @@ export function getAgent(name: string | undefined = process.env.INSPA_AGENT, opt
         const saved = readModelService(key, { env: opts.env ?? process.env });
         return new ClaudeAgent({
           model: model ?? saved?.model ?? MODEL_SERVICES[key].models[0].id,
+          ...effort,
           service: { id: key, key: saved?.key ?? "", ...(saved?.address !== undefined ? { address: saved.address } : {}) },
           executable: () => agentExecutable("claude"),
         });
@@ -106,6 +110,8 @@ export interface GetAgentOptions {
   env?: NodeJS.ProcessEnv;
   /** Model id or alias (#524); `default` or omitted = the provider's default. The fake agent only records it. */
   model?: string;
+  /** How much the model thinks before it answers; omitted = its own default. The fake and Cursor agents take none. */
+  effort?: Effort;
   /**
    * Warm agent (#1371): let the adapter keep its agent alive between single edits in one project
    * folder (Claude only; the others ignore it). `getAgentFor` sets it for the `edit` role.
@@ -129,7 +135,18 @@ export function getAgentFor(root: string, role: ModelRole, env: NodeJS.ProcessEn
   // #241: only the adapters a provider can serve read the user settings file; the fake agent never does.
   const provider = name === "claude" || name === "openai" ? cloudProviderFor(root, env) : {};
   // #1371: only single edits use the warm agent; options and plans run cold.
-  return getAgent(s.provider, { env, model: s[role], ...(role === "edit" ? { warm: true } : {}), ...provider });
+  return getAgent(s.provider, {
+    env,
+    model: s[role],
+    ...effortOption(root, s.provider, s[role], env),
+    ...(role === "edit" ? { warm: true } : {}),
+    ...provider,
+  });
+}
+
+function effortOption(root: string, provider: Parameters<typeof effortFor>[1], model: string, env: NodeJS.ProcessEnv): Pick<GetAgentOptions, "effort"> {
+  const { run } = effortFor(root, provider, model, readSettings(root).effort, env);
+  return run ? { effort: run } : {};
 }
 
 /**
@@ -163,7 +180,8 @@ export function getGuestAgent(root: string, name: string, env: NodeJS.ProcessEnv
   const key = name.trim().toLowerCase();
   if (!isAgentName(key)) throw new Error(`The host's Inspa can't run the agent ${JSON.stringify(name)}; pick one of: ${AGENT_NAMES.join(", ")}`);
   const provider = key === "claude" || key === "openai" ? cloudProviderFor(root, env) : {};
-  return getAgent(key, { env, model: s.provider === key ? s.edit : DEFAULT_MODEL, ...provider });
+  const own = s.provider === key;
+  return getAgent(key, { env, model: own ? s.edit : DEFAULT_MODEL, ...(own ? effortOption(root, s.provider, s.edit, env) : {}), ...provider });
 }
 
 function fakeOptions(): { delayMs?: number; holdFile?: string; failFile?: string; locate?: FakeLocate } {

@@ -23,16 +23,20 @@
  * answer, their 404 without a project and 405 for any other method included.
  */
 import {
+  agentExecutable,
   HOUSE_RULES_FILE,
+  isAskedAgent,
   loadWorkspace,
   providerCatalog,
   ProviderConfigError,
   providerLabel,
   readAgentControls,
   readAgentProvider,
+  readKnownModels,
   readModelService,
   readProjectHouseRules,
   readSettings,
+  refreshKnownModels,
   resolveAgentSettings,
   saveWorkspace,
   writeAgentControls,
@@ -41,7 +45,7 @@ import {
   writeModelService,
   writeSettings,
 } from "@inspa/core";
-import { fetchServiceModels, firstModel } from "@inspa/agents";
+import { bundledAgentPath, fetchServiceModels, firstModel, MODEL_SERVICES } from "@inspa/agents";
 import {
   getAgentProviderCommand,
   getControlsCommand,
@@ -167,11 +171,39 @@ export interface ProjectCommandsContext {
 
 export const NO_PROJECT: CommandReply = [404, { error: "no project root" }];
 
-/** Agent settings (#524): what is saved, what each run uses (env wins), and the provider/model lists. */
-export function settingsBody(projectRoot: string) {
+/** Agent settings (#524): what is saved, what each run uses (env wins), and the provider/model lists. `live`: ask the agent for its models. */
+export function settingsBody(projectRoot: string, live = false) {
   const resolved = resolveAgentSettings(projectRoot);
   if (isModelService(resolved.provider)) refreshModels(resolved.provider);
-  return { settings: readSettings(projectRoot), resolved, providers: providerCatalog() };
+  const reading = live && askModels(projectRoot, resolved);
+  return { settings: readSettings(projectRoot), resolved, providers: providerCatalog(projectRoot), ...(reading ? { reading } : {}) };
+}
+
+const AGAIN = 10 * 60_000;
+/** Agents being asked for their models, and when each was last asked, by project, agent and model. */
+const asking = new Set<string>();
+const askedAt = new Map<string, number>();
+
+/** Ask the agent in use for its models: on the first look since Inspa started, then every ten minutes of use. True: worth waiting for. */
+function askModels(root: string, { provider, edit }: ReturnType<typeof resolveAgentSettings>): true | undefined {
+  if (!isAskedAgent(provider)) return undefined;
+  const known = readKnownModels(root, provider);
+  const picked = edit === "default" ? undefined : edit;
+  const row = known?.models.find((m) => m.id === (picked ?? known.usual));
+  const missing = !row || (!!row.efforts && !row.effort);
+  const key = JSON.stringify([root, provider, edit]);
+  if (!asking.has(key) && Date.now() - (askedAt.get(key) ?? 0) > AGAIN) {
+    const bin = provider === "openai" ? "codex" : "claude";
+    const exe = agentExecutable(bin) ?? bundledAgentPath(bin);
+    if (!exe) return undefined;
+    asking.add(key);
+    askedAt.set(key, Date.now());
+    // Not installed right, or too old to say: the chat then names the agent instead.
+    void refreshKnownModels(root, provider, exe, picked)
+      .catch(() => undefined)
+      .finally(() => asking.delete(key));
+  }
+  return missing && asking.has(key) ? true : undefined;
 }
 
 const DAY = 24 * 3_600_000;
@@ -180,7 +212,9 @@ const refreshing = new Set<string>();
 /** Read a service's model list again once it is a day old, for the next time the picker opens. */
 function refreshModels(id: ModelServiceId): void {
   const saved = readModelService(id);
-  if (!saved?.readAt || Date.now() - saved.readAt < DAY || refreshing.has(id)) return;
+  // A list from before Inspa read how much each model can think is old too.
+  const old = !!saved?.readAt && (Date.now() - saved.readAt > DAY || !saved.models.some((m) => m.efforts));
+  if (!old || !MODEL_SERVICES[id].lists || refreshing.has(id)) return;
   refreshing.add(id);
   void fetchServiceModels(id, saved.address, { signal: AbortSignal.timeout(20_000) })
     .then((models) => (models && readModelService(id) ? writeModelService(id, { models, readAt: Date.now() }) : undefined))
@@ -219,7 +253,7 @@ export function rulesBody(root: string) {
  *  - `GET /api/settings`, `/api/controls`, `/api/rules`, `/api/workspace`, `/api/agent-provider`: what is saved (500
  *    with the message when it can't be read). Each answers HEAD as GET, and any method it doesn't take with 405.
  *  - `PUT /api/rules { text }` (Ink v8): replace the House rules in `.inspa/rules.md` → the rules as GET reads them.
- *  - `PUT /api/settings { provider?, model?, optionsModel?, planModel?, costCaps? }` (#524): merge and save; `""`/`null`
+ *  - `PUT /api/settings { provider?, model?, optionsModel?, planModel?, effort?, costCaps? }` (#524): merge and save; `""`/`null`
  *    resets a field. `costCaps` (#314, C10) merges per agent.
  *  - `PUT /api/controls { scope?, askFirst?, approval?, locks?, lock?, unlock? }` (Ink v8): scope, locks and ask-first.
  *  - `PUT /api/workspace { schemaVersion, screens }` (#327): save the canvas layout → `{ workspace }`.
@@ -232,7 +266,7 @@ export function createProjectCommands(ctx: ProjectCommandsContext): CommandRoute
   const asPut = { aliases: ["POST"], before: needsRoot } as const;
   const atRoot = { before: needsRoot } as const;
   const served: CommandRoute[] = [
-    commandRead(getSettingsCommand, atRoot, () => settingsBody(root!)),
+    commandRead(getSettingsCommand, atRoot, (c) => settingsBody(root!, c.req.query("models") === "live")),
     commandRead(getControlsCommand, atRoot, () => readAgentControls(root!)),
     commandRead(getRulesCommand, atRoot, () => rulesBody(root!)),
     commandRead(getWorkspaceCommand, atRoot, () => loadWorkspace(root!)),

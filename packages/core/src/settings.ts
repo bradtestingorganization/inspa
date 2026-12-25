@@ -2,11 +2,12 @@
  * Agent settings (#524): which provider and model run the designer's edits, kept per user in
  * `<project>/.inspa/settings.json` (git-ignored scratch state, like the workspace file).
  *
- * `{ schemaVersion: 1, provider?, model?, optionsModel?, planModel?, costCaps? }`:
+ * `{ schemaVersion: 1, provider?, model?, optionsModel?, planModel?, effort?, costCaps? }`:
  * - `provider`: `claude` (Claude Code, your login), `openai` (OpenAI Codex, #530) or `fake` (tests).
  * - `model`: the single-edit model; `optionsModel`: every option worktree of "give me N options";
  *   `planModel`: "Review directions first" (planning). Missing = `default` (the provider's own default;
  *   for Claude, your Claude Code default). `optionsModel` / `planModel` fall back to `model`.
+ * - `effort`: how much the model thinks before it answers. A model that doesn't take the saved one runs on its own.
  *
  * The CLI server reads the file on every run, so a change needs no restart. The environment wins
  * over the file: `INSPA_AGENT` picks the provider, `INSPA_MODEL` the edit model (and the
@@ -31,7 +32,8 @@ import path from "node:path";
 import { writeFileAtomic } from "./atomic-write.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { MODEL_SERVICES, OPENAI_MODELS } from "@inspa/agents";
-import { isModelService, MODEL_SERVICE_NAMES, type ModelServiceId } from "@inspa/protocol";
+import { EFFORTS, isModelService, MODEL_SERVICE_NAMES, type Effort, type ModelServiceId } from "@inspa/protocol";
+import { isAskedAgent, readKnownModels } from "./known-models.js";
 import { addedModelServices, readModelService } from "./model-keys.js";
 import { readAgentChoice } from "./user-settings.js";
 
@@ -51,6 +53,10 @@ export interface ModelChoice {
   /** One of a long list to offer first; when none is, all are. */
   pick?: true;
   hint: string;
+  /** How much it can be asked to think, least first. Left out: it can't be asked. */
+  efforts?: Effort[];
+  /** How much it thinks when nobody picked. */
+  effort?: Effort;
 }
 
 export interface ProviderInfo {
@@ -60,6 +66,8 @@ export interface ProviderInfo {
   available: boolean;
   note?: string;
   models: ModelChoice[];
+  /** The one of `models` that `default` runs, when the agent has said. */
+  usual?: string;
 }
 
 /**
@@ -73,8 +81,9 @@ export const PROVIDER_CATALOG: ProviderInfo[] = [
     label: "Claude Code (your login)",
     available: true,
     models: [
-      { id: DEFAULT_MODEL, hint: "Your Claude Code default model" },
-      { id: "opus", hint: "Most capable, slowest" },
+      { id: DEFAULT_MODEL, name: "Default model", hint: "" },
+      { id: "fable", hint: "Most capable, slowest" },
+      { id: "opus", hint: "For complex work" },
       { id: "sonnet", hint: "Fast and capable: a good pick for options" },
       { id: "haiku", hint: "Fastest and cheapest, for small tweaks" },
     ],
@@ -83,7 +92,7 @@ export const PROVIDER_CATALOG: ProviderInfo[] = [
     id: "openai",
     label: "OpenAI Codex (your login or API key)",
     available: true,
-    models: OPENAI_MODELS.map(({ id, hint }) => ({ id, hint })),
+    models: OPENAI_MODELS.map(({ id, hint }) => (id === DEFAULT_MODEL ? { id, name: "Default model", hint: "" } : { id, hint })),
   },
   {
     id: "fake",
@@ -94,12 +103,56 @@ export const PROVIDER_CATALOG: ProviderInfo[] = [
   },
 ];
 
-/** {@link PROVIDER_CATALOG} plus the model services the person added, each with its own models. */
-export function providerCatalog(env: NodeJS.ProcessEnv = process.env): ProviderInfo[] {
+/**
+ * {@link PROVIDER_CATALOG} with the models the agents themselves last listed (known-models.ts), plus the model services
+ * the person added, each with its own models.
+ */
+export function providerCatalog(root: string, env: NodeJS.ProcessEnv = process.env): ProviderInfo[] {
   const added = addedModelServices({ env }).map((id): ProviderInfo => {
-    return { id, label: MODEL_SERVICE_NAMES[id], available: true, models: [...readModelService(id, { env })!.models] };
+    const known = id === "claude-api" ? readKnownModels(root, id, env)?.models : undefined;
+    const models = readModelService(id, { env })!.models.map((m): ModelChoice => {
+      const now = known?.find((k) => k.id === m.id);
+      return { ...m, ...(now ? { name: now.name } : {}), ...(now?.efforts ? { efforts: now.efforts } : {}), ...(now?.effort ? { effort: now.effort } : {}) };
+    });
+    return { id, label: MODEL_SERVICE_NAMES[id], available: true, models };
   });
-  return [...PROVIDER_CATALOG, ...added];
+  const own = PROVIDER_CATALOG.map((p): ProviderInfo => {
+    const known = isAskedAgent(p.id) ? readKnownModels(root, p.id, env) : undefined;
+    return known ? { ...p, models: known.models, ...(known.usual ? { usual: known.usual } : {}) } : p;
+  });
+  return [...own, ...added];
+}
+
+/** The step of `of` closest to `want`, the lesser of two as close. */
+const nearest = (of: readonly Effort[], want: Effort): Effort | undefined => {
+  const off = (e: Effort) => Math.abs(EFFORTS.indexOf(e) - EFFORTS.indexOf(want));
+  return [...of].sort((a, b) => off(a) - off(b))[0];
+};
+
+/**
+ * How much `model` thinks: `run` is what a run passes on, `shown` what that comes to. Another company's model is always
+ * told, because Claude Code would ask it for "high" whether it has that step or not.
+ */
+export function effortFor(
+  root: string,
+  provider: ResolvedAgentSettings["provider"],
+  model: string,
+  saved: Effort | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): { run?: Effort; shown?: Effort } {
+  if (provider === "fake") return {};
+  const from = providerCatalog(root, env).find((p) => p.id === provider);
+  const id = model === DEFAULT_MODEL ? (from?.usual ?? model) : model;
+  const choice = from?.models.find((m) => m.id === id);
+  if (isModelService(provider) && provider !== "claude-api") {
+    const its = choice?.efforts;
+    const effort = its && (saved && its.includes(saved) ? saved : nearest(its, "high"));
+    return effort ? { run: effort, shown: effort } : {};
+  }
+  // Not listed, or a list from before the agent was asked: the agent itself settles what the model takes.
+  const takes = !!saved && (!choice || !(from?.usual || choice.efforts) || !!choice.efforts?.includes(saved));
+  if (takes) return { run: saved, shown: saved };
+  return choice?.effort ? { shown: choice.effort } : {};
 }
 
 export interface AgentSettings {
@@ -108,6 +161,8 @@ export interface AgentSettings {
   model?: string;
   optionsModel?: string;
   planModel?: string;
+  /** How much the model thinks before it answers. Left out: what the model does on its own. */
+  effort?: Effort;
   /** Daily cost cap per agent, in dollars (#314, C10). Left out when no agent has one. */
   costCaps?: Partial<Record<Provider, number>>;
   /** DA-6: the API an unmatched request of a frame passes through to (opt-in; never recorded). An http(s) URL. */
@@ -177,6 +232,8 @@ export interface ResolvedAgentSettings {
   options: string;
   /** "Review directions first" (planning the options). */
   plan: string;
+  /** How much the edit model thinks, picked or its own. Left out: it can't be asked, or isn't known. */
+  effort?: Effort;
   /** Which values the environment set (the UI shows them as locked). */
   env: { provider?: string; model?: string; optionsModel?: string; planModel?: string };
 }
@@ -209,6 +266,10 @@ export function parseSettings(v: unknown): AgentSettings {
   for (const k of ["model", "optionsModel", "planModel"] as const) {
     const m = cleanModel(o[k], k);
     if (m) out[k] = m;
+  }
+  if (o.effort !== undefined && o.effort !== null && o.effort !== "") {
+    if (!EFFORTS.includes(o.effort as Effort)) throw new Error(`"effort" must be one of: ${EFFORTS.join(", ")}`);
+    out.effort = o.effort as Effort;
   }
   const caps = cleanCostCaps(o.costCaps);
   if (caps) out.costCaps = caps;
@@ -274,6 +335,10 @@ export async function writeSettings(root: string, patch: unknown): Promise<Agent
   return next;
 }
 
+/** Whose model an id names, as far as it tells. */
+const agentOfModel = (id: string): Provider | undefined =>
+  /^gpt-|codex/i.test(id) ? "openai" : /claude|^(opus|sonnet|haiku|fable)\b/i.test(id) ? "claude" : undefined;
+
 /**
  * The provider and models each agent call uses: env over what the person chose over the defaults. The agent chosen on
  * Home or in Settings holds for every project, so it wins over the project's `provider`. A model of another agent
@@ -296,16 +361,18 @@ export function resolveAgentSettings(root: string, env: NodeJS.ProcessEnv = proc
   const service = isModelService(provider) ? (readModelService(provider, { env })?.model ?? MODEL_SERVICES[provider].models[0].id) : undefined;
   const own = (model: string | undefined) => {
     if (service) return service;
-    const of = PROVIDER_CATALOG.filter((p) => model !== DEFAULT_MODEL && p.models.some((m) => m.id === model));
-    return of.length && !of.some((p) => p.id === provider) && provider !== "fake" ? undefined : model;
+    const of = model && agentOfModel(model);
+    return of && of !== provider && provider !== "fake" ? undefined : model;
   };
   const s = { model: own(saved.model), optionsModel: own(saved.optionsModel), planModel: own(saved.planModel) };
   const edit = envModel ?? s.model ?? DEFAULT_MODEL;
+  const effort = effortFor(root, provider, edit, saved.effort, env).shown;
   return {
     provider,
     edit,
     options: envOptions ?? (envModel ? envModel : (s.optionsModel ?? s.model ?? DEFAULT_MODEL)),
     plan: envPlan ?? (envModel ? envModel : (s.planModel ?? s.model ?? DEFAULT_MODEL)),
+    ...(effort ? { effort } : {}),
     env: {
       ...(envProvider ? { provider: envProvider } : {}),
       ...(envModel ? { model: envModel } : {}),
