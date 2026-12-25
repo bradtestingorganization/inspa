@@ -1,7 +1,7 @@
 /**
  * The chats of a design over HTTP (the contract: `@inspa/protocol` commands/chats.ts):
  *
- *   GET    /api/chats?session=&q=      → { session, chats, unreadable }
+ *   GET    /api/chats?session=&q=&open= → { session, chats, unreadable, chat? }
  *   POST   /api/chats { title? }       → { ok, chat }
  *   GET    /api/chats/:id              → { chat }
  *   POST   /api/chats/:id/rename { title } → { ok, chat }
@@ -47,7 +47,13 @@ export function createChatsApi(root: string, thread: Thread, state: SessionState
       const asked = listChatsCommand.request.safeParse(Object.fromEntries(new URL(req.url ?? "/", "http://x").searchParams));
       if (!asked.success) throw new BadRequest(describeIssues(asked.error));
       const id = asked.data.session ?? state?.current()?.id;
-      return sendJson(res, 200, { session: id ?? null, ...thread.chatsOf(id, await design(id), asked.data.q) });
+      const s = await design(id);
+      const shown = asked.data.open && thread.openIn(id, asked.data.open);
+      return sendJson(res, 200, {
+        session: id ?? null,
+        ...thread.chatsOf(id, s, asked.data.q),
+        ...(shown ? { chat: thread.publicChat(shown, s) } : {}),
+      });
     }
     const [id = "", verb, ...more] = path.slice("/api/chats/".length).split("/");
     if (more.length || (verb !== undefined && verb !== "rename") || !ChatIdSchema.safeParse(id).success)
