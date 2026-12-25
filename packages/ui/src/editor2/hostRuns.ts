@@ -96,7 +96,15 @@ export interface PromptDetail {
    * shows, its other states on the canvas and the other screens Used on (IN-11) names (`POST /api/edit { view }`).
    */
   view?: EditRequest["view"];
+  /**
+   * What the prompt is about, still being looked up (the page's file): the message shows meanwhile, and its run starts
+   * with these in place of the ones above. Never rejects.
+   */
+  aim?: Promise<Aim>;
 }
+
+/** Where a prompt is sent: an element or a page (`selection`), or an open run (`target`). */
+export type Aim = Pick<PromptDetail, "selection" | "target" | "route" | "screen">;
 
 /** What the queue needs to send a run again (Resume, Retry). */
 type Pending = Omit<PromptDetail, "prompt"> & {
@@ -465,7 +473,7 @@ export function createRunsController(
   };
 
   const start = async (run: Run) => {
-    const p = pending.get(run.id);
+    let p = pending.get(run.id);
     if (!p) return;
     // A held step is started from once: a Retry of this fix goes from the last good step.
     if (p.fromHeldStep) {
@@ -497,6 +505,12 @@ export function createRunsController(
       step: 1,
       parts: RUN_STEPS,
     });
+    if (p.aim) {
+      const { aim, target: _t, ...rest } = p;
+      p = { ...rest, ...(await aim) };
+      pending.set(run.id, p);
+      if (p.selection) patch(run.id, { src: p.selection.src, scope: "screen", ...(p.route ? { route: p.route } : {}) });
+    }
     const agent = session.getState().facts.agent ?? undefined;
     if (agent) patch(run.id, { agent: agentProduct(agent) });
     let approval = null as Approval | null;
@@ -1694,6 +1708,7 @@ export function useHostRuns(api: InspaApi, session: SessionStore, doc?: Pick<Doc
         ...(Array.isArray(d.images) && d.images.length ? { images: d.images } : {}),
         ...(Array.isArray(d.marks) && d.marks.length ? { marks: d.marks } : {}),
         ...withPromptView(d.view),
+        ...(d.aim instanceof Promise ? { aim: d.aim } : {}),
       });
     };
     window.addEventListener(PROMPT_EVENT, on);

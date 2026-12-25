@@ -4,7 +4,7 @@
 import { createSessionStore, type RunsStore } from "@inspa/editor";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EditRequest, EditStreamEvent, InspaApi } from "../api.js";
-import { createRunsController, OPEN_OPTION_SCREENS, openOptionFrames, versionFrames, openTarget } from "./hostRuns.js";
+import { type Aim, createRunsController, OPEN_OPTION_SCREENS, openOptionFrames, versionFrames, openTarget } from "./hostRuns.js";
 
 const PLAN: EditStreamEvent = {
   type: "plan",
@@ -48,6 +48,26 @@ describe("open runs from the editor (#1134)", () => {
     expect(reqs[0]).not.toHaveProperty("selection");
     expect(reqs[0]!.target).toEqual({ kind: "open", visible: ["/dashboard", "/invoices"] });
     expect(run().planned).toEqual({ screens: ["/invoices"], items: PLAN.items });
+  });
+
+  it("a message whose page is still being looked up shows at once, and is sent for that page once it is known", async () => {
+    const reqs: EditRequest[] = [];
+    const api = { edit: async (req: EditRequest) => (reqs.push(req), {}) } as unknown as InspaApi;
+    const c = createRunsController(api, createSessionStore(), undefined, held);
+    let found = (_: Aim) => {};
+    const aim = new Promise<Aim>((r) => (found = r));
+    const id = c.send({ prompt: "Make this louder", target: { kind: "open", focus: "/invoices" }, aim });
+    const run = () => c.store.getState().runs.find((r) => r.id === id)!;
+    expect(run().state).toBe("running");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(reqs).toHaveLength(0);
+    const selection = { src: "src/pages/Invoices.tsx:12:5" } as NonNullable<Aim["selection"]>;
+    found({ selection, route: "/invoices", screen: { route: "/invoices", page: "src/pages/Invoices.tsx" } });
+    await until(c.store, () => run().state === "landed");
+    expect(reqs[0]).toMatchObject({ selection, route: "/invoices", screen: { route: "/invoices" } });
+    expect(reqs[0]).not.toHaveProperty("target");
+    expect(reqs[0]).not.toHaveProperty("aim");
+    expect(run()).toMatchObject({ src: selection.src, scope: "screen", route: "/invoices" });
   });
 
   it("Retry sends a failed open run open again", async () => {

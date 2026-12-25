@@ -13,7 +13,7 @@ describe("promptContext", () => {
 
 describe("a prompt with no screen to change is an open run (#1134)", () => {
   const deps = (frames: unknown[], added: unknown[] = [], routes: unknown[] = []) => ({
-    api: { getRoutes: async () => ({ router: "react-router", routes }) } as never,
+    api: { getRoutes: async () => ({ router: "react-router", routes: await routes }) } as never,
     doc: { getState: () => ({ frames }) } as never,
     runs: { store: { getState: () => ({ add: (r: unknown) => added.push(r) }) } } as never,
   });
@@ -131,9 +131,9 @@ describe("screen targets send the page", () => {
     { id: "s1", name: "Dashboard", route: "/dashboard", w: 1280, h: 800 },
     { id: "s2", name: "Invoices", route: "/invoices", w: 1280, h: 800 },
   ];
-  const host = (routes: unknown[], sent: PromptDetail[], added: Array<{ error?: string }> = []) =>
+  const host = (routes: unknown[] | Promise<unknown[]>, sent: PromptDetail[], added: Array<{ error?: string }> = []) =>
     createPrompt({
-      api: { getRoutes: async () => ({ router: "react-router", routes }) } as never,
+      api: { getRoutes: async () => ({ router: "react-router", routes: await routes }) } as never,
       doc: { getState: () => ({ frames }) } as never,
       runs: { store: { getState: () => ({ add: (r: { error?: string }) => added.push(r) }) } } as never,
       dispatch: (d) => sent.push(d),
@@ -237,8 +237,32 @@ describe("screen targets send the page", () => {
       pageSrcs: {},
       pageSrcsNow: () => now,
     } as never);
-    expect(sent[0]!.selection?.src).toBe("src/billing/InvoicesPage.tsx:20:5");
-    expect(sent[0]!.screen).toEqual({ route: "/invoices", page: "src/billing/InvoicesPage.tsx", own: ["src/billing/InvoicesPage.tsx"] });
+    const at = sent[0]!.aim ? await sent[0]!.aim : sent[0]!;
+    expect(at.selection?.src).toBe("src/billing/InvoicesPage.tsx:20:5");
+    expect(at.screen).toEqual({ route: "/invoices", page: "src/billing/InvoicesPage.tsx", own: ["src/billing/InvoicesPage.tsx"] });
+  });
+
+  it("a message about a page shows at once when the server is slow to list the pages, and finds the page after", async () => {
+    const sent: PromptDetail[] = [];
+    let answer = (_: unknown[]) => {};
+    const list = new Promise<unknown[]>((r) => (answer = r));
+    await host(
+      list,
+      sent,
+    )({
+      text: "Overdue rows louder",
+      target: { frameId: "s2", name: "Invoices" },
+      mentions: [],
+      pageSrcs: { s2: ["src/App.tsx:41:5", "src/pages/Invoices.tsx:12:5"] },
+    } as never);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ prompt: "Overdue rows louder", target: { kind: "open", focus: "/invoices" } });
+    expect(sent[0]!.selection).toBeUndefined();
+    answer([{ ...declared, page: { file: "src/pages/Invoices.tsx", line: 3 } }]);
+    expect(await sent[0]!.aim).toMatchObject({
+      selection: { src: "src/pages/Invoices.tsx:12:5" },
+      screen: { route: "/invoices", page: "src/pages/Invoices.tsx" },
+    });
   });
 
   it("a prompt on a screen whose page discovery found waits only for that frame's srcs, to anchor on its JSX", async () => {
