@@ -19,6 +19,8 @@ let takes: string | null;
 let lasts: number;
 let issued: number;
 let methods: string[];
+/** The name the server gives itself, and its tools. */
+let self: { name: string; tools: object[] };
 
 const TOOLS = [
   { name: "search", description: "Finds\n pages", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
@@ -37,6 +39,7 @@ beforeEach(async () => {
   lasts = 3600;
   issued = 0;
   methods = [];
+  self = { name: "t", tools: TOOLS };
   web = createServer((req, res) => {
     void (async () => {
       const at = new URL(req.url!, base).pathname;
@@ -65,8 +68,8 @@ beforeEach(async () => {
       if (m.id === undefined) return void res.writeHead(202).end();
       const result =
         m.method === "initialize"
-          ? { protocolVersion: m.params!.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "t", version: "1" } }
-          : { tools: TOOLS };
+          ? { protocolVersion: m.params!.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: self.name, version: "1" } }
+          : { tools: self.tools };
       json({ jsonrpc: "2.0", id: m.id, result });
     })();
   });
@@ -102,8 +105,19 @@ describe("an added server", () => {
     expect(await servers.forRun()).toEqual([]);
   });
 
+  it("Storybook's reading tools can be used though it doesn't mark them, and nothing else is guessed", async () => {
+    const bare = (name: string) => ({ name, inputSchema: { type: "object" } });
+    self = { name: "@storybook/addon-mcp", tools: [bare("docs-list"), bare("review-create"), { ...bare("docs-show"), annotations: { readOnlyHint: false } }] };
+    await servers.add("Storybook", { url: `${base}/mcp` });
+    expect(await servers.forRun()).toMatchObject([{ may: ["docs-list"], mayNot: ["review-create", "docs-show"] }]);
+    await servers.remove("storybook");
+    self = { name: "other", tools: [bare("docs-list")] };
+    await servers.add("Other", { url: `${base}/mcp` });
+    expect(await servers.forRun()).toEqual([]);
+  });
+
   it("isn't kept when it doesn't answer or refuses the key", async () => {
-    await expect(servers.add("Gone", { url: `${base}/nothing` })).rejects.toThrow("didn't answer");
+    await expect(servers.add("Gone", { url: `${base}/nothing` })).rejects.toThrow("Nothing answered");
     takes = "right";
     await expect(servers.add("Keyed", { url: `${base}/mcp`, headers: { Authorization: "Bearer wrong" } })).rejects.toThrow("didn't accept the key");
     await expect(servers.add("Program", { command: "inspa-no-such-program" })).rejects.toThrow("isn't on this computer");

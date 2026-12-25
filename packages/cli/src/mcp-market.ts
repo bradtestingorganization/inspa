@@ -28,6 +28,12 @@ export interface FoundServer {
   fields: ServerField[];
   /** Where it is from: its name in the registry. */
   from?: string;
+  /** Who put it in the registry, as the registry checked it: the web address they own, or their GitHub name. */
+  by?: string;
+  /** Run by the company it is named after; Inspa checked. */
+  official?: true;
+  /** What it takes to use it. */
+  needs?: string;
   link?: string;
   /** Named by Inspa from what was pasted, so the person may want another name. */
   pasted?: true;
@@ -36,19 +42,50 @@ export interface FoundServer {
 /** Makes a FoundServer whole. */
 const found = (s: Omit<FoundServer, "runs">): FoundServer => ({ ...s, runs: runsOf(s.at) });
 
-const web = (name: string, url: string, about: string, link: string): FoundServer => found({ name, about, at: { url }, fields: [], link });
+const web = (name: string, url: string, about: string, link: string, needs?: string): FoundServer =>
+  found({ name, about, at: { url }, fields: [], official: true, ...(needs ? { needs } : {}), link });
 
-/** Each is run by the company itself, and lets a new app sign in (checked December 2026). */
+/** Shown before anything is searched: what helps with designing. All of these are run by the company itself (checked December 2026). */
 const FIRST: readonly FoundServer[] = [
+  web("Mobbin", "https://api.mobbin.com/mcp", "Screens and flows from real apps", "https://mobbin.com/mcp", "You need a paid Mobbin plan."),
+  web(
+    "Storybook",
+    "http://localhost:6006/mcp",
+    "Your team's own components",
+    "https://storybook.js.org/docs/ai/mcp/overview",
+    "Your project's Storybook has to be running, with its add-on @storybook/addon-mcp. If it isn't at port 6006, paste its address in the search instead.",
+  ),
+  web(
+    "Refero",
+    "https://api.refero.design/mcp",
+    "Real websites, app screens and their styles",
+    "https://doc.refero.design/mcp/getting-started",
+    "You need a paid Refero plan.",
+  ),
+  web("PostHog", "https://mcp.posthog.com/mcp", "How people use your pages", "https://posthog.com/docs/model-context-protocol"),
   web("Notion", "https://mcp.notion.com/mcp", "Read and write your pages and databases", "https://developers.notion.com/docs/mcp"),
   web("Linear", "https://mcp.linear.app/mcp", "Your issues, projects and comments", "https://linear.app/docs/mcp"),
-  web("Context7", "https://mcp.context7.com/mcp", "Up-to-date help pages for the packages you use", "https://context7.com"),
+  web("Sentry", "https://mcp.sentry.dev/mcp", "The errors people run into in your app", "https://docs.sentry.io/product/sentry-mcp"),
   web("Sanity", "https://mcp.sanity.io", "The content of your Sanity projects", "https://www.sanity.io/docs"),
+  web("zeroheight", "https://mcp.zeroheight.com/mcp", "Your design system's written rules", "https://zeroheight.com"),
+  web("Supernova", "https://mcp.supernova.io/mcp", "Your design system's rules", "https://www.supernova.io"),
+  web("Context7", "https://mcp.context7.com/mcp", "Up-to-date help pages for the packages you use", "https://context7.com"),
+];
+
+/** Also run by the company itself, but found only by searching. */
+const KNOWN: readonly FoundServer[] = [
+  ...FIRST,
+  web(
+    "Figma",
+    "https://mcp.figma.com/mcp",
+    "Your Figma designs",
+    "https://www.figma.com/mcp-catalog/",
+    "Figma lets in only the apps on its own list, and Inspa isn't on it yet. To use a design, paste its link in the chat.",
+  ),
   web("Contentful", "https://mcp.contentful.com/mcp", "The content of your Contentful spaces", "https://www.contentful.com/developers"),
   web("Webflow", "https://mcp.webflow.com/mcp", "Your Webflow sites and their content", "https://developers.webflow.com"),
   web("Canva", "https://mcp.canva.com/mcp", "Your designs and brand templates", "https://www.canva.dev"),
   web("Supabase", "https://mcp.supabase.com/mcp", "Your database and its tables", "https://supabase.com/docs/guides/getting-started/mcp"),
-  web("Sentry", "https://mcp.sentry.dev/mcp", "The errors people run into in your app", "https://docs.sentry.io/product/sentry-mcp"),
   web("Atlassian", "https://mcp.atlassian.com/v1/mcp", "Jira issues and Confluence pages", "https://www.atlassian.com/platform/remote-mcp-server"),
 ];
 
@@ -64,6 +101,24 @@ const linkOf = (...urls: unknown[]) => {
   return link ? { link } : {};
 };
 
+/**
+ * Who a registry name belongs to. The registry gives `com.acme/…` only to whoever owns acme.com, and `io.github.acme/…`
+ * only to that GitHub account, so unlike the title it can't be made up.
+ */
+export function makerOf(from: string): string {
+  const space = from.split("/")[0]!.split(".");
+  return space[0] === "io" && space[1] === "github" ? `${space.slice(2).join(".")} on GitHub` : space.reverse().join(".");
+}
+
+/** Whether it is run on the web address of the company whose name was searched: notion.com for "notion". */
+function isTheirOwn(s: FoundServer, query: string): boolean {
+  const name = query.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!name || !s.by || !("url" in s.at) || s.by.endsWith(" on GitHub")) return false;
+  const own = s.by.split(".").slice(-2).join(".");
+  const host = new URL(s.at.url).hostname;
+  return own.split(".")[0] === name && (host === own || host.endsWith(`.${own}`));
+}
+
 /** One entry of the registry, when Inspa can use it: on the web, or a program from npm or PyPI. */
 export function fromRegistry(s: Record<string, unknown>): FoundServer | undefined {
   const from = text(s.name);
@@ -71,6 +126,7 @@ export function fromRegistry(s: Record<string, unknown>): FoundServer | undefine
     name: text(s.title) || label(from.split("/").pop() ?? from),
     about: text(s.description),
     from,
+    by: makerOf(from),
     ...linkOf(s.websiteUrl, (s.repository as { url?: unknown } | undefined)?.url),
   };
   const field = (f: Record<string, unknown>): ServerField | undefined => {
@@ -218,7 +274,7 @@ export async function findServers(query: string, get: typeof fetch = fetch): Pro
   if (!q) return [...FIRST];
   const pasted = pastedServer(q);
   if (pasted) return pasted;
-  const first = FIRST.filter((s) => `${s.name} ${s.about}`.toLowerCase().includes(q.toLowerCase()));
+  const first = KNOWN.filter((s) => `${s.name} ${s.about}`.toLowerCase().includes(q.toLowerCase()));
   try {
     const res = await get(`${REGISTRY}?limit=50&version=latest&search=${encodeURIComponent(q.slice(0, 100))}`, { signal: AbortSignal.timeout(15_000) });
     if (!res.ok) throw new Error(String(res.status));
@@ -230,7 +286,8 @@ export async function findServers(query: string, get: typeof fetch = fetch): Pro
       seen.add(s.runs);
       return [s];
     });
-    return [...first, ...rest];
+    // Many copy a well-known one: the company's own goes before them.
+    return [...first, ...rest.filter((s) => isTheirOwn(s, q)), ...rest.filter((s) => !isTheirOwn(s, q))];
   } catch {
     if (first.length) return first;
     throw new RegistryError("Can't reach the list of MCP servers right now. Try again, or paste a server's address.");

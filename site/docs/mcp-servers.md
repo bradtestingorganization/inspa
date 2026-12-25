@@ -13,18 +13,26 @@ This is about what the chat in inspa can reach. To let an agent outside inspa wo
 1. Press the logo, then **Skills and MCP servers**.
 2. Choose **Add an MCP server**.
 3. Pick one, or search. The search covers the official MCP registry.
+   Servers marked **Official** are run by the company itself. For the others you see who made them, because many are copies made by someone else.
 4. Press **Add server**. If the app wants you to sign in, a button opens its page in your browser.
 
 You can also paste what a server's own page gives you: its address, the command that starts it, or its settings (the part with `mcpServers`). If it needs a key, there is a box for it.
 
 inspa connects to a server once before it keeps it, so you know that it works.
 
+### Good ones to start with
+
+- **Mobbin** and **Refero** show the AI screens from real apps and websites. Both need a paid plan.
+- **Storybook** tells it which components your team has and how to use them. Your Storybook has to be running, with its add-on `@storybook/addon-mcp`.
+- **PostHog** tells it how people use your pages.
+- **zeroheight** and **Supernova** hold your design system's written rules.
+
 ## What the chat may do with it
 
 - **Only read** is how each one starts. The chat gets only the tools that say they change nothing.
 - **Everything it can** also lets the chat change and delete things in that app, without asking you first.
 
-Some servers don't say which of their tools only read. The chat can't use those until you choose **Everything it can**.
+Some servers don't say which of their tools only read. inspa knows which ones do in Storybook. For any other, the chat can't use those until you choose **Everything it can**.
 
 ## Before you add one
 

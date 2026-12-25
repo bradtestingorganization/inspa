@@ -60,8 +60,8 @@ export function AddServer({ api, have, onClose, onAdded }: { api: ExtrasApi; hav
             {list?.map((s) => (
               <button key={s.runs} type="button" aria-pressed={picked?.runs === s.runs} disabled={busy} onClick={() => pick(s)}>
                 <b>{s.name}</b>
-                <small>{s.about || s.runs}</small>
-                {have.some((h) => h.runs === s.runs) && <em>Added</em>}
+                <small>{[s.by && `By ${s.by}`, s.about || s.runs].filter(Boolean).join(" · ")}</small>
+                {have.some((h) => h.runs === s.runs) ? <em>Added</em> : s.official && <span>Official</span>}
               </button>
             ))}
             {!list && <p role="status">Searching…</p>}
@@ -82,6 +82,8 @@ export function AddServer({ api, have, onClose, onAdded }: { api: ExtrasApi; hav
         <>
           <h3>{added?.name ?? picked.name}</h3>
           {picked.about && <p>{picked.about}</p>}
+          {picked.by && <p>Made by {picked.by}. Inspa hasn't checked it.</p>}
+          {picked.needs && !added && <p>{picked.needs}</p>}
           <p>
             {program ? "Runs on your computer: " : "At "}
             <span className="st-mono">{picked.runs}</span>
