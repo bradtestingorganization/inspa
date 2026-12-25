@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, sep } from "node:path";
+import { delimiter, dirname, join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   detectPackageManager,
@@ -68,6 +68,20 @@ describe("detectPackageManager", () => {
   ])("falls back to the lockfile: %s", (file, text, name, major) => {
     const dir = fixture({ "package.json": pkg(), [file]: text });
     expect(detectPackageManager(dir)).toMatchObject({ name, version: null, major, source: "lockfile", lockfile: join(dir, file), ambiguous: null });
+  });
+
+  it("asks for the pnpm that still reads an old lockfile, unless the project names one", () => {
+    const old = (lockfileVersion: string, pkg = {}) => {
+      const dir = join(tmp, `lock-${lockfileVersion}-${Object.keys(pkg).length}`.replace(/\W/g, "-"));
+      mkdirSync(dir);
+      writeFileSync(join(dir, "package.json"), JSON.stringify(pkg));
+      writeFileSync(join(dir, "pnpm-lock.yaml"), `lockfileVersion: ${lockfileVersion}\n\ndependencies:\n`);
+      return detectPackageManager(dir).version;
+    };
+    expect(old("5.4")).toBe("7");
+    expect(old("'6.0'")).toBe("9");
+    expect(old("'9.0'")).toBeNull();
+    expect(old("'6.0'", { packageManager: "pnpm@8.6.0" })).toBe("8.6.0");
   });
 
   it("says npm by default when the project names nothing", () => {
@@ -202,7 +216,7 @@ const FAKES = {
     const prefix = args[args.indexOf("--prefix") + 1], spec = args[args.length - 1];
     const name = spec.startsWith("@yarnpkg/") ? "yarn" : spec.split("@")[0];
     const version = spec.slice(spec.lastIndexOf("@") + 1);
-    const tool = ${TOOL("__V__")}.replace("__V__", /^\\d/.test(version) ? version : "1.4.4");
+    const tool = ${TOOL("__V__")}.replace("__V__", /^\\d+$/.test(version) ? version + ".9.9" : /^\\d/.test(version) ? version : "1.4.4");
     if (name === "bun") { exe(path.join(prefix, "node_modules/@oven/bun-" + process.platform + "-" + process.arch, "bin/bun"), tool); exe(path.join(prefix, "node_modules/.bin/bun"), "process.exit(9)"); }
     else exe(path.join(prefix, "node_modules/.bin", name), tool);
     console.log("added 1 package in 1s");`,
@@ -335,6 +349,31 @@ posixOnly("ensurePackageManager", () => {
     const second = await ensurePackageManager("pnpm", options());
     expect(second).toMatchObject({ ok: true, source: "private", via: "corepack", installed: false, bin: first.ok ? first.bin : "" });
     expect(calls().some((c) => c.name === "corepack")).toBe(false);
+  });
+
+  it("keeps an old pnpm beside the newest, for the projects whose lockfile needs it", async () => {
+    put("npm", FAKES.npm);
+    const env = { ...options().env, PATH: [bin, join(tools, "bin")].join(delimiter) }; // the desktop app's PATH
+    const newest = await ensurePackageManager("pnpm", options({ env }));
+    expect(newest).toMatchObject({ ok: true, via: "npm", installed: true });
+    const old = await ensurePackageManager("pnpm", options({ env, version: "9" }));
+    expect(old).toMatchObject({ ok: true, source: "private", via: "npm", installed: true });
+    if (!old.ok) return;
+    expect(old.bin.startsWith(join(tools, "pnpm-9") + sep)).toBe(true);
+    expect(old.env.PATH?.split(delimiter)[0]).toBe(dirname(old.bin));
+    expect(
+      calls()
+        .filter((c) => c.args[0] === "install")
+        .map((c) => c.args.at(-1)),
+    ).toEqual(["pnpm@latest", "pnpm@9"]);
+    // Neither takes the other's place, and nothing is fetched twice.
+    expect(await ensurePackageManager("pnpm", options({ env, version: "9" }))).toMatchObject({ bin: old.bin, installed: false });
+    expect(await ensurePackageManager("pnpm", options({ env }))).toMatchObject({ version: newest.ok ? newest.version : "", installed: false });
+  });
+
+  it("uses the person's own pnpm for an old lockfile too", async () => {
+    put("pnpm", versionOnly("8.15.9"));
+    expect(await ensurePackageManager("pnpm", options({ version: "9" }))).toMatchObject({ bin: join(bin, "pnpm"), source: "path" });
   });
 
   it("does not use a classic Yarn for a project that pins Yarn 4", async () => {

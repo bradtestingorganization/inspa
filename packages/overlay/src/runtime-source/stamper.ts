@@ -96,7 +96,8 @@ interface FiberNode {
   sibling?: FiberNode | null;
   return?: FiberNode | null;
   alternate?: FiberNode | null;
-  memoizedState?: unknown;
+  /** On a root, `isDehydrated`; on a `<Suspense>`, `dehydrated`; anything else on other fibers. */
+  memoizedState?: { isDehydrated?: unknown; dehydrated?: unknown } | null;
 }
 
 interface DevToolsHook {
@@ -316,13 +317,15 @@ export function installRuntimeStamper(doc: Document = document, options: Runtime
   }
 
   /**
-   * React has put its fiber on a server-rendered element but not finished comparing it with what the app renders (a
-   * `<Suspense>` whose hydration was put off or started again): a stamp now would be reported as a mismatch. The commit that
-   * finishes it stamps it.
+   * React has put its fiber on a server-rendered element but not finished comparing it with what the app renders (the
+   * page, or a `<Suspense>` in it, whose hydration was put off or started again): a stamp now would be reported as a
+   * mismatch. The commit that finishes it stamps it.
    */
   function hydrating(fiber: unknown): boolean {
-    if (mode !== "hook") return false; // nothing says which fibers were committed
     for (let node = fiber as FiberNode | null | undefined; node; node = node.return) {
+      // Either copy of the root's fiber; the one React has on the page says how it is.
+      if (!node.return) return (node.stateNode as { current?: FiberNode | null } | null | undefined)?.current?.memoizedState?.isDehydrated === true;
+      if (mode !== "hook") continue; // nothing says which fibers were committed: only the root can tell
       if (dehydrated(node)) return true;
       if (lastCommit.has(node)) return false;
       if (dehydrated(node.alternate)) return true;
@@ -330,7 +333,7 @@ export function installRuntimeStamper(doc: Document = document, options: Runtime
     }
     return false;
   }
-  const dehydrated = (node: FiberNode | null | undefined): boolean => !!(node?.memoizedState as { dehydrated?: unknown } | null | undefined)?.dehydrated;
+  const dehydrated = (node: FiberNode | null | undefined): boolean => !!node?.memoizedState?.dehydrated;
 
   /** `el` and everything under it, through the fibers React leaves on its DOM nodes. */
   function stampDom(top: Element, root: string): number {

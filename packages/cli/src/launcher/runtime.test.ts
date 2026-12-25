@@ -7,7 +7,22 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { toolsDir } from "./package-manager.js";
-import { basePath, cleanPath, describeDropped, loginShellWarning, prepareRuntimeEnv, resetRuntimeEnv, BUNDLED_BIN_ENV, bundledBin, launcherRuntime, projectToolchain, readLoginShellPath, satisfies, toolchainView, wantedNode } from "./runtime.js";
+import {
+  basePath,
+  cleanPath,
+  describeDropped,
+  loginShellWarning,
+  prepareRuntimeEnv,
+  resetRuntimeEnv,
+  BUNDLED_BIN_ENV,
+  bundledBin,
+  launcherRuntime,
+  projectToolchain,
+  readLoginShellPath,
+  satisfies,
+  toolchainView,
+  wantedNode,
+} from "./runtime.js";
 
 const posix = process.platform !== "win32";
 let root: string;
@@ -102,10 +117,18 @@ describe("satisfies", () => {
 
 describe("wantedNode", () => {
   it("prefers .nvmrc, then .node-version, then volta, then engines; nearest folder first", () => {
-    expect(wantedNode(project("w1", { "package.json": JSON.stringify({ engines: { node: ">=20" } }) }))).toEqual({ range: ">=20", from: "package.json engines.node" });
-    expect(wantedNode(project("w2", { ".nvmrc": "v20.11.1\n", "package.json": JSON.stringify({ engines: { node: ">=18" } }) }))).toEqual({ range: "v20.11.1", from: ".nvmrc" });
+    expect(wantedNode(project("w1", { "package.json": JSON.stringify({ engines: { node: ">=20" } }) }))).toEqual({
+      range: ">=20",
+      from: "package.json engines.node",
+    });
+    expect(wantedNode(project("w2", { ".nvmrc": "v20.11.1\n", "package.json": JSON.stringify({ engines: { node: ">=18" } }) }))).toEqual({
+      range: "v20.11.1",
+      from: ".nvmrc",
+    });
     expect(wantedNode(project("w3", { ".node-version": "# pinned\n22\n" }))).toEqual({ range: "22", from: ".node-version" });
-    expect(wantedNode(project("w4", { "package.json": JSON.stringify({ volta: { node: "20.1.0" }, engines: { node: ">=18" } }) }))?.from).toBe("package.json volta.node");
+    expect(wantedNode(project("w4", { "package.json": JSON.stringify({ volta: { node: "20.1.0" }, engines: { node: ">=18" } }) }))?.from).toBe(
+      "package.json volta.node",
+    );
     const top = project("mono", { ".nvmrc": "lts/iron" });
     const app = join(top, "apps", "web");
     mkdirSync(app, { recursive: true });
@@ -118,7 +141,12 @@ describe("wantedNode", () => {
 
 describe("basePath", () => {
   it("login shell first, then what was inherited, Homebrew, the tools folder, and the app's runtime last, once each", () => {
-    const p = basePath({ inherited: ["/usr/bin", "/bin", "/rt/bin"].join(delimiter), login: ["/Users/x/.nvm/versions/node/v20/bin", "/usr/bin"].join(delimiter), bundled: "/rt/bin", tools: "/tools/bin" }).path.split(delimiter);
+    const p = basePath({
+      inherited: ["/usr/bin", "/bin", "/rt/bin"].join(delimiter),
+      login: ["/Users/x/.nvm/versions/node/v20/bin", "/usr/bin"].join(delimiter),
+      bundled: "/rt/bin",
+      tools: "/tools/bin",
+    }).path.split(delimiter);
     expect(p[0]).toBe("/Users/x/.nvm/versions/node/v20/bin");
     expect(p.at(-1)).toBe("/rt/bin");
     expect(p.filter((x) => x === "/rt/bin")).toHaveLength(1);
@@ -130,7 +158,13 @@ describe("basePath", () => {
 
 describe("PATH entries that are not absolute (QA of #1659)", () => {
   it("are left out of the launcher's PATH, and named", () => {
-    const { path, dropped } = basePath({ inherited: ["", "/usr/bin", ".", "node_modules/.bin", "/bin"].join(delimiter), login: [".", "/opt/x/bin"].join(delimiter), bundled: null, tools: null, extras: false });
+    const { path, dropped } = basePath({
+      inherited: ["", "/usr/bin", ".", "node_modules/.bin", "/bin"].join(delimiter),
+      login: [".", "/opt/x/bin"].join(delimiter),
+      bundled: null,
+      tools: null,
+      extras: false,
+    });
     expect(path.split(delimiter)).toEqual(["/opt/x/bin", "/usr/bin", "/bin"]);
     expect(dropped).toEqual(expect.arrayContaining([".", "", "node_modules/.bin"]));
     expect(describeDropped(dropped)).toBe('".", "node_modules/.bin" and an empty entry');
@@ -146,34 +180,38 @@ describe("PATH entries that are not absolute (QA of #1659)", () => {
     expect(describeDropped([])).toBe("");
   });
 
-  it.skipIf(!posix)("a login shell that does not answer: one warning about the default PATH, and no dropped entry", async () => {
-    const slow = join(root, "slow-login-shell");
-    writeFileSync(slow, "#!/bin/sh\nsleep 30\n");
-    chmodSync(slow, 0o755);
-    const bin = fakeNode("bundled-for-warning", "24.22.2", "11.19.1");
-    const env: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin", SHELL: slow, HOME: root, INSPA_CONFIG_DIR: configDir, [BUNDLED_BIN_ENV]: bin };
-    resetRuntimeEnv();
-    try {
-      const r = await prepareRuntimeEnv(env, { extras: false });
-      expect(r.loginShell).toBe("failed");
-      expect(r.dropped).toEqual([]);
-      expect(r.warning).toBe(loginShellWarning(4));
-      expect(r.warning).toContain("could not read your shell's PATH within 4 s");
-      const t = await projectToolchain(project("after-slow-shell", { "package.json": "{}" }), { env, bundled: bin });
-      expect(t.note).toContain("could not read your shell's PATH");
-      expect(t.note).toContain("This project runs with Node.js 24.22.2 that comes with Inspa.");
-      expect(t.note).not.toMatch(/empty|left .* out of the PATH/);
-      // With a real empty entry as well, both are said, each once.
+  it.skipIf(!posix)(
+    "a login shell that does not answer: one warning about the default PATH, and no dropped entry",
+    async () => {
+      const slow = join(root, "slow-login-shell");
+      writeFileSync(slow, "#!/bin/sh\nsleep 30\n");
+      chmodSync(slow, 0o755);
+      const bin = fakeNode("bundled-for-warning", "24.22.2", "11.19.1");
+      const env: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin", SHELL: slow, HOME: root, INSPA_CONFIG_DIR: configDir, [BUNDLED_BIN_ENV]: bin };
       resetRuntimeEnv();
-      const r2 = await prepareRuntimeEnv({ ...env, PATH: "/usr/bin::/bin" }, { extras: false });
-      expect(r2.dropped).toEqual([""]);
-      const t2 = await projectToolchain(project("after-slow-shell-2", { "package.json": "{}" }), { env: { ...env, PATH: r2.path }, bundled: bin });
-      expect(t2.note?.match(/could not read your shell's PATH/g)).toHaveLength(1);
-      expect(t2.note).toContain("left an empty entry out of the PATH it runs the project with, because it is not a full folder path");
-    } finally {
-      resetRuntimeEnv();
-    }
-  }, 30_000);
+      try {
+        const r = await prepareRuntimeEnv(env, { extras: false });
+        expect(r.loginShell).toBe("failed");
+        expect(r.dropped).toEqual([]);
+        expect(r.warning).toBe(loginShellWarning(4));
+        expect(r.warning).toContain("could not read your shell's PATH within 4 s");
+        const t = await projectToolchain(project("after-slow-shell", { "package.json": "{}" }), { env, bundled: bin });
+        expect(t.note).toContain("could not read your shell's PATH");
+        expect(t.note).toContain("This project runs with Node.js 24.22.2 that comes with Inspa.");
+        expect(t.note).not.toMatch(/empty|left .* out of the PATH/);
+        // With a real empty entry as well, both are said, each once.
+        resetRuntimeEnv();
+        const r2 = await prepareRuntimeEnv({ ...env, PATH: "/usr/bin::/bin" }, { extras: false });
+        expect(r2.dropped).toEqual([""]);
+        const t2 = await projectToolchain(project("after-slow-shell-2", { "package.json": "{}" }), { env: { ...env, PATH: r2.path }, bundled: bin });
+        expect(t2.note?.match(/could not read your shell's PATH/g)).toHaveLength(1);
+        expect(t2.note).toContain("left an empty entry out of the PATH it runs the project with, because it is not a full folder path");
+      } finally {
+        resetRuntimeEnv();
+      }
+    },
+    30_000,
+  );
 });
 
 describe.skipIf(!posix)("projectToolchain", () => {
@@ -231,9 +269,33 @@ describe.skipIf(!posix)("projectToolchain", () => {
   });
 
   it("says when the npm that runs is not the one packageManager names", async () => {
-    const t = await projectToolchain(project("npm10", { "package.json": JSON.stringify({ packageManager: "npm@10.9.0" }) }), { env: env(inspa24), bundled: inspa24 });
+    const t = await projectToolchain(project("npm10", { "package.json": JSON.stringify({ packageManager: "npm@10.9.0" }) }), {
+      env: env(inspa24),
+      bundled: inspa24,
+    });
     expect(t.note).toContain("asks for npm 10.9.0");
     expect(t.note).toContain("npm 11.19.1 runs it");
+  });
+
+  it("starts a project with an old lockfile with the pnpm fetched for it, before Inspa's newest one", async () => {
+    const dir = project("oldlock", { "package.json": "{}", "pnpm-lock.yaml": "lockfileVersion: '6.0'\n" });
+    const e = env(inspa24);
+    const pnpm = (folder: string, version: string) => {
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, "pnpm"), `#!/bin/sh\necho ${version}\n`);
+      chmodSync(join(folder, "pnpm"), 0o755);
+      return folder;
+    };
+    const own = pnpm(join(toolsDir(e), "pnpm-9", "node_modules", ".bin"), "9.15.9");
+    const newest = pnpm(join(toolsDir(e), "bin"), "12.30.1");
+    const PATH = [e.PATH, newest].join(delimiter);
+    const t = await projectToolchain(dir, { env: { ...e, PATH }, bundled: inspa24 });
+    expect(t.manager).toMatchObject({ path: join(own, "pnpm"), version: "9.15.9" });
+    expect(t.node?.path).toBe(join(inspa24, "node"));
+    // The person's own pnpm still comes first.
+    const theirs = pnpm(join(root, "their-pnpm"), "8.6.0");
+    expect((await projectToolchain(dir, { env: { ...e, PATH: [theirs, PATH].join(delimiter) }, bundled: inspa24 })).manager.path).toBe(join(theirs, "pnpm"));
+    rmSync(newest, { recursive: true });
   });
 
   it("asks a Corepack shim of the tools folder in the project folder, and keeps its downloads there", async () => {
@@ -292,35 +354,42 @@ describe.skipIf(!posix)("the note names the Node that runs (QA of #1659): login 
     ["readable", "not found"],
     ["unreadable", "found"],
     ["unreadable", "not found"],
-  ] as const)("login PATH %s, designer's Node %s", async (shellState, designer) => {
-    const mine = fakeNode(`mine-${shellState}-${designer}`.replace(/ /g, ""), "20.11.1", "10.2.4");
-    const inspa = fakeNode(`inspa-${shellState}-${designer}`.replace(/ /g, ""), "24.22.2", "11.19.1");
-    const withMine = designer === "found";
-    const shell = shellState === "readable" ? loginShell(`login-${designer.replace(/ /g, "")}`, [...(withMine ? [mine] : []), "/usr/bin", "/bin"].join(delimiter)) : slowShell();
-    // Unreadable: the designer's Node is only on the inherited PATH (as Homebrew's folder is for a Finder-started app).
-    const inherited = [...(withMine && shellState === "unreadable" ? [mine] : []), "/usr/bin", "/bin"].join(delimiter);
-    const env: NodeJS.ProcessEnv = { PATH: inherited, SHELL: shell, HOME: root, INSPA_CONFIG_DIR: configDir, [BUNDLED_BIN_ENV]: inspa };
-    resetRuntimeEnv();
-    try {
-      const r = await prepareRuntimeEnv(env, { extras: false });
-      expect(r.loginShell).toBe(shellState === "readable" ? "read" : "failed");
-      const t = await projectToolchain(project(`four-${shellState}-${designer}`.replace(/ /g, ""), { "package.json": "{}" }), { env, bundled: inspa });
-      const card = toolchainView(t);
-      expect(card.nodeSource).toBe(withMine ? "yours" : "inspa");
-      expect(t.node?.path).toBe(join(withMine ? mine : inspa, "node"));
-      // What a dev script sees as process.execPath is the Node the card names.
-      const ran = spawnSync("/bin/sh", ["-c", "node -p process.execPath"], { env: { PATH: t.env.PATH }, encoding: "utf8" }).stdout.trim();
-      expect(ran).toBe(t.node?.path);
-      if (shellState === "readable") expect(t.note).toBeNull();
-      else {
-        expect(t.note).toContain("could not read your shell's PATH");
-        expect(t.note).toContain(`This project runs with Node.js ${card.node} ${withMine ? "on this computer" : "that comes with Inspa"}.`);
-        expect(t.note).not.toContain(withMine ? "that comes with Inspa" : "on this computer");
-      }
-    } finally {
+  ] as const)(
+    "login PATH %s, designer's Node %s",
+    async (shellState, designer) => {
+      const mine = fakeNode(`mine-${shellState}-${designer}`.replace(/ /g, ""), "20.11.1", "10.2.4");
+      const inspa = fakeNode(`inspa-${shellState}-${designer}`.replace(/ /g, ""), "24.22.2", "11.19.1");
+      const withMine = designer === "found";
+      const shell =
+        shellState === "readable"
+          ? loginShell(`login-${designer.replace(/ /g, "")}`, [...(withMine ? [mine] : []), "/usr/bin", "/bin"].join(delimiter))
+          : slowShell();
+      // Unreadable: the designer's Node is only on the inherited PATH (as Homebrew's folder is for a Finder-started app).
+      const inherited = [...(withMine && shellState === "unreadable" ? [mine] : []), "/usr/bin", "/bin"].join(delimiter);
+      const env: NodeJS.ProcessEnv = { PATH: inherited, SHELL: shell, HOME: root, INSPA_CONFIG_DIR: configDir, [BUNDLED_BIN_ENV]: inspa };
       resetRuntimeEnv();
-    }
-  }, 60_000);
+      try {
+        const r = await prepareRuntimeEnv(env, { extras: false });
+        expect(r.loginShell).toBe(shellState === "readable" ? "read" : "failed");
+        const t = await projectToolchain(project(`four-${shellState}-${designer}`.replace(/ /g, ""), { "package.json": "{}" }), { env, bundled: inspa });
+        const card = toolchainView(t);
+        expect(card.nodeSource).toBe(withMine ? "yours" : "inspa");
+        expect(t.node?.path).toBe(join(withMine ? mine : inspa, "node"));
+        // What a dev script sees as process.execPath is the Node the card names.
+        const ran = spawnSync("/bin/sh", ["-c", "node -p process.execPath"], { env: { PATH: t.env.PATH }, encoding: "utf8" }).stdout.trim();
+        expect(ran).toBe(t.node?.path);
+        if (shellState === "readable") expect(t.note).toBeNull();
+        else {
+          expect(t.note).toContain("could not read your shell's PATH");
+          expect(t.note).toContain(`This project runs with Node.js ${card.node} ${withMine ? "on this computer" : "that comes with Inspa"}.`);
+          expect(t.note).not.toContain(withMine ? "that comes with Inspa" : "on this computer");
+        }
+      } finally {
+        resetRuntimeEnv();
+      }
+    },
+    60_000,
+  );
 });
 
 describe("the launcher's own runtime", () => {
@@ -352,7 +421,8 @@ describe("the launcher's own runtime", () => {
 // It runs on a copy outside the repo: inside it, Node would find missing packages in product/node_modules.
 const RESOURCES = fileURLToPath(new URL("../../../../apps/desktop/src-tauri/resources/", import.meta.url));
 const VITE = fileURLToPath(new URL("../../../../node_modules/vite/package.json", import.meta.url));
-const haveBundle = posix && existsSync(join(RESOURCES, "runtime", "bin", "node")) && existsSync(join(RESOURCES, "app", "node_modules", "inspa", "bin", "inspa.js"));
+const haveBundle =
+  posix && existsSync(join(RESOURCES, "runtime", "bin", "node")) && existsSync(join(RESOURCES, "app", "node_modules", "inspa", "bin", "inspa.js"));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the routes' answers, read loosely
 type Json = Record<string, any>;
@@ -382,10 +452,22 @@ describe.skipIf(!haveBundle || !existsSync(VITE))("the bundled runtime with no N
     writeFileSync(join(app, "index.html"), "<!doctype html><title>bundled</title><h1>Hello from the bundled runtime</h1>");
     symlinkSync(join(dirname(VITE), ".."), join(app, "node_modules"), "dir");
     const bin = join(copy, "runtime", "bin");
-    const env = { PATH: "/usr/bin:/bin", HOME: join(copy, "home"), INSPA_CONFIG_DIR: join(copy, "config"), [BUNDLED_BIN_ENV]: bin, INSPA_LOGIN_SHELL: "0", INSPA_AGENT: "fake", INSPA_SKIP_BROWSER_CHECK: "1" };
+    const env = {
+      PATH: "/usr/bin:/bin",
+      HOME: join(copy, "home"),
+      INSPA_CONFIG_DIR: join(copy, "config"),
+      [BUNDLED_BIN_ENV]: bin,
+      INSPA_LOGIN_SHELL: "0",
+      INSPA_AGENT: "fake",
+      INSPA_SKIP_BROWSER_CHECK: "1",
+    };
     mkdirSync(env.HOME);
     expect(spawnSync("/bin/sh", ["-c", "command -v node"], { env }).status).not.toBe(0);
-    child = spawn(join(bin, "node"), [join(copy, "app", "node_modules", "inspa", "bin", "inspa.js"), "desktop", "--port", "0", "--no-open", "--json"], { env, stdio: ["pipe", "pipe", "pipe"], cwd: copy });
+    child = spawn(join(bin, "node"), [join(copy, "app", "node_modules", "inspa", "bin", "inspa.js"), "desktop", "--port", "0", "--no-open", "--json"], {
+      env,
+      stdio: ["pipe", "pipe", "pipe"],
+      cwd: copy,
+    });
     let err = "";
     child.stderr?.on("data", (b: Buffer) => (err += b.toString()));
     const line = await new Promise<string>((resolve, reject) => {
@@ -398,7 +480,11 @@ describe.skipIf(!haveBundle || !existsSync(VITE))("the bundled runtime with no N
     });
     const { url, token } = JSON.parse(line) as { url: string; token: string };
     const call = async (method: string, route: string, body?: unknown) => {
-      const res = await fetch(new URL(route, url), { method, headers: { "content-type": "application/json", "x-inspa-token": token }, body: body ? JSON.stringify(body) : undefined });
+      const res = await fetch(new URL(route, url), {
+        method,
+        headers: { "content-type": "application/json", "x-inspa-token": token },
+        body: body ? JSON.stringify(body) : undefined,
+      });
       return (await res.json()) as Json;
     };
     const health = await call("GET", "/api/launcher/health");

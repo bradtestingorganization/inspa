@@ -6,8 +6,8 @@
  * `detectProject` (../detect) decides it: the `packageManager` field of the nearest package.json that has
  * one, then the nearest lockfile, looked up from `dir` to the workspace root; with neither, npm. On top
  * of that answer it reports
- * - `version` (the exact one the `packageManager` field names, else null) and `major` (from the version;
- *   a v1 yarn.lock means 1),
+ * - `version` (the exact one the `packageManager` field names; for a pnpm lockfile of an old format, the major that
+ *   still reads it; else null) and `major` (from the version; a v1 yarn.lock means 1),
  * - `root`: the folder installs run in. In a monorepo that is the workspace root (`findWorkspace`,
  *   ../workspace), from any package inside it; otherwise the folder with the package.json (or with the
  *   lockfile, when that sits above it),
@@ -24,6 +24,8 @@
  * - pnpm, yarn without Corepack, and bun: `npm install --prefix <tools>/<name> --ignore-scripts`, a plain
  *   local install of the registry package (for bun the executable is the platform package's file). A link to it goes
  *   into <tools>/bin, which is on the PATH of everything the app starts (./runtime.ts): the project's dev server too.
+ * - pnpm for a lockfile of an old format: the same local install, in its own folder (`<tools>/pnpm-9`) and without the
+ *   link, because every other project runs the newest. `ownPnpm` finds it again to start the app (./runtime.ts).
  * - npm: it comes with Node.js and cannot be fetched without it; that is reported, not worked around.
  * What it never does: install globally (no `-g`, `--global=false` is passed), use sudo, run a remote
  * install script (no `curl | sh`), run a package's install scripts, or touch the user's shell profile.
@@ -60,7 +62,7 @@ export const MANAGER_NAMES: Readonly<Record<PackageManager, string>> = { npm: "n
 
 export interface DetectedPackageManager {
   name: PackageManager;
-  /** The exact version the `packageManager` field names ("9.15.4"), else null. */
+  /** The exact version the `packageManager` field names ("9.15.4"), or the major an old pnpm lockfile needs ("9"); else null. */
   version: string | null;
   /** First number of `version`; 1 for a v1 yarn.lock; else null. */
   major: number | null;
@@ -81,6 +83,15 @@ const safe = <T>(read: () => T, fallback: T): T => {
     return fallback;
   }
 };
+
+/**
+ * The last major of pnpm that reads a lockfile the newest pnpm no longer does, or null. The newest one would install
+ * other versions than the lockfile names, or, with `CI` set, nothing at all.
+ */
+function pnpmForLockfile(text: string | null): string | null {
+  const format = Number(/^lockfileVersion:\s*['"]?(\d+)/m.exec(text?.slice(0, 400) ?? "")?.[1] ?? Number.NaN);
+  return format < 6 ? "7" : format < 9 ? "9" : null;
+}
 
 /** Which package manager the project in `dir` uses, and where its installs run. Never throws. */
 export function detectPackageManager(dir: string, fs: WorkspaceFs = nodeWorkspaceFs): DetectedPackageManager {
@@ -125,6 +136,7 @@ export function detectPackageManager(dir: string, fs: WorkspaceFs = nodeWorkspac
   // Not a monorepo: the lockfile may still sit above the app (a repo with the app in a subfolder).
   const root = workspace.single && lockfile !== null && manifest(dirname(lockfile)) ? dirname(lockfile) : workspace.root;
 
+  if (version === null && name === "pnpm" && lockfile !== null) version = pnpmForLockfile(safe(() => fs.readFile(lockfile), null));
   let major = version === null ? null : Number.parseInt(version, 10);
   if (major === null && name === "yarn" && lockfile !== null) {
     const head = safe(() => fs.readFile(lockfile), null)?.slice(0, 400) ?? "";
@@ -438,6 +450,15 @@ function privateBin(name: PackageManager, prefix: string, env: NodeJS.ProcessEnv
   return inFolder(join(prefix, "node_modules", ".bin"), name, env);
 }
 
+/** Where `npm install --prefix` puts a manager. A bare major is an old pnpm's (`pnpmForLockfile`), kept beside the newest. */
+const isOldPnpm = (name: PackageManager, wanted: string | null): boolean => name === "pnpm" && wanted !== null && /^\d+$/.test(wanted);
+const prefixOf = (tools: string, name: PackageManager, wanted: string | null): string => join(tools, isOldPnpm(name, wanted) ? `${name}-${wanted}` : name);
+
+/** The app's own pnpm for a project whose lockfile needs an old one, or null when it needs none or it was not fetched. */
+export function ownPnpm(pm: DetectedPackageManager, env: NodeJS.ProcessEnv = process.env): string | null {
+  return isOldPnpm(pm.name, pm.version) ? privateBin(pm.name, prefixOf(toolsDir(env), pm.name, pm.version), env) : null;
+}
+
 /** Put `name` in `folder`, running `bin`. Not there is no failure: the caller has `bin` itself. */
 function linkInto(folder: string, name: PackageManager, bin: string): void {
   try {
@@ -459,6 +480,7 @@ export async function ensurePackageManager(name: PackageManager, options: Ensure
   const nodeDir = options.nodeDir === undefined ? dirname(process.execPath) : options.nodeDir;
   const timeoutMs = options.timeoutMs ?? 180_000;
   const wanted = options.version ?? null;
+  const old = isOldPnpm(name, wanted);
   const title = MANAGER_NAMES[name];
   const log: string[] = [];
   const step = (text: string) => {
@@ -514,7 +536,7 @@ export async function ensurePackageManager(name: PackageManager, options: Ensure
     via: "corepack" | "npm" | null,
     installed: boolean,
   ): EnsureResult => {
-    if (via === "npm") linkInto(join(tools, "bin"), name, bin);
+    if (via === "npm" && !old) linkInto(join(tools, "bin"), name, bin);
     return {
       ok: true,
       name,
@@ -532,7 +554,7 @@ export async function ensurePackageManager(name: PackageManager, options: Ensure
   try {
     // 1. Already on this computer.
     const onPath = findOnPath(name, baseEnv);
-    if (onPath) {
+    if (onPath && !(old && dirname(onPath) === join(tools, "bin"))) {
       const version = await versionOf(onPath, envFor(onPath, quietCorepack));
       if (version !== null && fits(version)) return found(onPath, version, "path", null, false);
       log.push(version === null ? `${onPath} did not answer --version` : `${onPath} is ${title} ${version}, the project wants ${wanted}`);
@@ -554,8 +576,8 @@ export async function ensurePackageManager(name: PackageManager, options: Ensure
     }
 
     // 2. Already in the app's own folder, from an earlier run.
-    const shim = () => (name === "bun" ? null : inFolder(join(tools, "bin"), name, baseEnv)); // Corepack has no Bun
-    const prefix = join(tools, name);
+    const shim = () => (name === "bun" || old ? null : inFolder(join(tools, "bin"), name, baseEnv)); // Corepack has no Bun
+    const prefix = prefixOf(tools, name, wanted);
     const earlier: Array<[string | null, "corepack" | "npm"]> = [
       [shim(), "corepack"],
       [privateBin(name, prefix, baseEnv), "npm"],
@@ -569,7 +591,7 @@ export async function ensurePackageManager(name: PackageManager, options: Ensure
     // 3. Get it, into the app's own folder.
     step(`Getting ${title}`);
     mkdirSync(tools, { recursive: true });
-    const corepack = name === "bun" ? null : (findOnPath("corepack", baseEnv) ?? (nodeDir ? inFolder(nodeDir, "corepack", baseEnv) : null));
+    const corepack = name === "bun" || old ? null : (findOnPath("corepack", baseEnv) ?? (nodeDir ? inFolder(nodeDir, "corepack", baseEnv) : null));
     if (corepack) {
       const bin = join(tools, "bin");
       mkdirSync(bin, { recursive: true });

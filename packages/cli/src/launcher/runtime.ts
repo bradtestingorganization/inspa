@@ -28,7 +28,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { userInfo } from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
-import { detectPackageManager, findOnPath, toolsDir } from "./package-manager.js";
+import { detectPackageManager, findOnPath, ownPnpm, toolsDir } from "./package-manager.js";
 
 /** Set by the desktop shell: the folder with the app's own `node`, `npm`, `npx` and `corepack`. */
 export const BUNDLED_BIN_ENV = "INSPA_BUNDLED_BIN";
@@ -281,7 +281,19 @@ function readManifest(file: string): Manifest | null {
 }
 
 /** Node's LTS code names, for `.nvmrc` files that say `lts/iron`. */
-const LTS: Readonly<Record<string, number>> = { argon: 4, boron: 6, carbon: 8, dubnium: 10, erbium: 12, fermium: 14, gallium: 16, hydrogen: 18, iron: 20, jod: 22, krypton: 24 };
+const LTS: Readonly<Record<string, number>> = {
+  argon: 4,
+  boron: 6,
+  carbon: 8,
+  dubnium: 10,
+  erbium: 12,
+  fermium: 14,
+  gallium: 16,
+  hydrogen: 18,
+  iron: 20,
+  jod: 22,
+  krypton: 24,
+};
 
 type V = [number, number, number];
 const cmp = (a: V, b: V): number => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
@@ -294,7 +306,10 @@ function parseVersion(v: string): V | null {
 /** A partial version: "20", "20.1", "20.x", "*". Missing parts are null. */
 type P = [number | null, number | null, number | null];
 function parsePartial(v: string): P | null {
-  const s = v.trim().replace(/^v/, "").replace(/[-+].*$/, "");
+  const s = v
+    .trim()
+    .replace(/^v/, "")
+    .replace(/[-+].*$/, "");
   if (s === "" || s === "*" || s === "x" || s === "X") return [null, null, null];
   const parts = s.split(".");
   if (parts.length > 3) return null;
@@ -487,7 +502,9 @@ export async function projectToolchain(dir: string, options: ToolchainOptions = 
   const yoursBin = findOnPath("node", { ...env, [key]: userPath });
   const yours = yoursBin ? { path: yoursBin, version: await versionOf(yoursBin, env) } : null;
   const inspaBin = bundled ? join(bundled, NODE) : null;
-  const inspa = inspaBin ? { path: inspaBin, version: same(dirname(process.execPath), bundled ?? "") ? process.versions.node : await versionOf(inspaBin, env) } : null;
+  const inspa = inspaBin
+    ? { path: inspaBin, version: same(dirname(process.execPath), bundled ?? "") ? process.versions.node : await versionOf(inspaBin, env) }
+    : null;
   const fits = (n: { version: string | null } | null) => (n && wanted && n.version ? satisfies(n.version, wanted.range) : null);
 
   let pick: "yours" | "inspa" | null;
@@ -498,39 +515,52 @@ export async function projectToolchain(dir: string, options: ToolchainOptions = 
   const intended = pick === "yours" ? yours : pick === "inspa" ? inspa : null;
   // Absolute folders only (above), so `node` on this PATH, and a script's `#!/usr/bin/env node`, is the intended one:
   // the first node of `base` for "yours", the bundled one put first for "inspa".
-  const PATH = pick === "inspa" && bundled ? [bundled, ...split(userPath)].join(delimiter) : base.join(delimiter);
+  let PATH = pick === "inspa" && bundled ? [bundled, ...split(userPath)].join(delimiter) : base.join(delimiter);
+  const tools = toolsDir(env);
+  // The app's own pnpm for an old lockfile also starts the app: a newer one would first install the packages again.
+  const own = ownPnpm(pm, env);
+  const onPath = own && findOnPath(pm.name, { ...env, [key]: PATH });
+  if (own && (!onPath || same(dirname(onPath), join(tools, "bin")))) PATH = [dirname(own), PATH].join(delimiter);
   // The facts, not the intent: what `node` resolves to on that PATH is what runs, and the card, the note and the
   // health answer are all built from it (QA of #1659).
   const runsPath = findOnPath("node", { ...env, [key]: PATH });
   const runsSource: "yours" | "inspa" | null = runsPath === null ? null : bundled && same(dirname(runsPath), bundled) ? "inspa" : "yours";
   const chosen =
-    runsPath === null
-      ? null
-      : { path: runsPath, version: intended && same(intended.path, runsPath) ? intended.version : await versionOf(runsPath, env) };
+    runsPath === null ? null : { path: runsPath, version: intended && same(intended.path, runsPath) ? intended.version : await versionOf(runsPath, env) };
   pick = runsSource;
   const matches = chosen ? fits(chosen) : null;
 
   // The package manager: what PATH gives for it (npm from the chosen Node's folder when it ships one).
   const managerPath = findOnPath(pm.name, { ...env, [key]: PATH });
   // Inspa's own Corepack shims keep what they download in the tools folder (package-manager.ts), also when the dev server runs.
-  const tools = toolsDir(env);
   const corepackHome = managerPath !== null && same(dirname(managerPath), join(tools, "bin")) ? { COREPACK_HOME: join(tools, "corepack") } : {};
   const pathEnv = { ...env, [key]: PATH, COREPACK_ENABLE_DOWNLOAD_PROMPT: "0", COREPACK_ENABLE_AUTO_PIN: "0", ...corepackHome };
   const managerVersion =
-    managerPath === null ? null : pm.name === "npm" && chosen && same(dirname(managerPath), dirname(chosen.path)) ? (npmNextTo(chosen.path) ?? (await versionOf(managerPath, pathEnv, pm.root))) : await versionOf(managerPath, pathEnv, pm.root);
+    managerPath === null
+      ? null
+      : pm.name === "npm" && chosen && same(dirname(managerPath), dirname(chosen.path))
+        ? (npmNextTo(chosen.path) ?? (await versionOf(managerPath, pathEnv, pm.root)))
+        : await versionOf(managerPath, pathEnv, pm.root);
 
   const notes: string[] = [];
-  const label = (n: { version: string | null; source: "yours" | "inspa" }) => `Node.js ${n.version ?? "(version unknown)"}${n.source === "inspa" ? " that comes with Inspa" : " on this computer"}`;
+  const label = (n: { version: string | null; source: "yours" | "inspa" }) =>
+    `Node.js ${n.version ?? "(version unknown)"}${n.source === "inspa" ? " that comes with Inspa" : " on this computer"}`;
   const ran = chosen && pick ? label({ version: chosen.version, source: pick }) : null;
   if (!chosen || !ran) notes.push("Node.js is not on this computer, so the project's commands cannot run. Install Node.js from nodejs.org, then try again.");
   else if (wanted && matches === false) {
-    notes.push(`This project asks for Node.js ${wanted.range} (${wanted.from}), and no Node.js here matches it: Inspa runs it with ${ran}. If it does not start, install Node.js ${wanted.range}.`);
+    notes.push(
+      `This project asks for Node.js ${wanted.range} (${wanted.from}), and no Node.js here matches it: Inspa runs it with ${ran}. If it does not start, install Node.js ${wanted.range}.`,
+    );
   } else if (pick === "inspa" && yours && wanted) {
-    notes.push(`This project asks for Node.js ${wanted.range} (${wanted.from}). The Node.js on this computer is ${yours.version ?? "another version"}, so Inspa runs it with ${ran}.`);
+    notes.push(
+      `This project asks for Node.js ${wanted.range} (${wanted.from}). The Node.js on this computer is ${yours.version ?? "another version"}, so Inspa runs it with ${ran}.`,
+    );
   }
   if (warningAtStart) notes.push(`${warningAtStart}${ran ? ` This project runs with ${ran}.` : ""}`);
   if (dropped.length) {
-    notes.push(`Inspa left ${describeDropped(dropped)} out of the PATH it runs the project with, because ${dropped.length === 1 ? "it is not a full folder path" : "they are not full folder paths"}: a node or npm inside the project folder cannot run instead of the one named here.`);
+    notes.push(
+      `Inspa left ${describeDropped(dropped)} out of the PATH it runs the project with, because ${dropped.length === 1 ? "it is not a full folder path" : "they are not full folder paths"}: a node or npm inside the project folder cannot run instead of the one named here.`,
+    );
   }
   if (pm.name === "npm" && pm.version && managerVersion && pm.version.split(".")[0] !== managerVersion.split(".")[0]) {
     notes.push(`This project asks for npm ${pm.version} (package.json packageManager); npm ${managerVersion} runs it.`);
