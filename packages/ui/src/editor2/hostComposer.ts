@@ -26,6 +26,7 @@ import {
   type ComposerCommands,
   type ComposerPrompt,
   type DocStore,
+  type Frame,
   type Mention,
   type RunsHost,
   type SessionStore,
@@ -34,7 +35,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { isModelService } from "@inspa/protocol";
 import type { AppRoute, InspaApi } from "../api.js";
 import { editTarget } from "../protocol.js";
-import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
+import { type Aim, PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 
 /**
  * Whether the agent can take a prompt: the fake agent has no sign-in; a real one must be signed in. Until the answer
@@ -211,6 +212,8 @@ export const asksToAdd = (text: string): boolean =>
   /^\s*(ok(ay)?|yes|great|perfect)?[,. ]*(please )?(add|put) (it|this|the prototype)( (in|into|to) (the|my) app)?( now)?( please)?[.!]?\s*$/i.test(text);
 
 export const SRCS_WAIT_MS = 3000;
+/** A sent message shows within this, with or without the page's file known. */
+export const SHOW_WITHIN_MS = 150;
 
 export interface ComposerHostDeps {
   api: Pick<InspaApi, "getRoutes" | "getTokens" | "getComponents">;
@@ -249,6 +252,32 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
   const freshRoutes = () => {
     routes = null;
     return routeList();
+  };
+  /** SR-3: what a prompt about a whole screen goes to: the screen's page. */
+  const aimAt = async (p: ComposerPrompt, frame: Frame, screen: { name: string; route: string }): Promise<Aim> => {
+    const { route } = screen;
+    // Where discovery says the route's component is written, else the runtime fallback (its own files, past the shell
+    // every screen shares). The server scopes the run to it (`screen`).
+    const live = doc
+      .getState()
+      .frames.filter((f) => !f.draft && f.route && !f.id.startsWith("option-"))
+      .map((f) => f.id);
+    // A frame reports what it draws a moment after it draws: a prompt sent before then waits for it (bounded), so it
+    // is anchored on the page and not on where its component is declared, or on the shell every screen shares.
+    const until = Date.now() + SRCS_WAIT_MS;
+    const [all, mine] = await Promise.all([routeList(), settledSrcs(p, [frame.id], until)]);
+    // The page's first element the frame draws (a JSX location the edit can anchor on), else where its component is declared.
+    // A route the list had with no page may have one now (Make it a page, a run that wrote it): asked once more.
+    const declared = pageSrc(all, route) ?? (all.some((r) => r.path === route) ? pageSrc(await freshRoutes(), route) : null);
+    const pageFile = declared ? srcFile(declared) : null;
+    const found = declared ? ((mine[frame.id] ?? []).find((x) => srcFile(x) === pageFile) ?? declared) : null;
+    // The runtime fallback tells the screen's own files from the shell by the other screens': it needs theirs too.
+    const fallback = found ? null : ownPage(await settledSrcs(p, live, until), frame.id, live, all, screen);
+    const src = found ?? fallback?.src;
+    // No file is this page's alone (the app has one page, or it is only its picture, zoomed out): the agent is told which
+    // page it is and finds what to change. A prompt is never refused for it.
+    if (!src) return { target: { ...openTargetFor(doc.getState().frames), focus: route } };
+    return { selection: screenSelection(src, frame), route, screen: { route, page: srcFile(src), ...(fallback ? { own: fallback.own } : {}) } };
   };
   const send = async (p: ComposerPrompt): Promise<void> => {
     // "Add it to my app", said in a prototype's chat, is the button.
@@ -290,41 +319,13 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
         route,
         ...promptExtras(p),
       });
-    // SR-3: a whole screen is its page: where discovery says the route's component is written, else the runtime
-    // fallback (its own files, past the shell every screen shares). The server scopes the run to it (`screen`).
-    const live = doc
-      .getState()
-      .frames.filter((f) => !f.draft && f.route && !f.id.startsWith("option-"))
-      .map((f) => f.id);
-    // A frame reports what it draws a moment after it draws: a prompt sent before then waits for it (bounded), so it
-    // is anchored on the page and not on where its component is declared, or on the shell every screen shares.
-    const until = Date.now() + SRCS_WAIT_MS;
-    const [all, mine] = await Promise.all([routeList(), settledSrcs(p, [frame.id], until)]);
-    // The page's first element the frame draws (a JSX location the edit can anchor on), else where its component is declared.
-    // A route the list had with no page may have one now (Make it a page, a run that wrote it): asked once more.
-    const declared = pageSrc(all, route) ?? (all.some((r) => r.path === route) ? pageSrc(await freshRoutes(), route) : null);
-    const pageFile = declared ? srcFile(declared) : null;
-    const found = declared ? ((mine[frame.id] ?? []).find((x) => srcFile(x) === pageFile) ?? declared) : null;
-    // The runtime fallback tells the screen's own files from the shell by the other screens': it needs theirs too.
-    const fallback = found ? null : ownPage(await settledSrcs(p, live, until), frame.id, live, all, screen);
-    const src = found ?? fallback?.src;
-    // No file is this page's alone (the app has one page, or it is only its picture, zoomed out): the agent is told which
-    // page it is and finds what to change. A prompt is never refused for it.
-    if (!src)
-      return dispatch({
-        prompt: p.text,
-        target: { ...openTargetFor(doc.getState().frames), focus: route },
-        context: promptContext(screen, p.mentions),
-        ...promptExtras(p),
-      });
-    dispatch({
-      prompt: p.text,
-      selection: screenSelection(src, frame),
-      context: promptContext(screen, p.mentions),
-      route,
-      screen: { route, page: srcFile(src), ...(fallback ? { own: fallback.own } : {}) },
-      ...promptExtras(p),
-    });
+    const extras = promptExtras(p);
+    const context = promptContext(screen, p.mentions);
+    const looked = aimAt(p, frame, screen);
+    const found = await Promise.race([looked, new Promise<null>((r) => setTimeout(r, SHOW_WITHIN_MS, null))]);
+    // A busy server can take long to list the pages. The message shows now, and its run waits for the answer instead.
+    if (!found) return dispatch({ prompt: p.text, target: { ...openTargetFor(doc.getState().frames), focus: route }, context, aim: looked, ...extras });
+    dispatch({ prompt: p.text, ...found, context, ...extras });
   };
   return send;
 }
