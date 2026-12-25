@@ -14,7 +14,10 @@ import {
 } from "./package-manager.js";
 
 /** The real clock, kept for the one test that stops this process's timers. */
-const realWait = ((set) => (ms: number) => new Promise<void>((r) => set(r, ms)))(setTimeout);
+const realWait = (
+  (set) => (ms: number) =>
+    new Promise<void>((r) => set(r, ms))
+)(setTimeout);
 
 let tmp: string;
 beforeEach(() => {
@@ -91,7 +94,12 @@ describe("detectPackageManager", () => {
       "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
       "packages/ui/package.json": pkg({ name: "ui" }),
     });
-    expect(detectPackageManager(join(root, "packages", "ui"))).toMatchObject({ name: "pnpm", source: "lockfile", root, lockfile: join(root, "pnpm-lock.yaml") });
+    expect(detectPackageManager(join(root, "packages", "ui"))).toMatchObject({
+      name: "pnpm",
+      source: "lockfile",
+      root,
+      lockfile: join(root, "pnpm-lock.yaml"),
+    });
   });
 
   it("installs where the lockfile is when the app sits in a subfolder of a plain repo", () => {
@@ -231,7 +239,10 @@ posixOnly("ensurePackageManager", () => {
     chmodSync(join(folder, name), 0o755);
   };
   const calls = (): Array<{ name: string; args: string[]; pid: number; cwd?: string; corepackHome?: string | null }> =>
-    readFileSync(record, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+    readFileSync(record, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l));
   const options = (extra: EnsureOptions = {}): EnsureOptions => ({
     toolsDir: tools,
     nodeDir: null,
@@ -310,6 +321,11 @@ posixOnly("ensurePackageManager", () => {
     expect(got.bin.startsWith(join(tools, "bun") + sep)).toBe(true);
     expect(calls().some((c) => c.name === "corepack")).toBe(false);
     expect(calls().find((c) => c.args[0] === "install")?.args).toContain("--ignore-scripts");
+    // The project's dev server is started by name, with the tools folder on its PATH.
+    const linked = findOnPath("bun", { PATH: join(tools, "bin") });
+    expect(linked).not.toBeNull();
+    expect((await spawnLines(linked!, ["--version"], { env: options().env! }).done).code).toBe(0);
+    expect(await ensurePackageManager("bun", options())).toMatchObject({ bin: got.bin, via: "npm", installed: false });
   });
 
   it("finds its own copy again without fetching anything", async () => {
@@ -329,7 +345,11 @@ posixOnly("ensurePackageManager", () => {
     const got = await ensurePackageManager("yarn", options({ version: "4.5.3", cwd: project }));
     expect(got).toMatchObject({ ok: true, source: "private", via: "corepack", version: "4.5.3", bin: join(tools, "bin", "yarn") });
     // The version was asked in the project folder, where a Corepack launcher answers for the project.
-    expect(calls().filter((c) => c.name === "yarn").every((c) => c.cwd !== undefined && realpathSync(c.cwd) === realpathSync(project))).toBe(true);
+    expect(
+      calls()
+        .filter((c) => c.name === "yarn")
+        .every((c) => c.cwd !== undefined && realpathSync(c.cwd) === realpathSync(project)),
+    ).toBe(true);
     // A project without a pinned version is fine with the classic one.
     expect(await ensurePackageManager("yarn", options())).toMatchObject({ ok: true, source: "path", version: "1.22.22" });
   });

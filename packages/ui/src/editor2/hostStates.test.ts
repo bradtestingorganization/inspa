@@ -1,7 +1,7 @@
 import type { FrameFacts } from "@inspa/editor";
 import { describe, expect, it } from "vitest";
 import type { WorkspaceDoc } from "../canvasModel.js";
-import { declaredIn, pageReportOf, pinsOf, srcFor, statesChangedOf, thumbsOf, withDataState, withStates } from "./hostStates.js";
+import { declaredIn, oneByOne, pageReportOf, pinsOf, srcFor, statesChangedOf, thumbsOf, withDataState, withStates } from "./hostStates.js";
 
 const ws = {
   schemaVersion: 2,
@@ -20,6 +20,24 @@ describe("hostStates (FR-3)", () => {
     // The neighbour is untouched.
     expect(withDataState(ws, "s1", "empty")!.screens[1]).toBe(ws.screens[1]);
     expect(withDataState(ws, "nope", "empty")).toBeNull();
+  });
+
+  it("asks for one page's states at a time, and goes on after one that fails", async () => {
+    const inTurn = oneByOne();
+    let busy = 0;
+    let most = 0;
+    const done: number[] = [];
+    const ask = (n: number) =>
+      inTurn(async () => {
+        most = Math.max(most, ++busy);
+        await new Promise((r) => setTimeout(r, 2));
+        busy--;
+        if (n === 1) throw new Error("no answer");
+        done.push(n);
+      });
+    await Promise.all([0, 1, 2, 3].map(ask));
+    expect(most).toBe(1);
+    expect(done).toEqual([0, 2, 3]);
   });
 
   it("points a frame at a route on the origin it loads from", () => {
