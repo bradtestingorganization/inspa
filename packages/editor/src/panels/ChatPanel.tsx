@@ -128,6 +128,9 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
   }, [said.n, said.text]);
 
   const items = chatItems(data.messages, live, data.openId, data.list.length);
+  // An earlier chat that is on its way is not a new one: nothing says so meanwhile.
+  const opening = !items.length && !data.error && (!!data.loading || (!!data.openId && data.title === null));
+  const title = data.title ?? (opening ? data.list.find((c) => c.id === data.openId)?.title : "New chat");
   // The message box starts where this chat is working; a chat still being made keeps what you picked.
   const lastSaved = items.flatMap((i) => i.message ?? []).pop();
   const trying = !!about || lastSaved?.kind === "prototype";
@@ -183,7 +186,7 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
           </button>
         )}
         <h2 className="ed-ph-t">
-          <b data-testid="chat-title">{data.title ?? "New chat"}</b>
+          <b data-testid="chat-title">{title}</b>
         </h2>
         {chats && <NewChat onNew={() => chats.open(null)} />}
       </header>
@@ -205,6 +208,10 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
               <ChatEntry key={i.key} item={i} commands={runs.commands} last={i === last} />
             ))}
           </ThumbsContext.Provider>
+        ) : opening ? (
+          <p className="ed-chat-opening" role="status">
+            Opening the chat…
+          </p>
         ) : (
           <Empty original={data.original} prototype={where === "prototype"} />
         )}

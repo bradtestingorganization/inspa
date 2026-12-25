@@ -326,13 +326,9 @@ export class Thread {
     images?: EditImage[];
   }): ThreadEntry {
     const old = input.replaces ? this.get(input.replaces) : undefined;
-    const latest = () =>
-      this.all()
-        .filter((c) => c.session === input.session)
-        .reduce<Chat | undefined>((a, c) => (a && a.activeAt > c.activeAt ? a : c), undefined);
     const named = input.chat ?? (old?.session === input.session ? old?.chat : undefined);
     // A chat deleted while the message was being set up is made again rather than failing it.
-    const chat = (named ? this.all().find((c) => c.id === named) : latest()) ?? this.createChat(input.session);
+    const chat = (named ? this.all().find((c) => c.id === named) : this.latest(input.session)) ?? this.createChat(input.session);
     const entry: ThreadEntry = {
       id: `t${this.next++}`,
       chat: chat.id,
@@ -657,6 +653,17 @@ export class Thread {
         .map((c) => this.summary(c.id, s)),
       unreadable: this.unreadable.filter((c) => c.session === session).map(({ id, error }) => ({ id, error })),
     };
+  }
+
+  private latest(session: string | undefined): Chat | undefined {
+    return this.all()
+      .filter((c) => c.session === session)
+      .reduce<Chat | undefined>((a, c) => (a && a.activeAt > c.activeAt ? a : c), undefined);
+  }
+
+  /** The chat of design `session` to open: `id` when it has it, else its most recent one. */
+  openIn(session: string | undefined, id: string): string | undefined {
+    return (this.all().find((c) => c.id === id && c.session === session) ?? this.latest(session))?.id;
   }
 
   /** The design chat `id` is in. */

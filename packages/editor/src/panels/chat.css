@@ -12,6 +12,9 @@
 }
 .ed-chat b { color: var(--ink); font-weight: var(--fw-semibold); }
 .ed-chat p { margin: 0; }
+/* Said only when a chat takes long enough to wonder about. */
+.ed-chat .ed-chat-opening { color: var(--muted); animation: ed-chat-opening 0s 600ms both; }
+@keyframes ed-chat-opening { from { visibility: hidden; } to { visibility: visible; } }
 .ed-chat-try { display: flex; flex-direction: column; gap: 6px; }
 .ed-rail .ed-chat-s {
   display: block;

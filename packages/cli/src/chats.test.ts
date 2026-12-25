@@ -236,3 +236,15 @@ it("a chat is named, and found, by your words and never by an instruction of Ins
   expect(after.publicChat(old.chat, undefined).title).toBe("Fix what went wrong");
   expect(after.chatsOf("s1", undefined, "keep it short").chats).toEqual([]);
 });
+
+it("opens the chat asked for, or the design's newest when it is not in that design", () => {
+  const t = new Thread(undefined);
+  const old = t.createChat("s1");
+  const newest = t.createChat("s1");
+  newest.activeAt = "2999-01-01T00:00:00.000Z";
+  const other = t.createChat("s2");
+  expect(t.openIn("s1", old.id)).toBe(old.id);
+  expect(t.openIn("s1", other.id)).toBe(newest.id);
+  expect(t.openIn("s1", "newest")).toBe(newest.id);
+  expect(t.openIn("s3", old.id)).toBeUndefined();
+});
