@@ -6,7 +6,7 @@
  * - **Sign in**: a page navigation to a frame's route answered with a redirect to a sign-in route (`/login`,
  *   `/log-in`, `/signin`, `/sign-in`, `/sign_in`, `/auth…`, `/oauth`, `/sso`, as any segment of the path, or one of
  *   `signInRoutes`, from `inspa.config.json`: {@link configSignInRoutes}) sets every frame showing that route to `sign-in { from, to }`. The next page that route shows
- *   (a 2xx HTML answer once signed in) sets it back to `live`. A redirect to another origin (an identity provider,
+ *   (a 2xx HTML answer once signed in, or a redirect to a page that is no sign-in) sets it back to `live`. A redirect to another origin (an identity provider,
  *   http or https) whose path is a sign-in path by the default segments (`/oauth/authorize`, `/o/oauth2/auth`,
  *   `/login`) is one too: `provider` is that origin and `to` the path and query there. The app's own `signInRoutes`
  *   are not matched on another origin. A client-side redirect (the app's own pushState / replaceState after load, no
@@ -277,7 +277,8 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
     if (isSignInRoute(from, extra)) return;
     let status: FrameStatus;
     if (to) {
-      if (!isSignInRoute(to, extra)) return;
+      // Signed in, this one goes on to another page of the app (`/` to `/dashboard`).
+      if (!isSignInRoute(to, extra)) return page(from);
       status = { kind: "sign-in", from, to };
     } else if (provider && offsite && isSignInRoute(offsite)) {
       // An authorize URL's query (scopes, PKCE, state) can outgrow a route: its path alone then.
