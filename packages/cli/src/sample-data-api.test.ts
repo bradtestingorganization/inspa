@@ -73,6 +73,22 @@ describe("sample data the person's AI writes", () => {
     expect(await first()).toBe(was);
   });
 
+  it("reads what the code never describes", async () => {
+    const asked: string[] = [];
+    const { root, url, act } = await setup(async (_task, prompt) => {
+      const keys = [...prompt.matchAll(/"key": "([^"]+)"/g)].map((m) => m[1]!);
+      asked.push(...keys);
+      return keys.length ? JSON.stringify(Object.fromEntries(keys.map((k) => [k, { pets: [{ id: 1, name: "Rex" }] }]))) : "[]";
+    });
+    await act({});
+    await fetch(`${url}/__inspa/sample/saw?p=/`, { method: "POST", body: JSON.stringify({ type: "inspa:sample", on: true, used: ["/api/pets"], failed: [] }) });
+    await act({ action: "write" });
+    expect(await ended(url)).toMatchObject({ writing: { state: "done" } });
+    expect(asked).toEqual(["GET api.pets"]);
+    const model = JSON.parse(readFileSync(path.join(root, ".inspa", "sample-data", "model.json"), "utf8"));
+    expect(model.shapes[0].key).toBe("GET api.pets");
+  });
+
   it("keeps nothing when it is stopped", async () => {
     const { url, act } = await setup(
       (_task, _prompt, { signal }) => new Promise((_, no) => signal!.addEventListener("abort", () => no(new Error("aborted")), { once: true })),

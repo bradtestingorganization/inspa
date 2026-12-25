@@ -39,12 +39,22 @@ export function readSampleModel(dir: string): SampleModel | null {
     return null;
   }
 }
+/** Keep what the AI read of more requests. */
+export function learnShapes(dir: string, learned: Record<string, Shape>): void {
+  const now = readSampleModel(dir);
+  if (now && Object.keys(learned).length) writeSampleModel(dir, keeping(now, { ...now, learned: { ...now.learned, ...learned } }));
+}
 export function writeSampleModel(dir: string, model: SampleModel): void {
   mkdirSync(dir, { recursive: true });
   const tmp = `${modelFile(dir)}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(model, null, 2)}\n`);
   renameSync(tmp, modelFile(dir));
 }
+
+/** Somewhere in it is a value nothing says anything of: `{ result: any }`. */
+export const isLoose = (s: Shape): boolean =>
+  s.type === "any" ||
+  (s.type === "array" ? isLoose(s.items) : s.type === "union" ? s.of.some(isLoose) : s.type === "object" && Object.values(s.props).some(isLoose));
 
 /** The shape of a mock the project already has, for a request nothing else describes. */
 export function shapeOfValue(v: unknown): Shape {
@@ -80,11 +90,13 @@ export function makeSampleModel(root: string, old: SampleModel | null, today: Da
 function keeping(model: SampleModel, old: SampleModel | null): SampleModel {
   if (!old) return model;
   const { seed, edits, learned, written, writtenBy } = old;
+  // What the AI read counts where the code itself says too little.
+  const read = Object.entries(learned ?? {}).filter(([key]) => !model.shapes.some((s) => s.key === key && !isLoose(s.shape)));
   return {
     ...model,
     seed,
     edits,
-    shapes: model.shapes.map((s) => (s.shape.type === "any" && learned?.[s.key] ? { ...s, shape: learned[s.key]! } : s)),
+    shapes: [...read.map(([key, shape]) => ({ key, shape })), ...model.shapes.filter((s) => !read.some(([key]) => key === s.key))],
     ...(learned ? { learned } : {}),
     ...(written ? { written } : {}),
     ...(writtenBy ? { writtenBy } : {}),

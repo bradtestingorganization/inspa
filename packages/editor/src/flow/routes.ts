@@ -96,8 +96,26 @@ export interface PageLinkSet {
 }
 export type PageLinks = Record<string, PageLinkSet>;
 
-/** A real URL for each route on the canvas that needs one: the first link that fits it and is not a page of its own. */
+/**
+ * A real URL for each route on the canvas that needs one: the first link that fits it and is not a page of its own, or
+ * one made with what stands in the same place of another link (`/users/7` gives `/users/:id/edit` its 7).
+ */
 export function examplesFromLinks(have: readonly { route: string }[], routes: readonly RouteRef[], pages: PageLinks): string[] {
   const links = Object.values(pages).flatMap((p) => [...p.links, ...p.nav].map(routePath));
-  return have.filter((s) => needsExample(s.route)).flatMap((s) => links.find((l) => routeFor(routes, l)?.path === s.route) ?? []);
+  /** By the address up to it: `/users/:id` is 7. */
+  const known = new Map<string, string>();
+  for (const link of links) {
+    const pattern = routeFor(routes, link)?.path.split("/") ?? [];
+    const said = link.split("/");
+    pattern.forEach((part, i) => {
+      const at = pattern.slice(0, i + 1).join("/");
+      if (part.startsWith(":") && said[i] && !known.has(at)) known.set(at, said[i]);
+    });
+  }
+  const made = (route: string): string | undefined => {
+    const parts = route.split("/");
+    const said = parts.map((part, i) => (part.startsWith(":") ? known.get(parts.slice(0, i + 1).join("/")) : part));
+    return said.includes(undefined) || route.includes("*") ? undefined : said.join("/");
+  };
+  return have.filter((s) => needsExample(s.route)).flatMap((s) => links.find((l) => routeFor(routes, l)?.path === s.route) ?? made(s.route) ?? []);
 }

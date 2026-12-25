@@ -3,6 +3,7 @@ export { dataCall } from "./data-call.js";
 export { sampleAsk, sampleReadingPrompt, sampleWritingPrompt, takeRead, takeWritten, unknownRequests } from "./write.js";
 export {
   createSample,
+  PLACE,
   type SampleAnswer,
   type SampleLook,
   type SampleModel,
@@ -16,6 +17,7 @@ export { SAMPLE_PERSON, SAMPLE_TEAM, sampleToken } from "./person.js";
 export { sampleRedis } from "./redis.js";
 export { serviceAnswer, supabaseSession } from "./services.js";
 export {
+  learnShapes,
   createSampleReader,
   makeSampleModel,
   readSampleModel,

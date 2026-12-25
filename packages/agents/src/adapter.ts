@@ -349,6 +349,8 @@ export interface RunOptions {
   cwd: string;
   /** Aborts the run. Adapters reject with an `AbortError`. */
   signal?: AbortSignal;
+  /** How far a question that only reads (`planOpen`) may go, in turns: following an app's code takes more than a plan. */
+  turns?: number;
   /** Receives progress events. */
   onEvent?: (event: AgentEvent) => void;
   /** Receives the marks of the run's start (#1701). Optional for adapters; it never throws. */

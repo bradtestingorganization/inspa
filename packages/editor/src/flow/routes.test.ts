@@ -66,4 +66,10 @@ describe("routes with parameters", () => {
     expect(examplesFromLinks([{ route: "/invoices/:id" }], ROUTES, links)).toEqual(["/invoices/7"]);
     expect(examplesFromLinks([{ route: "/invoices/3" }], ROUTES, links)).toEqual([]);
   });
+
+  it("are made with what stands in the same place of another link", () => {
+    const routes = [{ path: "/users/:id" }, { path: "/users/:id/edit" }, { path: "/teams/:id" }, { path: "/files/*" }];
+    const have = [{ route: "/users/:id/edit" }, { route: "/teams/:id" }, { route: "/files/*" }];
+    expect(examplesFromLinks(have, routes, { "/": { links: ["/users/7"], nav: [] } })).toEqual(["/users/7/edit"]);
+  });
 });

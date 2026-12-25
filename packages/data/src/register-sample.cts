@@ -6,7 +6,7 @@
  * runs in every process the dev server starts.
  *
  * With a stand-in database (`$INSPA_STAND_IN_DATABASE`, the file that says where it is) the drivers that reach Postgres over
- * the web (Neon, Vercel) are brought to it too, on or off.
+ * the web (Neon, Vercel), and PlanetScale's for MySQL, are brought to it too, on or off.
  */
 import crypto = require("node:crypto");
 import fs = require("node:fs");
@@ -96,13 +96,19 @@ if (dir && typeof g.fetch === "function" && !g[MARK]) {
       const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
       if (database && headers.has("neon-connection-string"))
         return neonOverHttp(headers, String(init?.body ?? (input instanceof Request ? await input.clone().text() : "")));
+      if (database && target.includes("/psdb.v1alpha1.Database/"))
+        return new Response(await askDatabase(String(init?.body ?? (input instanceof Request ? await input.clone().text() : ""))), {
+          headers: { "content-type": "application/json" },
+        });
       // Redis over the web, at the address Inspa makes up for an app without one.
       if (target.startsWith("https://stand-in.upstash.io")) {
         redis ??= (await load()).sampleRedis();
         const said = String(init?.body ?? (input instanceof Request ? await input.clone().text() : ""));
         return Response.json(redis(new URL(target).pathname, said ? JSON.parse(said) : null, headers.get("upstash-encoding") === "base64"));
       }
-      if (clerk && target.startsWith("https://api.clerk.com/")) {
+      // Clerk 4 asks for the keys where the page was told Clerk is.
+      if (clerk && target.endsWith("/__inspa/clerk/.well-known/jwks.json")) return Response.json(JSON.parse(fs.readFileSync(clerk, "utf8")).jwks);
+      if (clerk && /^https:\/\/api\.clerk\.(?:com|dev)\//.test(target)) {
         const at = new URL(target);
         if (at.pathname.endsWith("/jwks")) return Response.json(JSON.parse(fs.readFileSync(clerk, "utf8")).jwks);
         const a = (await load()).serviceAnswer("GET", at, Date.now());
@@ -196,8 +202,10 @@ if (dir && typeof g.fetch === "function" && !g[MARK]) {
       const at = typeof first === "string" ? new URL(first) : first instanceof URL ? first : null;
       const opts = { ...((at ? args[1] : first) as http.RequestOptions | undefined) };
       const done = args.find((a) => typeof a === "function") as ((r: http.IncomingMessage) => void) | undefined;
-      const host = String(at?.hostname ?? opts.hostname ?? opts.host ?? "localhost").replace(/:\d+$/, "");
-      const target = at?.href ?? `${scheme}//${host}${opts.port ? `:${opts.port}` : ""}${opts.path ?? "/"}`;
+      // Sent through a proxy of the person's own, the way older axios does: the address is all in the path.
+      const through = /^https?:\/\//.test(String(opts.path)) && URL.canParse(String(opts.path)) ? new URL(String(opts.path)) : null;
+      const host = (through?.hostname ?? String(at?.hostname ?? opts.hostname ?? opts.host ?? "localhost")).replace(/:\d+$/, "");
+      const target = through?.href ?? at?.href ?? `${scheme}//${host}${opts.port ? `:${opts.port}` : ""}${opts.path ?? "/"}`;
       // `ws`, as the Neon and Vercel pools use it.
       if (database && port !== 0 && /^\/v2(?:\?address=|$)/.test(String(opts.path ?? (at ? at.pathname + at.search : "")))) {
         const { agent: _g, host: _n, hostname: _m, createConnection: _c, servername: _s, ...ws } = opts as Record<string, unknown>;
@@ -268,21 +276,25 @@ interface Where {
 }
 const where = (): Where => JSON.parse(fs.readFileSync(database!, "utf8")) as Where;
 
+/** The stand-in database's own address on the web. */
+function askDatabase(said: string): Promise<string> {
+  const { http: port, key } = where();
+  return new Promise((ok, no) => {
+    const req = http.request({ host: "127.0.0.1", port, method: "POST", headers: { "x-stand-in": key } }, (r) => {
+      let text = "";
+      r.on("data", (c) => (text += c));
+      r.on("end", () => ok(text));
+    });
+    req.on("error", no);
+    req.end(said);
+  });
+}
 /** Neon's one-request queries: `{ query, params }`, or a list of them. */
 async function neonOverHttp(headers: Headers, body: string): Promise<Response> {
-  const { http: port, key } = where();
   const raw = headers.get("neon-raw-text-output") === "true";
   const arrays = headers.get("neon-array-mode") === "true";
   const run = async (q: { query: string; params?: unknown[] }) => {
-    const res = await new Promise<string>((ok, no) => {
-      const req = http.request({ host: "127.0.0.1", port, method: "POST", headers: { "x-stand-in": key } }, (r) => {
-        let text = "";
-        r.on("data", (c) => (text += c));
-        r.on("end", () => ok(text));
-      });
-      req.on("error", no);
-      req.end(JSON.stringify({ sql: q.query, params: q.params ?? [], ...(raw ? { raw: true } : {}) }));
-    });
+    const res = await askDatabase(JSON.stringify({ sql: q.query, params: q.params ?? [], ...(raw ? { raw: true } : {}) }));
     const got = JSON.parse(res) as { rows: Record<string, unknown>[]; fields: { name: string; dataTypeID: number }[]; affected: number; error?: string };
     if (got.error) throw new Error(got.error);
     return {

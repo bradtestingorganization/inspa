@@ -13,17 +13,20 @@ import { ensureScratchDir, SCRATCH_DIR } from "@inspa/core";
 import { designHome } from "../next-root.js";
 import { nodeWorkspaceFs } from "../workspace/index.js";
 import { findWorkspace } from "../workspace/workspace.js";
-import { certificateFile, databaseHere, findDatabase, preparePrisma, standInDatabase } from "./database.js";
+import { certificateFile, databaseHere, type Engine, findDatabase, preparePrisma, standInDatabase } from "./database.js";
 import { clerkSettings } from "./clerk.js";
-import { isDatabaseSetting, newSalt, OWN_URL, readSettings, standInValue } from "./settings.js";
+import { appwriteValue } from "./appwrite.js";
+import { codeFiles, databasePiece, databaseValue, isDatabaseSetting, newSalt, OWN_URL, readSettings, standInValue } from "./settings.js";
 
 export interface StandInNote {
   /** The settings the app runs without the real values of. */
   settings: string[];
   /** Its database is Inspa's own, on this computer. */
-  database: "postgres" | "sqlite" | null;
+  database: Engine | null;
   /** The app needs a database Inspa has no stand-in for. */
-  noDatabase?: "mysql" | "mongodb" | "postgres" | "sqlite";
+  noDatabase?: Engine;
+  /** The app has no Firebase project of its own: its page never asks for one. */
+  firebase?: boolean;
 }
 export interface StandIns {
   env: Record<string, string>;
@@ -114,6 +117,21 @@ export async function standIns(
   }
 }
 
+/** What the person has not said themselves. */
+const unset = (made: Record<string, string>, said: NodeJS.ProcessEnv) => Object.fromEntries(Object.entries(made).filter(([n]) => !said[n]));
+
+/** Not another database's: an app may name several. */
+const isOf = (name: string, engine: Engine): boolean => {
+  const said = /MONGO|MYSQL|MARIA|POSTGRES|(?:^|_)PG|SQLITE/.exec(name)?.[0];
+  return (
+    !said ||
+    { mongodb: /MONGO/, mysql: /MYSQL|MARIA/, postgres: /POSTGRES|PG/, sqlite: /SQLITE/, firebase: /FIREBASE/, appwrite: /APPWRITE/ }[engine].test(said)
+  );
+};
+
+/** What only a page's Firebase has, not its server's. */
+const WEB_CONFIG = /^(?:apiKey|appId|authDomain|messagingSenderId)$/;
+
 async function make(
   root: string,
   { port, say = () => {}, env = process.env }: { port?: number | string | undefined; say?: (text: string) => void; env?: NodeJS.ProcessEnv },
@@ -139,41 +157,57 @@ async function make(
   await ensureScratchDir(home);
   mkdirSync(dir, { recursive: true });
   const salt = saltOf(dir);
-  const databaseKeys = absent
-    ? [...new Set([...settings.needed, ...Object.keys(settings.real), ...Object.keys(settings.example)])].filter(isDatabaseSetting)
-    : [];
+  const isAppwrite = project?.engine === "appwrite";
+  const databaseKeys =
+    !absent || project.engine === "firebase"
+      ? []
+      : isAppwrite
+        ? Object.keys(settings.appwrite)
+        : [...new Set([...settings.needed, ...settings.seen, ...Object.keys(settings.real), ...Object.keys(settings.example)])].filter(
+            (n) => (isDatabaseSetting(n) || databasePiece(n)) && isOf(n, project.engine),
+          );
   const given = [...new Set([...settings.needed, ...databaseKeys])];
   const values = (databaseUrl: string | null) =>
     Object.fromEntries(
       given.map((n) => [
         n,
         databaseKeys.includes(n)
-          ? (databaseUrl ?? settings.real[n] ?? standInValue(n, { salt, appUrl, databaseUrl }))
+          ? ((databaseUrl && (isAppwrite ? appwriteValue(n, settings.appwrite[n] ?? null, databaseUrl) : databaseValue(n, databaseUrl))) ??
+            settings.real[n] ??
+            standInValue(n, { salt, appUrl, databaseUrl }))
           : (settings.example[n] ?? standInValue(n, { salt, appUrl, databaseUrl }, settings.kinds[n])),
       ]),
     );
   let made: Awaited<ReturnType<typeof standInDatabase>> = null;
   if (project) await preparePrisma(project, values(null)).catch(() => undefined);
-  if (project && databaseKeys.length) made = await standInDatabase(project, dir, { given: new Set(databaseKeys), envFor: values }, say).catch(() => null);
-  const out = { ...values(made?.url ?? null), ...moved };
+  // An app that has the address written in its code looks for one at its usual port.
+  if (project && absent && (databaseKeys.length || project.engine !== "postgres"))
+    made = await standInDatabase(project, dir, { given: new Set(databaseKeys), envFor: values }, say).catch(() => null);
+  const out = { ...values(made?.url || null), ...moved };
   if (project && made?.tables) await preparePrisma(project, out, true).catch(() => undefined);
   const publishable = [...given, ...Object.keys(settings.real)].find((n) => /CLERK\w*PUBLISHABLE/.test(n)) ?? "";
   writeFileSync(path.join(dir, "settings.json"), JSON.stringify(out), { mode: 0o600 });
   // Placeholders the app started with before Inspa looked are not worth telling.
   const note: StandInNote = {
-    settings: settings.needed.filter((n) => !isDatabaseSetting(n) && !(n in settings.example)),
+    settings: settings.needed.filter((n) => !databaseKeys.includes(n) && !isDatabaseSetting(n) && !(n in settings.example)),
     database: made?.engine ?? null,
+    ...(settings.needed.some((n) => WEB_CONFIG.test(settings.firebase[n] ?? "")) ? { firebase: true } : {}),
     ...(project && absent && !made ? { noDatabase: project.engine } : {}),
   };
   writeFileSync(path.join(dir, "note.json"), `${JSON.stringify(note)}\n`);
   return {
     env: {
       ...out,
-      ...(given.some((n) => /CLERK\w*SECRET_KEY$/.test(n)) ? clerkSettings(dir, { ...settings.real, ...out }[publishable] ?? "") : {}),
+      ...(given.some((n) => /CLERK\w*SECRET_KEY$/.test(n))
+        ? unset(clerkSettings(dir, { ...settings.real, ...out }[publishable] ?? "", codeFiles(folders)), { ...settings.real, ...env })
+        : {}),
       // For the preload (@inspa/data's register-sample): where the web's Postgres drivers go, and that keys may be made up.
+      ...(made?.engine === "mysql" ? { INSPA_STAND_IN_DATABASE: path.join(dir, "database.json") } : {}),
       ...(made?.engine === "postgres"
         ? { INSPA_STAND_IN_DATABASE: path.join(dir, "database.json"), ...(env.NODE_EXTRA_CA_CERTS ? {} : { NODE_EXTRA_CA_CERTS: certificateFile(dir) }) }
         : {}),
+      // Its server has no Firebase either.
+      ...(made?.env && settings.needed.some((n) => settings.firebase[n]) ? unset(made.env, env) : {}),
       ...(note.settings.length ? { INSPA_STAND_IN_SETTINGS: "1" } : {}),
     },
     note,

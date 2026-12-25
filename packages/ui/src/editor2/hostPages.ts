@@ -250,10 +250,12 @@ export function usePagesHost(
         shown.filter((p) => !needsExample(p)),
         (l) => found(l).length >= waiting,
       );
-      const examples = found(links);
+      // What no page links to: something of its kind that is in the app's stand-in database.
+      const kept = found(links).length < waiting ? ((await api.getRoutes?.().catch(() => null))?.routes ?? []).flatMap((r) => r.example ?? []) : [];
+      const examples = found({ ...links, "": { links: kept, nav: [] } });
       if (live() && examples.length) await save((ws) => withPages(ws, examples, routes), routes);
     },
-    [doc, save],
+    [api, doc, save],
   );
 
   // Pages just filled with sample data have links, so a page that needed an example (`/customers/:id`) can have one.

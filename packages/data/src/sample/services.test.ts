@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { plaid } from "./plaid.js";
 import { sampleRedis } from "./redis.js";
 import { readSelect, supabaseRows, tablesOfSql, tablesOfTypes } from "./supabase.js";
 
@@ -57,5 +58,19 @@ describe("Redis over the web", () => {
       ),
     ).toEqual([{ result: `{"n":1}` }, { result: ["a:1"] }, { result: null }]);
     expect(redis("/get/a:1", undefined, true)).toEqual({ result: Buffer.from(`{"n":1}`).toString("base64") });
+  });
+});
+
+describe("Plaid without a Plaid", () => {
+  it("gives each bank its own account, and what went through it", () => {
+    const now = Date.parse("2026-01-20");
+    const of = (token: string) => plaid("/accounts/get", JSON.stringify({ access_token: token }), now) as { accounts: Array<{ account_id: string }> };
+    expect(new Set(["sample-0", "sample-1", "sample-2"].map((t) => of(t).accounts[0]!.account_id)).size).toBe(3);
+    const synced = plaid("/transactions/sync", JSON.stringify({ access_token: "sample-0" }), now) as {
+      added: Array<{ account_id: string }>;
+      has_more: boolean;
+    };
+    expect(synced.has_more).toBe(false);
+    expect(synced.added.every((t) => t.account_id === of("sample-0").accounts[0]!.account_id)).toBe(true);
   });
 });
