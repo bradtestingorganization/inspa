@@ -16,7 +16,7 @@ import type { ComposerPrompt } from "./Composer.js";
 export type QueuedPrompt = ComposerPrompt;
 
 /** Which composer menu is open above it (CM-3a +, CM-3c @, CM-8 agent); one at a time. */
-export type ComposerMenu = "plus" | "mention" | "where" | "agent" | null;
+export type ComposerMenu = "plus" | "mention" | "where" | "agent" | "effort" | null;
 
 /** CM-3e: the run's leash. Auto is the default: a design is apart from the app and every change in it can be undone. */
 export type PermissionMode = "ask" | "visual" | "auto";

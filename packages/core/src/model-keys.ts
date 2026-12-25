@@ -49,7 +49,8 @@ export function readModelService(id: ModelServiceId, o: ReadProviderOptions = {}
   const s = readAll(o)[id];
   if (!s || typeof s.key !== "string" || !s.key) return undefined;
   const saved = Array.isArray(s.models) ? s.models.filter(isModel) : [];
-  const models = saved.length ? saved : MODEL_SERVICES[id].models;
+  // A service with no list to read has the ones Inspa knows, also when an older Inspa saved them.
+  const models = saved.length && MODEL_SERVICES[id].lists ? saved : MODEL_SERVICES[id].models;
   return {
     id,
     key: s.key,

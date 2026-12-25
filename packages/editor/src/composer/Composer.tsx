@@ -42,7 +42,8 @@ import { agentName, dropQuery, mentionables, mentionQuery, mentionRows, type Men
 import { SignIn } from "../settings/Accounts.js";
 import { BringFigma } from "../settings/Figma.js";
 import { createSetupApi, SetupError } from "../settings/setupApi.js";
-import { AgentMenu, useModel, MentionChip, MentionMenu, PlusMenu, WhereMenu, type PlusItem } from "./menus.js";
+import { AgentMenu, EffortBars, EffortMenu, MentionChip, MentionMenu, PlusMenu, WhereMenu, type PlusItem } from "./menus.js";
+import { EFFORT_LABEL, useModels } from "./models.js";
 import { can } from "../people/roles.js";
 import { peopleApi } from "../people/api.js";
 import { useThreads } from "../people/threads.js";
@@ -985,8 +986,9 @@ export function Composer({
   const open = s.open;
   const runsWith = promptAgent(s);
   const agent = runsWith === "claude" && commands.agentName ? commands.agentName : agentName(runsWith);
-  const [model, setModel] = useModel(commands.agent);
-  const toggleMenu = (m: "plus" | "where" | "agent") => store.getState().setMenu(menu === m ? null : m);
+  const picker = useModels(commands.agent);
+  const { name: model, efforts, effort } = picker.models;
+  const toggleMenu = (m: "plus" | "where" | "agent" | "effort") => store.getState().setMenu(menu === m ? null : m);
   const plusButton = (
     <button
       type="button"
@@ -1017,11 +1019,27 @@ export function Composer({
       aria-haspopup="menu"
       data-testid="composer-agent"
       data-agent={runsWith}
-      {...tip("Which agent runs it")}
+      {...tip(model ? `Model, run by ${agent}` : "Which agent runs it")}
       onClick={() => toggleMenu("agent")}
     >
       <b>{model ?? agent}</b>
       {CHEVRON}
+    </button>
+  );
+  // Bars, not the word: the model's name needs the room.
+  const effortTitle = `Thinking: ${effort ? EFFORT_LABEL[effort] : "up to the model"}`;
+  const effortButton = efforts.length > 0 && (
+    <button
+      type="button"
+      className={`v-cib${menu === "effort" ? " v-cib--on" : ""}`}
+      aria-label={effortTitle}
+      aria-expanded={menu === "effort"}
+      aria-haspopup="menu"
+      data-testid="composer-effort"
+      {...tip(effortTitle)}
+      onClick={() => toggleMenu("effort")}
+    >
+      <EffortBars effort={effort} />
     </button>
   );
 
@@ -1111,12 +1129,21 @@ export function Composer({
             }}
           />
         )}
+        {open && menu === "effort" && efforts.length > 0 && (
+          <EffortMenu
+            picker={picker}
+            onPicked={() => {
+              store.getState().setMenu(null);
+              inputRef.current?.focus();
+            }}
+          />
+        )}
         {open && menu === "agent" && (
           <AgentMenu
             setup={setup}
             spend={commands.agentSpend}
             onSwitched={commands.recheckAgent}
-            onModel={setModel}
+            picker={picker}
             onSignIn={(more) => {
               store.getState().setMenu(null);
               setSigningIn({ send: false, x3: false, ...(more ? { more } : {}) });
@@ -1381,6 +1408,7 @@ export function Composer({
                   </button>
                 )}
                 {!draftFile && agentButton}
+                {!draftFile && effortButton}
                 <span className="v-csp" />
                 {(commands.offline || s.queued.length > 0) && (
                   <span className="v-cnote" data-testid="composer-offline">

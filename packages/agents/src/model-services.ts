@@ -6,7 +6,8 @@
  * Pure, but for `checkServiceKey` and `fetchServiceModels`, which take the `fetch` to use. The key is only ever put in
  * the Claude Code process's environment and in the header of those two requests.
  */
-import { MODEL_SERVICE_NAMES, type ModelServiceId } from "@inspa/protocol";
+import { MODEL_SERVICE_NAMES, type Effort, type ModelServiceId } from "@inspa/protocol";
+import { effortsOf } from "./agent-models.js";
 
 /** A model as the picker shows it. */
 export interface ServiceModel {
@@ -16,6 +17,8 @@ export interface ServiceModel {
   hint: string;
   /** Offered without searching. */
   pick?: true;
+  /** How much it can be asked to think, least first. Left out: it can't be asked. */
+  efforts?: Effort[];
 }
 
 /** What is saved for a service the person added (core `model-keys.ts`). */
@@ -41,7 +44,8 @@ interface Service {
   families?: readonly RegExp[];
 }
 
-const m = (id: string, name: string, hint = ""): ServiceModel => ({ id, name, hint, pick: true });
+const m = (id: string, name: string, hint = "", efforts: Effort[] = ["low", "high", "max"]): ServiceModel => ({ id, name, hint, pick: true, efforts });
+const CLAUDE_EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 const FAMILIES = [/^glm-/, /^kimi-/, /^deepseek-/, /^qwen/, /^minimax-/, /^gemini-/, /^gpt-/, /^grok-/, /^claude-sonnet-/, /^claude-haiku-/, /^claude-opus-/];
 
 export const LOW_COST = "Low cost";
@@ -88,7 +92,11 @@ export const MODEL_SERVICES: Readonly<Record<ModelServiceId, Service>> = {
     keyUrl: "https://platform.claude.com/settings/keys",
     about: "Claude with an API key, without a Claude plan",
     addresses: ["https://api.anthropic.com"],
-    models: [m("sonnet", "Claude Sonnet"), m("opus", "Claude Opus", HIGH_COST), m("haiku", "Claude Haiku", LOW_COST)],
+    models: [
+      m("sonnet", "Claude Sonnet", "", CLAUDE_EFFORTS),
+      m("opus", "Claude Opus", HIGH_COST, CLAUDE_EFFORTS),
+      m("haiku", "Claude Haiku", LOW_COST, CLAUDE_EFFORTS),
+    ],
   },
 };
 
@@ -203,10 +211,12 @@ function listed(service: "opencode" | "openrouter", raw: unknown): Listed | null
   let inputs: unknown[];
   let output: number;
   let released: number;
+  let levels: unknown;
   let name = typeof o.name === "string" ? o.name : o.id;
   if (service === "opencode") {
     if (o.type !== "chat" || obj(obj(o.capabilities).tools).supported !== true) return null;
     inputs = list(obj(o.modalities).input);
+    levels = obj(obj(o.capabilities).reasoning).effort;
     output = Number(obj(obj(obj(o.cost).text).output).price);
     released = Date.parse(String(o.release_date)) || 0;
   } else {
@@ -215,12 +225,14 @@ function listed(service: "opencode" | "openrouter", raw: unknown): Listed | null
     if (o.id.includes(":") || !list(o.supported_parameters).includes("tools") || !list(output_modalities).every((x) => x === "text")) return null;
     if (Array.isArray(o.endpoints) && !o.endpoints.includes("/api/v1/messages")) return null;
     inputs = list(input_modalities);
+    levels = obj(o.reasoning).supported_efforts;
     output = Number(obj(o.pricing).completion) * 1e6;
     released = (Number(o.created) || 0) * 1000;
     name = name.replace(/^[^:]{1,30}: /, "");
   }
   const pictures = inputs.some((x) => String(x).startsWith("image"));
-  return { id: o.id, name: name.slice(0, 60), hint: pictures ? costWord(output) : NO_PICTURES, released, pictures };
+  const efforts = effortsOf(levels);
+  return { id: o.id, name: name.slice(0, 60), hint: pictures ? costWord(output) : NO_PICTURES, ...(efforts ? { efforts } : {}), released, pictures };
 }
 
 /** Faster at a higher price, unfinished, or a cut-down one: found by searching, not offered first. */
@@ -240,7 +252,7 @@ export function parseServiceModels(id: ModelServiceId, reply: unknown): ServiceM
     return [...new Set([of[0], ...(family.source === "^glm-" ? [cheap] : [])])].filter((x): x is Listed => !!x);
   });
   const rest = all.filter((x) => !picks.includes(x)).sort((a, b) => a.name.localeCompare(b.name));
-  const plain = ({ id: model, name, hint }: Listed): ServiceModel => ({ id: model, name, hint });
+  const plain = ({ released: _r, pictures: _p, ...x }: Listed): ServiceModel => x;
   return [...picks.map((x) => ({ ...plain(x), pick: true as const })), ...rest.map(plain)];
 }
 

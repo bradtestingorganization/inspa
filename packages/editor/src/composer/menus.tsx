@@ -5,10 +5,12 @@
  * composer owns which is open and what a pick does.
  */
 import { useEffect, useState, type ReactNode } from "react";
+import type { Effort } from "@inspa/protocol";
 import { keyText } from "../keyText.js";
 import { PERMISSION_LABEL, PERMISSION_MODES, type PermissionMode, type Where } from "./store.js";
 import { usedAccount, useAccounts } from "../settings/Accounts.js";
 import type { AgentAccount, SetupApi } from "../settings/setupApi.js";
+import { EFFORT_HINT, EFFORT_LABEL, type ModelPicker } from "./models.js";
 import { KIND_LABEL, type Mention, type MentionKind } from "./mentions.js";
 
 const noBlur = (e: React.MouseEvent) => e.preventDefault();
@@ -86,42 +88,6 @@ export function MentionMenu({
   );
 }
 
-interface Model {
-  id: string;
-  hint: string;
-  name?: string;
-  pick?: true;
-}
-interface ModelSettings {
-  resolved: { provider: string; edit: string };
-  providers: ReadonlyArray<{ id: string; models: readonly Model[] }>;
-}
-const askModels = (model?: string): Promise<ModelSettings | null> =>
-  fetch("/api/settings", model === undefined ? undefined : { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ model }) })
-    .then((r) => (r.ok ? (r.json() as Promise<ModelSettings>) : null))
-    .then((s) => (s?.resolved && Array.isArray(s.providers) ? s : null))
-    .catch(() => null);
-/** "Claude Opus"; null: the agent's own choice, so the agent is named. */
-const modelName = ({ resolved, providers }: ModelSettings): string | null =>
-  resolved.edit === "default"
-    ? null
-    : (providers.find((p) => p.id === resolved.provider)?.models.find((m) => m.id === resolved.edit)?.name ?? modelWords(resolved));
-const modelWords = (resolved: ModelSettings["resolved"]): string =>
-  resolved.provider === "claude" ? `Claude ${resolved.edit[0]?.toUpperCase() ?? ""}${resolved.edit.slice(1)}` : resolved.edit.replace(/^gpt/, "GPT");
-
-/** The model messages run on, by name, read again when the agent changes. */
-export function useModel(agent: string | undefined): [string | null, (name: string | null) => void] {
-  const [name, setName] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    void askModels().then((s) => live && setName(s ? modelName(s) : null));
-    return () => {
-      live = false;
-    };
-  }, [agent]);
-  return [name, setName];
-}
-
 const ACCOUNT_NOTE: Record<AgentAccount["state"], string> = {
   ready: "",
   "signed-out": "Sign in",
@@ -140,7 +106,7 @@ export function AgentMenu({
   setup,
   spend,
   onSwitched,
-  onModel,
+  picker,
   onSignIn,
   mode,
   onMode,
@@ -148,7 +114,7 @@ export function AgentMenu({
   setup: SetupApi;
   spend?: { today: number; cap?: number };
   onSwitched?: () => void;
-  onModel: (name: string | null) => void;
+  picker: ModelPicker;
   /** `more`: to add another AI. */
   onSignIn: (more?: true) => void;
   mode?: PermissionMode;
@@ -158,23 +124,18 @@ export function AgentMenu({
   const used = usedAccount(all)?.id;
   const shown = all?.filter((a) => a.state !== "no-key" || a.inUse);
   const more = !!all && !!shown && all.length > shown.length;
-  const [models, setModels] = useState<ModelSettings | null>(null);
-  useEffect(() => {
-    let live = true;
-    void askModels().then((s) => live && setModels(s));
-    return () => {
-      live = false;
-    };
-  }, [used]);
+  const { models, reload, pickModel } = picker;
+  // On opening, and when another agent is put in use from here.
+  useEffect(reload, [reload, used]);
   const [find, setFind] = useState("");
-  const every = models?.providers.find((p) => p.id === models.resolved.provider)?.models ?? [];
+  const every = models.all;
   const long = every.some((m) => m.pick) && every.some((m) => !m.pick);
   const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const offered = !long
     ? every
     : words.length
       ? every.filter((m) => words.every((w) => `${m.name ?? ""} ${m.id}`.toLowerCase().includes(w))).slice(0, MODELS_SHOWN)
-      : every.filter((m) => m.pick || m.id === models?.resolved.edit);
+      : every.filter((m) => m.pick || m.id === models.current);
   return (
     <div className="v-menu v-cmenu ed-cmenu ed-cmenu--agent" role="menu" aria-label="Agent" data-testid="composer-agent-menu">
       <div className="v-gh">Runs it</div>
@@ -205,7 +166,7 @@ export function AgentMenu({
           {failed}
         </div>
       ) : null}
-      {models && every.length > 1 && (
+      {every.length > 1 && (
         <>
           <div className="v-sep" role="separator" />
           <div className="v-gh">Model</div>
@@ -229,21 +190,15 @@ export function AgentMenu({
               key={m.id}
               type="button"
               role="menuitemradio"
-              aria-checked={m.id === models.resolved.edit}
-              className={`v-li${m.id === models.resolved.edit ? " v-li--on" : ""}`}
+              aria-checked={m.id === models.current}
+              className={`v-li${m.id === models.current ? " v-li--on" : ""}`}
               data-testid={`composer-model-${m.id}`}
               onMouseDown={noBlur}
-              onClick={() =>
-                void askModels(m.id === "default" ? "" : m.id).then((s) => {
-                  if (!s) return;
-                  setModels(s);
-                  onModel(modelName(s));
-                })
-              }
+              onClick={() => pickModel(m.id)}
             >
-              <span>{m.id === "default" ? "Your usual one" : (modelName({ ...models, resolved: { ...models.resolved, edit: m.id } }) ?? m.id)}</span>
-              {m.name && m.hint && <span className="v-kind">{m.hint}</span>}
-              {m.id === models.resolved.edit && <Tick />}
+              <span>{m.name}</span>
+              {m.hint && <span className="v-kind">{m.hint}</span>}
+              {m.id === models.current && <Tick />}
             </button>
           ))}
         </>
@@ -254,6 +209,48 @@ export function AgentMenu({
           {spend.cap ? `${money(spend.today)} of ${money(spend.cap)} today` : `${money(spend.today)} today`}
         </div>
       )}
+    </div>
+  );
+}
+
+const STEPS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"];
+/** Five bars, filled up to `effort`. */
+export function EffortBars({ effort }: { effort: Effort | null }) {
+  const filled = effort ? STEPS.indexOf(effort) : -1;
+  return (
+    <svg className="ed-bars" viewBox="0 0 16 16" aria-hidden="true">
+      {STEPS.map((e, i) => (
+        <rect key={e} x={1 + i * 3} y={10 - i * 2} width="2" height={4 + i * 2} rx="1" data-on={i <= filled || undefined} />
+      ))}
+    </svg>
+  );
+}
+
+/** How much the model thinks before it answers. */
+export function EffortMenu({ picker: { models, pickEffort }, onPicked }: { picker: ModelPicker; onPicked: () => void }) {
+  return (
+    <div className="v-menu v-cmenu ed-cmenu ed-cmenu--agent" role="menu" aria-label="Thinking" data-testid="composer-effort-menu">
+      <div className="v-gh">How much it thinks</div>
+      {models.efforts.map((e) => (
+        <button
+          key={e}
+          type="button"
+          role="menuitemradio"
+          aria-checked={e === models.effort}
+          className={`v-li${e === models.effort ? " v-li--on" : ""}`}
+          data-testid={`composer-effort-${e}`}
+          onMouseDown={noBlur}
+          onClick={() => {
+            pickEffort(e);
+            onPicked();
+          }}
+        >
+          <EffortBars effort={e} />
+          <span>{EFFORT_LABEL[e]}</span>
+          <span className="v-kind">{EFFORT_HINT[e]}</span>
+          {e === models.effort && <Tick />}
+        </button>
+      ))}
     </div>
   );
 }

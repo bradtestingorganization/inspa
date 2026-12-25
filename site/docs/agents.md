@@ -32,6 +32,12 @@ The key is kept on your computer, outside your project. These run through Claude
 
 > OpenCode is the one we have tested with a real key. The others are built the same way but haven't been tried end to end. [Tell us](https://github.com/bradtestingorganization/inspa/issues) if one misbehaves.
 
+## Pick a model, and how much it thinks
+
+The message box names the model that runs. Click its name to pick another one.
+
+The bars beside it are how much the model thinks before it answers, from Low to Max. More thinking takes longer and uses more of your plan. Each model shows only the steps it has, and one without any shows no bars.
+
 ## What it can and can't do
 
 The AI in the chat can read and edit files inside your project, and look at the pages on your canvas. It can't run commands, browse the web or touch files outside the project. It reaches other apps only through the [MCP servers](mcp-servers.html) you add. How freely it edits is [your choice](chat.html#what-it-may-do).

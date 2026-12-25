@@ -35,6 +35,11 @@ export const AgentNameSchema = z.enum(["claude", "openai", "fake"]);
 /** Core `MODEL_ID`: `default`, `sonnet`, `claude-sonnet-5`. */
 export const ModelIdSchema = z.string().regex(/^[A-Za-z0-9][\w.:@/-]{0,99}$/);
 
+/** How much a model thinks before it answers, least first. A model takes some of these, or none. */
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export const EffortSchema = z.enum(EFFORTS);
+export type Effort = z.infer<typeof EffortSchema>;
+
 /** A daily cost cap in dollars (#314, C10 Settings › Connections). Core `MAX_COST_CAP` is the ceiling. */
 export const CostCapSchema = z.number().positive().max(10_000);
 
@@ -64,6 +69,8 @@ export const AgentSettingsSchema = z.object({
   model: ModelIdSchema.optional(),
   optionsModel: ModelIdSchema.optional(),
   planModel: ModelIdSchema.optional(),
+  /** How much the model thinks. Left out: what the model does on its own. */
+  effort: EffortSchema.optional(),
   /** Daily cost cap per agent in dollars (#314, C10 Settings › Connections). */
   costCaps: costCapsOf(CostCapSchema).optional(),
   /** DA-6: the API an unmatched request passes through to (an http(s) address). */
@@ -91,6 +98,8 @@ export const ResolvedAgentSettingsSchema = z.object({
   edit: z.string(),
   options: z.string(),
   plan: z.string(),
+  /** How much the edit model thinks: what was picked, else its own default. Left out: it can't be asked, or isn't known. */
+  effort: EffortSchema.optional(),
   /** The values the environment set; the UI shows them as locked. */
   env: z.object({
     provider: z.string().optional(),
@@ -112,13 +121,28 @@ export const ProviderInfoSchema = z.object({
   /** False: shown greyed, it can't be picked. */
   available: z.boolean(),
   note: z.string().optional(),
-  models: z.array(z.object({ id: z.string(), hint: z.string(), name: z.string().optional(), pick: z.literal(true).optional() })),
+  models: z.array(
+    z.object({
+      id: z.string(),
+      hint: z.string(),
+      name: z.string().optional(),
+      pick: z.literal(true).optional(),
+      /** How much it can be asked to think, least first. Left out: it can't be asked. */
+      efforts: z.array(EffortSchema).optional(),
+      /** How much it thinks when nobody picked. */
+      effort: EffortSchema.optional(),
+    }),
+  ),
+  /** The one of `models` that "default" runs, when the agent has said. */
+  usual: z.string().optional(),
 });
 
 export const AgentSettingsReplySchema = z.object({
   settings: AgentSettingsSchema,
   resolved: ResolvedAgentSettingsSchema,
   providers: z.array(ProviderInfoSchema),
+  /** The agent is being asked for its models: ask again in a moment. */
+  reading: z.literal(true).optional(),
 });
 
 /** `""` or `null` puts a field back to its default. */
@@ -130,7 +154,8 @@ export const getSettingsCommand = defineCommand({
   method: "GET",
   path: "/api/settings",
   summary: "The agent settings: what is saved, what each run actually uses (the environment wins), the providers and their models.",
-  request: NoRequestSchema,
+  /** `models=live`: also ask the agent in use for its list, when the one kept is old or missing. */
+  request: z.object({ models: z.literal("live").optional() }),
   response: AgentSettingsReplySchema,
 });
 
@@ -145,6 +170,8 @@ export const putSettingsCommand = defineCommand({
     model: z.union([ModelIdSchema, reset]).optional(),
     optionsModel: z.union([ModelIdSchema, reset]).optional(),
     planModel: z.union([ModelIdSchema, reset]).optional(),
+    /** How much the model thinks before it answers. */
+    effort: z.union([EffortSchema, reset]).optional(),
     /** Merged per agent: `{ claude: 5 }` sets one cap, `{ claude: null }` removes it, `null` removes them all. */
     costCaps: z.union([costCapsOf(z.union([CostCapSchema, z.null()])), z.null()]).optional(),
     /** DA-6: the Live URL unmatched requests pass through to; `""` or `null` clears it. 400 for anything but an http(s) address. */

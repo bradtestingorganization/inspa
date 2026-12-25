@@ -58,8 +58,8 @@ describe("the chat on a model service", () => {
     await writeAgentChoice("opencode", { env });
     expect(resolveAgentSettings(dir, env)).toMatchObject({ provider: "opencode", edit: "glm-5.4", options: "glm-5.4", plan: "glm-5.4" });
     expect(getAgentFor(dir, "options", env)).toMatchObject({ name: "opencode", model: "glm-5.4" });
-    expect(JSON.stringify(providerCatalog(env))).not.toContain(KEY);
-    expect(providerCatalog(env).at(-1)).toMatchObject({ id: "opencode", label: "OpenCode" });
+    expect(JSON.stringify(providerCatalog("/nowhere", env))).not.toContain(KEY);
+    expect(providerCatalog("/nowhere", env).at(-1)).toMatchObject({ id: "opencode", label: "OpenCode" });
     expect(readFileSync(join(dir, ".inspa", "settings.json"), "utf8")).not.toContain(KEY);
     await writeAgentChoice("claude", { env });
     expect(resolveAgentSettings(dir, env)).toMatchObject({ provider: "claude", edit: "opus" });
