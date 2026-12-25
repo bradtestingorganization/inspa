@@ -64,8 +64,12 @@ function keepReport(root: string, page: string, report: Record<string, unknown>)
   const pages = sampleReports(root, report.on === true);
   if (Object.keys(pages).length > 500 || JSON.stringify(pages[page]) === JSON.stringify(report)) return;
   pages[page] = report;
-  mkdirSync(path.dirname(sawFile(root)), { recursive: true });
-  writeFileSync(sawFile(root), JSON.stringify(kept(root)));
+  try {
+    mkdirSync(path.dirname(sawFile(root)), { recursive: true });
+    writeFileSync(sawFile(root), JSON.stringify(kept(root)));
+  } catch {
+    // A folder that can't be written to: known until Inspa closes, and the page still gets its answer.
+  }
 }
 
 export interface SampleHandler {
