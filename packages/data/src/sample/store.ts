@@ -11,6 +11,7 @@ import { findShapes } from "../shapes/find.js";
 import { readRepoMocks } from "../generate/mocks.js";
 import { type Shape, unionOf, objectOf } from "../shape.js";
 import { createSample, type SampleModel, type SampleShape } from "./engine.js";
+import { supabaseTables } from "./supabase.js";
 
 /** `<project>/.inspa/sample-data`, also for a design's own copy of the project. */
 export function sampleDirOf(root: string): string {
@@ -66,6 +67,11 @@ export function makeSampleModel(root: string, old: SampleModel | null, today: Da
   } catch {
     // Mocks are a bonus.
   }
+  try {
+    shapes.push(...supabaseTables(root));
+  } catch {
+    // Its queries are guessed then.
+  }
   for (const key of report.unresolved) if (!shapes.some((s) => s.key === key)) shapes.push({ key, shape: { type: "any" } });
   return keeping({ version: 1, seed: 1, made: today.toISOString().slice(0, 10), shapes, words: report.words, edits: {} }, old);
 }
@@ -85,10 +91,23 @@ function keeping(model: SampleModel, old: SampleModel | null): SampleModel {
   };
 }
 
+/** The tables of the app's database, as things there is sample data of. Kept beside the model: reading the code again doesn't lose them. */
+export function writeSampleTables(dir: string, shapes: readonly SampleShape[]): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "tables.json"), JSON.stringify(shapes));
+}
+function sampleTables(dir: string): SampleShape[] {
+  try {
+    return JSON.parse(readFileSync(path.join(dir, "tables.json"), "utf8")) as SampleShape[];
+  } catch {
+    return [];
+  }
+}
+
 /** Read the app again and save it. The reading takes a while: what was written or changed meanwhile is kept. */
 export async function refreshSampleModel(dir: string, root: string): Promise<void> {
   const read = await readAppForSample(root, null);
-  writeSampleModel(dir, keeping(read, readSampleModel(dir)));
+  writeSampleModel(dir, keeping({ ...read, shapes: [...read.shapes, ...sampleTables(dir)] }, readSampleModel(dir)));
 }
 
 /** {@link makeSampleModel} beside this process's own work: reading a big project takes seconds. */

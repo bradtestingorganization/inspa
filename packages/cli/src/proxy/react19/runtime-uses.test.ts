@@ -23,7 +23,8 @@ const vite = (...body: string[]) =>
     ...body,
   ].join("\n");
 /** The user's own import of the runtime, as Vite rewrites it. */
-const userImport = (local: string) => `import __vite__cjsImport1_react_jsxDevRuntime from "${RT}"; const ${local} = __vite__cjsImport1_react_jsxDevRuntime["jsxDEV"];`;
+const userImport = (local: string) =>
+  `import __vite__cjsImport1_react_jsxDevRuntime from "${RT}"; const ${local} = __vite__cjsImport1_react_jsxDevRuntime["jsxDEV"];`;
 const claimed = `const claimed = { fileName: "/app/src/Hand.tsx", lineNumber: 3, columnNumber: 28 };`;
 const unproven = (uses: RuntimeUses) => uses.ok === false || uses.calls.some((call) => call.argument === null);
 
@@ -51,15 +52,28 @@ describe("the module's element-maker calls, followed from the runtime's import",
   });
 
   it("an aliased import of the maker (QA's Alias.tsx): followed, and its call without a literal makes the module unproven", async () => {
-    const uses = await runtimeUses(vite(userImport("make"), claimed, `export const AliasC = () => make("div", { "data-qa": "alias-c" }, undefined, false, claimed, undefined);`));
+    const uses = await runtimeUses(
+      vite(userImport("make"), claimed, `export const AliasC = () => make("div", { "data-qa": "alias-c" }, undefined, false, claimed, undefined);`),
+    );
     expect(uses.ok && uses.calls.map((c) => c.argument)).toEqual([{ line: 3, column: 28 }, null]);
     expect(unproven(uses)).toBe(true);
   });
 
   it("an aliased maker called with a LITERAL that names another element (QA's AliasLit.tsx): reported with that literal, for the map to refuse", async () => {
-    const uses = await runtimeUses(vite(userImport("make"), `export const LitC = () => make("div", {}, undefined, false, { fileName: "/app/src/Hand.tsx", lineNumber: 3, columnNumber: 28 }, undefined);`));
+    const uses = await runtimeUses(
+      vite(
+        userImport("make"),
+        `export const LitC = () => make("div", {}, undefined, false, { fileName: "/app/src/Hand.tsx", lineNumber: 3, columnNumber: 28 }, undefined);`,
+      ),
+    );
     // The call's callee is at line 5; its literal says 3:28. The page's map says where line 5 is written: not there.
-    expect(uses).toEqual({ ok: true, calls: [{ line: 3, column: 44, argument: { line: 3, column: 28 } }, { line: 5, column: 27, argument: { line: 3, column: 28 } }] });
+    expect(uses).toEqual({
+      ok: true,
+      calls: [
+        { line: 3, column: 44, argument: { line: 3, column: 28 } },
+        { line: 5, column: 27, argument: { line: 3, column: 28 } },
+      ],
+    });
   });
 
   it("aliases of aliases, destructuring and member reads with a literal key are followed", async () => {
@@ -79,22 +93,36 @@ describe("QA's HandC and its variants: any use that cannot be checked makes the 
   const VARIANTS: Record<string, string[]> = {
     "a variable (QA's HandC)": [userImport("jsxDEV"), claimed, `export const HandC = () => jsxDEV("div", {}, undefined, false, claimed, undefined);`],
     "a function call": [userImport("jsxDEV"), `export const HandC = () => jsxDEV("div", {}, undefined, false, where(), undefined);`],
-    "a conditional": [userImport("jsxDEV"), claimed, `export const HandC = () => jsxDEV("div", {}, undefined, false, ok ? claimed : { fileName: "x", lineNumber: 6, columnNumber: 28 }, undefined);`],
+    "a conditional": [
+      userImport("jsxDEV"),
+      claimed,
+      `export const HandC = () => jsxDEV("div", {}, undefined, false, ok ? claimed : { fileName: "x", lineNumber: 6, columnNumber: 28 }, undefined);`,
+    ],
     "an object property": [userImport("jsxDEV"), `export const HandC = () => jsxDEV("div", {}, undefined, false, sources.claimed, undefined);`],
     "a spread of the arguments": [userImport("jsxDEV"), `export const HandC = () => jsxDEV(...args);`],
     "a spread in the literal": [userImport("jsxDEV"), claimed, `export const HandC = () => jsxDEV("div", {}, undefined, false, { ...claimed }, undefined);`],
-    "a literal with a spread after it": [userImport("jsxDEV"), claimed, `export const HandC = () => jsxDEV("div", {}, undefined, false, { fileName: "x", lineNumber: 6, columnNumber: 28, ...claimed }, undefined);`],
-    "a computed line": [userImport("jsxDEV"), `export const HandC = () => jsxDEV("div", {}, undefined, false, { fileName: "x", lineNumber: 2 + 1, columnNumber: 28 }, undefined);`],
+    "a literal with a spread after it": [
+      userImport("jsxDEV"),
+      claimed,
+      `export const HandC = () => jsxDEV("div", {}, undefined, false, { fileName: "x", lineNumber: 6, columnNumber: 28, ...claimed }, undefined);`,
+    ],
+    "a computed line": [
+      userImport("jsxDEV"),
+      `export const HandC = () => jsxDEV("div", {}, undefined, false, { fileName: "x", lineNumber: 2 + 1, columnNumber: 28 }, undefined);`,
+    ],
     ".call": [userImport("jsxDEV"), `export const HandC = () => jsxDEV.call(null, "div", {}, undefined, false, claimed);`],
     ".apply": [userImport("jsxDEV"), `export const HandC = () => jsxDEV.apply(null, ["div", {}]);`],
     "passed on": [userImport("jsxDEV"), `export const HandC = () => make(jsxDEV);`],
     "stored in an object": [userImport("jsxDEV"), `export const kit = { jsxDEV };`],
     "a let": [`import rt from "${RT}";`, `let m = rt.jsxDEV;`],
     "re-assigned": [userImport("m"), `m = other;`],
-    "exported": [`import rt from "${RT}";`, `export const make = rt.jsxDEV;`],
+    exported: [`import rt from "${RT}";`, `export const make = rt.jsxDEV;`],
     "a computed key": [`import rt from "${RT}";`, `const key = "jsxDEV";`, `export const C = () => rt[key]("div", {}, undefined, false, claimed);`],
     "the runtime passed on": [`import rt from "${RT}";`, `use(rt);`],
-    "an optional call": [userImport("jsxDEV"), `export const C = () => jsxDEV?.("div", {}, undefined, false, { fileName: "x", lineNumber: 6, columnNumber: 28 });`],
+    "an optional call": [
+      userImport("jsxDEV"),
+      `export const C = () => jsxDEV?.("div", {}, undefined, false, { fileName: "x", lineNumber: 6, columnNumber: 28 });`,
+    ],
     "a dynamic import of the runtime": [`export const load = () => import("react/jsx-dev-runtime");`],
     "a dynamic import of a computed specifier": [`export const load = (name) => import(name);`],
     eval: [`eval("1");`],
@@ -120,11 +148,12 @@ describe("QA's HandC and its variants: any use that cannot be checked makes the 
   });
 
   it("a look-alike module is not the runtime: its makers are its own module's business", async () => {
-    const uses = await runtimeUses(vite(`import fake from "/src/my-jsx-dev-runtime.js";`, `export const C = () => fake.jsxDEV("div", {}, undefined, false, claimed);`));
+    const uses = await runtimeUses(
+      vite(`import fake from "/src/my-jsx-dev-runtime.js";`, `export const C = () => fake.jsxDEV("div", {}, undefined, false, claimed);`),
+    );
     expect(uses.ok && uses.calls).toHaveLength(1);
   });
 });
-
 
 /** QA on PR #1773: a chain of `const` aliases declared in reverse order (`const a20000 = a19999; ... const a0 = _jsxDEV;`). */
 const reverseChain = (n: number) => {
@@ -179,7 +208,16 @@ describe("GET /__inspa/jsx-uses on the proxy", () => {
   beforeAll(async () => {
     slowModule = `${reverseChain(40_000)}\n${"// padding\n".repeat(1)}`;
     upstream = http.createServer((req, res) => {
-      const body = req.url === "/src/Hand.tsx?t=1" ? vite(userImport("make"), claimed, `export const C = () => make("div", {}, undefined, false, claimed);`) : req.url === "/src/Big.tsx" ? "x".repeat(MAX_JSX_USES_MODULE + 1) : req.url === "/src/Slow.tsx" ? slowModule : req.url === "/" ? "<!doctype html><title>app</title>" : null;
+      const body =
+        req.url === "/src/Hand.tsx?t=1"
+          ? vite(userImport("make"), claimed, `export const C = () => make("div", {}, undefined, false, claimed);`)
+          : req.url === "/src/Big.tsx"
+            ? "x".repeat(MAX_JSX_USES_MODULE + 1)
+            : req.url === "/src/Slow.tsx"
+              ? slowModule
+              : req.url === "/"
+                ? "<!doctype html><title>app</title>"
+                : null;
       if (body === null) {
         res.writeHead(404).end();
         return;
@@ -203,7 +241,13 @@ describe("GET /__inspa/jsx-uses on the proxy", () => {
       const response = await ask(proxy, "/src/Hand.tsx?t=1");
       expect(response.status).toBe(200);
       const body = (await response.json()) as { ok: boolean; calls: unknown[]; hash: string };
-      expect(body).toMatchObject({ ok: true, calls: [{ line: 3, column: 44, argument: { line: 3, column: 28 } }, { line: 6, column: 24, argument: null }] });
+      expect(body).toMatchObject({
+        ok: true,
+        calls: [
+          { line: 3, column: 44, argument: { line: 3, column: 28 } },
+          { line: 6, column: 24, argument: null },
+        ],
+      });
       expect(body.hash).toMatch(/^[0-9a-f]{16}$/);
       // Same origin, said so.
       expect((await ask(proxy, "/src/Hand.tsx?t=1", { [JSX_USES_HEADER]: "1", Origin: proxy.url, "Sec-Fetch-Site": "same-origin" })).status).toBe(200);
@@ -219,7 +263,8 @@ describe("GET /__inspa/jsx-uses on the proxy", () => {
       expect((await ask(proxy, "/src/Hand.tsx?t=1", { [JSX_USES_HEADER]: "1", "Sec-Fetch-Site": "cross-site" })).status).toBe(403);
       expect((await ask(proxy, "/src/Hand.tsx?t=1", {})).status).toBe(403); // a simple request (form, <img>, text/plain post) carries no such header
       expect((await ask(proxy, "/src/Hand.tsx?t=1", { "Content-Type": "text/plain" }, "POST")).status).toBe(405);
-      for (const url of ["http://evil.example/x.js", "//evil.example/x.js", "src/Hand.tsx", `${JSX_USES_PATH}?url=/`]) expect([url, (await ask(proxy, url)).status]).toEqual([url, 400]);
+      for (const url of ["http://evil.example/x.js", "//evil.example/x.js", "src/Hand.tsx", `${JSX_USES_PATH}?url=/`])
+        expect([url, (await ask(proxy, url)).status]).toEqual([url, 400]);
     } finally {
       await proxy.close();
     }
@@ -230,10 +275,18 @@ describe("GET /__inspa/jsx-uses on the proxy", () => {
     /** A raw request, so that `Host` is what a rebound page sends. */
     const raw = (path: string, host: string, extra = "") =>
       new Promise<number>((resolve, reject) => {
-        const req = http.request({ host: "127.0.0.1", port: proxy.port, path, headers: { Host: host, ...(extra ? { [JSX_USES_HEADER]: "1", Origin: `http://${host}`, "Sec-Fetch-Site": "same-origin" } : {}) } }, (res) => {
-          res.resume();
-          resolve(res.statusCode ?? 0);
-        });
+        const req = http.request(
+          {
+            host: "127.0.0.1",
+            port: proxy.port,
+            path,
+            headers: { Host: host, ...(extra ? { [JSX_USES_HEADER]: "1", Origin: `http://${host}`, "Sec-Fetch-Site": "same-origin" } : {}) },
+          },
+          (res) => {
+            res.resume();
+            resolve(res.statusCode ?? 0);
+          },
+        );
         req.on("error", reject);
         req.end();
       });
@@ -241,7 +294,8 @@ describe("GET /__inspa/jsx-uses on the proxy", () => {
       const evil = `evil.example:${proxy.port}`;
       const usesPath = `${JSX_USES_PATH}?url=${encodeURIComponent("/src/Hand.tsx?t=1")}`;
       expect(await raw(usesPath, evil, "with the page's headers")).toBe(403);
-      for (const path of ["/__inspa/client.js", "/__inspa/rev?f=src/App.tsx", "/__inspa/early.js", "/__inspa/overlay/client.js"]) expect([path, await raw(path, evil)]).toEqual([path, 403]);
+      for (const path of ["/__inspa/client.js", "/__inspa/rev?f=src/App.tsx", "/__inspa/early.js", "/__inspa/overlay/client.js"])
+        expect([path, await raw(path, evil)]).toEqual([path, 403]);
       // Another port on a loopback name is not the proxy either.
       expect(await raw(usesPath, `127.0.0.1:${proxy.port + 1}`, "with the page's headers")).toBe(403);
       // The proxy's own names pass.

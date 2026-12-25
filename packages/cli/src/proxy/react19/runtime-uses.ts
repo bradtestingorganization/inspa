@@ -40,7 +40,7 @@ let loaded: Promise<TS | null> | null = null;
 /** TypeScript's parser, which arrives with @inspa/core; loaded on first use, null when it is not there. */
 function typescript(): Promise<TS | null> {
   loaded ??= import("typescript").then(
-    (m) => ((m as { default?: TS }).default ?? (m as TS)),
+    (m) => (m as { default?: TS }).default ?? (m as TS),
     () => null,
   );
   return loaded;
@@ -81,7 +81,8 @@ export function analyse(ts: TS, code: string): RuntimeUses {
   };
   const literalKey = (node: Node): string | null => {
     if (ts.isPropertyAccessExpression(node)) return node.name.text;
-    if (ts.isElementAccessExpression(node) && (ts.isStringLiteral(node.argumentExpression) || ts.isNoSubstitutionTemplateLiteral(node.argumentExpression))) return node.argumentExpression.text;
+    if (ts.isElementAccessExpression(node) && (ts.isStringLiteral(node.argumentExpression) || ts.isNoSubstitutionTemplateLiteral(node.argumentExpression)))
+      return node.argumentExpression.text;
     return null;
   };
   const unwrap = (node: Expression): Expression => {
@@ -110,14 +111,19 @@ export function analyse(ts: TS, code: string): RuntimeUses {
       if (clause.name) imported(clause.name.text, "module");
       const bindings = clause.namedBindings;
       if (bindings && ts.isNamespaceImport(bindings)) imported(bindings.name.text, "module");
-      if (bindings && ts.isNamedImports(bindings)) for (const spec of bindings.elements) imported(spec.name.text, keyKind((spec.propertyName ?? spec.name).text));
+      if (bindings && ts.isNamedImports(bindings))
+        for (const spec of bindings.elements) imported(spec.name.text, keyKind((spec.propertyName ?? spec.name).text));
     }
     if (ts.isVariableDeclaration(node)) {
       if (ts.isIdentifier(node.name)) bind(node.name.text, { decl: node });
       else if (ts.isObjectBindingPattern(node.name)) {
         for (const element of node.name.elements) {
           if (!ts.isIdentifier(element.name)) continue;
-          const key = element.propertyName ? (ts.isIdentifier(element.propertyName) || ts.isStringLiteral(element.propertyName) ? element.propertyName.text : undefined) : element.name.text;
+          const key = element.propertyName
+            ? ts.isIdentifier(element.propertyName) || ts.isStringLiteral(element.propertyName)
+              ? element.propertyName.text
+              : undefined
+            : element.name.text;
           bind(element.name.text, { decl: node, key: element.dotDotDotToken || element.initializer ? undefined : key });
         }
       }
@@ -220,7 +226,12 @@ export function analyse(ts: TS, code: string): RuntimeUses {
   /** True when `node` only names a property or a declaration, and is no reference to a binding. */
   const notReference = (node: import("typescript").Identifier): boolean => {
     const p = node.parent;
-    if ((ts.isPropertyAccessExpression(p) && p.name === node) || (ts.isPropertyAssignment(p) && p.name === node) || (ts.isMethodDeclaration(p) && p.name === node)) return true;
+    if (
+      (ts.isPropertyAccessExpression(p) && p.name === node) ||
+      (ts.isPropertyAssignment(p) && p.name === node) ||
+      (ts.isMethodDeclaration(p) && p.name === node)
+    )
+      return true;
     if ((ts.isPropertyDeclaration(p) || ts.isGetAccessor(p) || ts.isSetAccessor(p) || ts.isPropertySignature(p)) && p.name === node) return true;
     if (ts.isBindingElement(p) && p.propertyName === node) return true;
     if (ts.isImportSpecifier(p) || ts.isImportClause(p) || ts.isNamespaceImport(p)) return true;
@@ -266,7 +277,8 @@ export function analyse(ts: TS, code: string): RuntimeUses {
       if (ts.isIdentifier(callee) && (callee.text === "eval" || callee.text === "Function" || callee.text === "require")) fail(callee.text);
       if (node.kind === ts.SyntaxKind.CallExpression && callee.kind === ts.SyntaxKind.ImportKeyword) {
         const spec = (node as import("typescript").CallExpression).arguments[0];
-        if (!spec || !(ts.isStringLiteral(spec) || ts.isNoSubstitutionTemplateLiteral(spec)) || RUNTIME_ID.test(spec.text)) fail("a dynamic import this cannot follow");
+        if (!spec || !(ts.isStringLiteral(spec) || ts.isNoSubstitutionTemplateLiteral(spec)) || RUNTIME_ID.test(spec.text))
+          fail("a dynamic import this cannot follow");
       }
     }
     if (ts.isIdentifier(node) && !notReference(node)) {

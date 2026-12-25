@@ -225,7 +225,7 @@ interface Example {
 }
 
 /** An example value that only shows where the real one goes: `your-api-key`, `<token>`, `sk_test_***`, `changeme`. */
-const PLACEHOLDER_RE =
+export const PLACEHOLDER_RE =
   /\*{2,}|\.{3}|x{4,}|^<.*>$|^\[.*\]$|\b(?:your|change|replace|insert|enter|add)[-_ ]?(?:me|this|here|[-_ ]\w+)\b|\bplaceholder\b|\btodo\b/i;
 
 function readExample(root: string): Example {

@@ -138,12 +138,14 @@ describe("runCanvas", () => {
         writeFileSync(join(dir, "src", "Counter.tsx"), "<button>Add one</button>\n"); // the edit
         return seen();
       },
+      look: async (input) => (calls.push(["look", input.url]), [{ route: "/", ok: true, error: null }]),
       stop: async (child) => calls.push(["stop", child.pid]),
     });
     expect(r).toMatchObject({ ok: true, error: null, readyMs: 800, firstSelectableMs: 2400, changedFiles: ["src/Counter.tsx"], log: "inspa log" });
     expect(calls).toEqual([
       ["start", dir, ["--url", "http://localhost:4321", "--proxy"]],
       ["drive", "http://127.0.0.1:9000", "proxy", dir, canvasManifest(a)],
+      ["look", "http://127.0.0.1:9000"],
       ["stop", 7],
     ]);
     expect(readFileSync(join(dir, "src", "Counter.tsx"), "utf8")).toBe("<button>+</button>\n");
@@ -170,6 +172,7 @@ describe("runCanvas", () => {
         writeFileSync(join(dir, "index.html"), "<h1>Hi</h1>\n");
         return seen({ edit: { ...seen().edit, element: "hero", text: "Hi", file: "index.html", changedFiles: ["index.html"] } });
       },
+      look: async () => [],
       stop: async () => {},
     });
     expect(r).toMatchObject({ ok: true, changedFiles: ["index.html"] });
@@ -237,17 +240,22 @@ describe("runCanvas", () => {
     expect(readFileSync(join(dir, "src", "Counter.tsx"), "utf8")).toBe("<button>+</button>\n");
   });
 
-  it("removes the edit file again when it did not exist before", async () => {
+  it("removes the edit file again when it did not exist before, and fails for a page that shows nothing", async () => {
     const dir = fresh();
-    await runCanvas(app({ canvas: canvas() }), dir, "http://localhost:1", {
+    const r = await runCanvas(app({ canvas: canvas() }), dir, "http://localhost:1", {
       start: async () => ({ child: { pid: 9 }, url: "http://x", t0: 0, readyMs: 1 }),
       drive: async () => {
         mkdirSync(join(dir, "src"), { recursive: true });
         writeFileSync(join(dir, "src", "Counter.tsx"), "new");
         return seen();
       },
+      look: async () => [
+        { route: "/", ok: true, error: null },
+        { route: "/tasks", ok: false, error: "blank" },
+      ],
       stop: async () => {},
     });
+    expect(r).toMatchObject({ ok: false, error: "page /tasks: blank" });
     expect(existsSync(join(dir, "src", "Counter.tsx"))).toBe(false);
   });
 });

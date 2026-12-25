@@ -88,6 +88,7 @@
  * and answers `inspa:stress-result` with the broken elements; `inspa:stress-select`
  * selects one. Inline text editing doesn't start while a text mode is on.
  */
+import { appHref } from "./app-url.js";
 import { hideDevErrorOverlay } from "./vite-overlay.js";
 import { createCheckOverlay } from "./check.js";
 import type { OverlayContext } from "./context.js";
@@ -1067,7 +1068,7 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     const msg: PinMessage = {
       type: "inspa:pin",
       version: PROTOCOL_VERSION,
-      url: String(win.location?.href ?? ""),
+      url: appHref(win),
       anchor: pinAnchor(el, me.clientX, me.clientY),
       rect: toRect(el),
     };
@@ -1529,7 +1530,7 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
   (win as unknown as { __INSPA_OVERLAY__?: OverlayHandle }).__INSPA_OVERLAY__ = handle;
   const dataStates = parseDataStates((win as unknown as { __INSPA__?: { dataStates?: unknown } }).__INSPA__?.dataStates);
   function sayReady() {
-    post({ type: "inspa:ready", version: PROTOCOL_VERSION, url: String(win.location?.href ?? ""), ...(dataStates ? { dataStates } : {}), ...source.ready() });
+    post({ type: "inspa:ready", version: PROTOCOL_VERSION, url: appHref(win), ...(dataStates ? { dataStates } : {}), ...source.ready() });
   }
   sayReady();
   // Forced request states (#307): set up before the app's own modules run, so a reload's first requests are held.

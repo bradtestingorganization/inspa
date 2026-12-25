@@ -598,6 +598,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   const dataStateApi = createDataStateApi({ root: opts.cwd });
   const sampleDataApi = createSampleDataApi({
     root: opts.cwd,
+    appUrl: () => devUrl,
     agent: () => (opts.edit?.agent ? (typeof opts.edit.agent === "function" ? opts.edit.agent() : opts.edit.agent) : editAgentOf(opts.cwd)),
   });
   // DA-4: sample data for the fixtures, from the repo's mocks or one run of the designer's agent (./data-api.ts).

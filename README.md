@@ -46,7 +46,7 @@ Guardrails apply to every agent run: scope (element, component or screen), locke
 
 Besides its own test fixtures, the compatibility harness runs these open-source apps, at least one per framework.
 Each is pinned to a commit in [`scripts/compat/real-world.json`](scripts/compat/real-world.json), and none is copied into this repo.
-Every night the harness installs and starts each app, opens it on the canvas and checks that it can be edited (excalidraw is only started).
+Every night the harness installs and starts each app, opens it on the canvas, checks that it can be edited and that every page shows something (excalidraw is only started).
 
 | App | Framework | Licence |
 | --- | --- | --- |
@@ -64,6 +64,7 @@ Every night the harness installs and starts each app, opens it on the canvas and
 | [bulletproof-react-vite](https://github.com/alan2207/bulletproof-react) (`apps/react-vite`) | Vite + React | MIT |
 | [tailadmin](https://github.com/TailAdmin/free-react-tailwind-admin-dashboard) | Vite + React | MIT |
 | [horizon-ui-chakra](https://github.com/horizon-ui/horizon-ui-chakra) | webpack + React | MIT |
+| [saas-starter](https://github.com/nextjs/saas-starter) | Next.js app router | MIT |
 
 ## Install
 

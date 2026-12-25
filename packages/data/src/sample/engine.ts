@@ -10,6 +10,9 @@
 import { matchPath, parseFixtureName } from "../codec.js";
 import { isListKey } from "../gap.js";
 import type { Shape } from "../shape.js";
+import { graphqlShape } from "./graphql-shape.js";
+import { serviceAnswer } from "./services.js";
+import { supabaseRows } from "./supabase.js";
 import { ARTICLES, COMPANIES, DAYS, EVENTS, JOBS, MONTHS, PEOPLE, PLACES, PRODUCTS, PROJECTS, SENTENCES, STREETS, TAGS, TASKS, TEAMS } from "./words.js";
 
 export interface SampleShape {
@@ -43,6 +46,8 @@ export interface SampleRequest {
   method: string;
   url: string;
   body?: string | undefined;
+  /** What the request's `Accept` header asks for. */
+  accept?: string | undefined;
   state?: SampleState;
   /** The record the page is about has this value: a {@link SampleLook}'s id. */
   look?: string | undefined;
@@ -58,6 +63,7 @@ export interface SampleAnswer {
   body: unknown;
   /** Nothing in the app says what this answer looks like, so it is a guess. */
   guessed: boolean;
+  headers?: Record<string, string>;
 }
 
 /** One thing's records as rows to change: `i` names the record in {@link SampleModel.edits}. */
@@ -125,6 +131,7 @@ function hash(text: string): number {
 
 const GENERIC_LIST = /^(?:data|items|results?|rows|records|list|content|nodes|entries|docs|hits|values)$/i;
 const META = /^(?:meta|pagination|page ?info|paging|links|pageInfo)$/i;
+const DATABASE_TABLE = /^\/?database\/[^/]+$/;
 const SELF = /^(?:me|self|current|profile|session|account|whoami|viewer)$/i;
 const ROLES: Record<string, string> = Object.fromEntries(
   "author,owner,assignee,creator,createdby,updatedby,reviewer,manager,member,sender,recipient,reporter,approver,commenter,employee,contact,participant,attendee"
@@ -135,8 +142,9 @@ const ROLES: Record<string, string> = Object.fromEntries(
 const MANY = /^(?:invoice|order|payment|transaction|comment|message|event|log|activity|notification|review)$/;
 
 const PERSON =
-  /^(?:user|person|employee|member|contact|author|owner|profile|patient|student|teacher|lead|candidate|driver|guest|doctor|admin|viewer|agent|account|assignee|session)$/;
-const COMPANY = /^(?:customer|client|company|vendor|supplier|organization|organisation|org|business|merchant|partner|tenant|workspace|store|shop|brand)$/;
+  /^(?:user|person|employee|member|contact|author|owner|profile|patient|student|teacher|lead|candidate|driver|guest|doctor|admin|viewer|agent|account|assignee|session)(?:s|ies)?(?:summary|view|overview)?$/;
+const COMPANY =
+  /^(?:customer|client|compan(?:y|ie)|vendor|supplier|organization|organisation|org|business|merchant|partner|tenant|workspace|store|shop|brand)(?:s|ies)?(?:summary|view|overview)?$/;
 
 export function createSample(model: SampleModel) {
   const { seed } = model;
@@ -170,6 +178,8 @@ export function createSample(model: SampleModel) {
           ? (key.procedure.split(".").at(-2) ?? key.procedure)
           : key.operation.replace(/^(?:get|list|fetch|all|query|load)/i, "").replace(/(?:query|list|byid)$/i, "");
     const s = norm(singular(w));
+    // A database's own `profiles` table is one of its things, not the person looking.
+    if (key.kind === "rest" && DATABASE_TABLE.test(key.path)) return s;
     return SELF.test(s) || /^(?:login|register|signin|signup|auth)$/.test(s) ? "user" : s;
   };
   /** A list of things in an object: `{ data: [...] }`, `{ invoices: [...] }`. */
@@ -198,7 +208,7 @@ export function createSample(model: SampleModel) {
     const lists = (s: Shape, name: string, depth: number): void => {
       if (s.type === "array") {
         const item = solid(s.items);
-        if (isRecordShape(item)) register(name, item);
+        if (isRecordShape(item) || (isObjectShape(item) && parsed.kind === "rest" && DATABASE_TABLE.test(parsed.path))) register(name, item);
       } else if (isObjectShape(s)) {
         const inside = wrapped(s, resource);
         if (!inside && depth === 0 && type && (norm(type) === resource || (parsed.kind === "rest" && parsed.path.endsWith("]"))) && isRecordShape(s))
@@ -274,7 +284,7 @@ export function createSample(model: SampleModel) {
     return m && m[1]!.length > 1 ? [m[1]!.replace(/_$/, ""), m[2]!.replace("_", "").toLowerCase()] : null;
   };
 
-  const idProp = (e: Entity): string => ["id", "_id", "uuid", "slug", "username", "key", "code"].find((k) => k in e.props) ?? "id";
+  const idProp = (e: Entity): string => ["id", "_id", "uuid", "slug", "username", "handle", "key", "code"].find((k) => k in e.props) ?? "id";
   function idOf(e: Entity, r: Rec): unknown {
     const k = idProp(e);
     return field(e, r, k, e.props[k] ?? { type: "string" }, { state: "normal", session: new Map(), depth: 9 });
@@ -338,8 +348,12 @@ export function createSample(model: SampleModel) {
       if (!isObjectShape(s) || isObj(own)) return own;
     }
     const at = `${e.name}/${r.i}/${prop}`;
-    if (prop === idProp(e) && !/^(?:slug|username)$/.test(prop)) return makeId(e.name, r.i, prop, s);
+    if (prop === idProp(e) && !/^(?:slug|username|handle)$/.test(prop)) return makeId(e.name, r.i, prop, s);
     // Another thing: the whole of it, or its id, name or email.
+    if (isObjectShape(s) && connectionOf(s)) {
+      const items = c.depth > 4 ? [] : listIn(e, r, prop, { type: "array", items: connectionOf(s)!.item }, c);
+      return connected(prop, s, items, items.length);
+    }
     if (isObjectShape(s)) {
       const to = entityOf(prop, s);
       if (to) return c.depth > 3 ? null : project(to, relatedTo(e, r, prop, to, c), s, { ...c, depth: c.depth + 1 });
@@ -370,11 +384,60 @@ export function createSample(model: SampleModel) {
     if (s.type === "number" || s.type === "any") {
       const sum = lineTotal(e, r, prop, c);
       if (sum !== null) return sum;
-      const count = countOf(e, r, prop, c);
+      const count = s.type === "number" || /count|total|num/i.test(prop) ? countOf(e, r, prop, c) : null;
       if (count !== null) return count;
     }
-    if (canBeNull(shape) && (/^(?:deleted|archived|cancell?ed|error|parent)/i.test(prop) || rnd(`${at}?`) < 0.15)) return null;
+    if (
+      canBeNull(shape) &&
+      (/^(?:deleted|archived|cancell?ed|error|parent)/i.test(prop) || (rnd(`${at}?`) < 0.15 && !/name$|^title$|email|price|amount/i.test(prop)))
+    )
+      return null;
     return part(at, e.name, prop, shape, r.i, c, { e, r });
+  }
+
+  /** What a list with pages holds (`{ edges: [{ node }] }`, `{ nodes: [] }`), or null for anything else. */
+  function connectionOf(s: Shape): { item: Shape; edge: ObjectShape | null } | null {
+    if (!isObjectShape(s)) return null;
+    const edges = solid(s.props.edges);
+    const edge = edges.type === "array" ? solid(edges.items) : undefined;
+    if (isObjectShape(edge) && edge.props.node) return { item: solid(edge.props.node), edge };
+    const nodes = solid(s.props.nodes);
+    return nodes.type === "array" && isObjectShape(solid(nodes.items)) ? { item: solid(nodes.items), edge: null } : null;
+  }
+  function connected(name: string, s: ObjectShape, items: unknown[], total: number): Obj {
+    const con = connectionOf(s)!;
+    const out: Obj = {};
+    for (const [k, v] of Object.entries(s.props)) {
+      if (k === "edges" && con.edge) out[k] = items.map((node, j) => ({ ...("cursor" in con.edge!.props ? { cursor: String(j + 1) } : {}), node }));
+      else if (k === "nodes") out[k] = items;
+      else if (k === "pageInfo") out[k] = { hasNextPage: false, hasPreviousPage: false, startCursor: null, endCursor: null };
+      else
+        out[k] =
+          solid(v).type === "number" || /count|total/i.test(k) ? total : part(`${name}/${k}`, name, k, v, 0, { state: "normal", session: new Map(), depth: 9 });
+    }
+    return out;
+  }
+  /** Learn the things a shape is about that no code described: the `node`s of its lists, and what has a handle or an id. */
+  function learnFrom(s: Shape, name: string): void {
+    const con = connectionOf(s);
+    if (con) {
+      const thing = norm(singular(parts(name).at(-1) ?? name));
+      if (isRecordShape(con.item)) register(thing, con.item);
+      return learnFrom(con.item, thing);
+    }
+    if (s.type === "array") {
+      const item = solid(s.items);
+      const thing = norm(singular(parts(name).at(-1) ?? name));
+      if (isRecordShape(item)) register(thing, item);
+      return learnFrom(item, thing);
+    }
+    if (!isObjectShape(s)) return;
+    for (const [k, v] of Object.entries(s.props)) {
+      const inner = solid(v);
+      if (isObjectShape(inner) && ("id" in inner.props || "handle" in inner.props || "slug" in inner.props) && Object.keys(inner.props).length > 3)
+        register(norm(k), inner);
+      learnFrom(inner, k);
+    }
   }
 
   function nameOf(e: Entity, r: Rec, c: Ctx): string {
@@ -442,6 +505,7 @@ export function createSample(model: SampleModel) {
     const i = r?.i ?? 0;
     const item = solid(s.items);
     const at = `${e?.name ?? ""}/${i}/${prop}`;
+    if (item.type === "null") return [];
     if (isObjectShape(item)) {
       const to = entityOf(prop, item);
       if (to) {
@@ -493,7 +557,8 @@ export function createSample(model: SampleModel) {
     const r = rnd(at);
     const sibling = (names: string[]): string | undefined => {
       const key = owner && names.find((n) => n in owner.e.props && n !== prop);
-      return key ? String(field(owner.e, owner.r, key, owner.e.props[key]!, c)) : undefined;
+      const v = key ? field(owner.e, owner.r, key, owner.e.props[key]!, c) : null;
+      return v === null || v === undefined ? undefined : String(v);
     };
     if (s.type === "object") {
       const to = entityOf(prop, s);
@@ -504,8 +569,11 @@ export function createSample(model: SampleModel) {
     }
     if (s.type === "array") return listIn(null, null, prop, s, c);
     if (s.type === "null") return null;
+    // What is billed is billed by the month, mostly.
+    if (s.type === "enum" && s.values.includes("month") && i % 3 !== 2) return "month";
     if (s.type === "enum") return s.values.length ? spread(s.values, i, at) : null;
-    if (s.type === "boolean") return truth(k, r);
+    // The first person is the one signed in: they see what there is to see.
+    if (s.type === "boolean") return (i === 0 && /admin|superuser|staff/.test(k)) || truth(k, r);
     const isDate =
       /(?:date|time|at|on|since|until|deadline|birthday|expires|expiry)$/.test(k) &&
       !/^(?:location|format|lat|flat|seat|description|version|position|rate|state|status|category|duration|lifetime|template|chat|that|what|action|option|question|session|region|icon|season|reason|person|button|section|caption|organization|occupation)$/.test(
@@ -546,8 +614,14 @@ export function createSample(model: SampleModel) {
       return COMPANY.test(name) && called() !== person
         ? `hello@${slug(called()).replace(/-+/g, "")}.example.com`
         : `${slug(called()).replace(/-+/g, ".")}@example.com`;
+    if (k === "handle" && !full) return slug(called());
     if (/username|handle|login|nickname/.test(k)) return slug(full ?? called()).replace(/-/g, "");
     if (/slug|permalink/.test(k)) return slug(called());
+    if (
+      /^(?:url|src|href|uri|path|publicurl|originalsrc|transformedsrc)$/.test(k) &&
+      /image|photo|avatar|picture|thumbnail|media|logo|cover|gallery/.test(name)
+    )
+      return picture(pickFrom(PRODUCTS, i), i, /avatar|logo/.test(name));
     if (/avatar|photo|headshot|portrait|logo/.test(k)) return picture(called(), i, true);
     if (/image|picture|thumbnail|cover|banner|poster|img/.test(k)) return picture(called(), i, false);
     if (/url|link|href|website|site$|homepage|domain/.test(k))
@@ -556,6 +630,11 @@ export function createSample(model: SampleModel) {
       return `(555) 01${String(10 + (i % 90)).slice(-2)}-${String(1000 + (hash(at) % 9000))}`.replace(/01(\d\d)-(\d)/, "01$1 $2");
     const place = pickFrom(PLACES, i, "place");
     if (/city|town/.test(k)) return place[0];
+    if (/^(?:iso|iso2|iso3|alpha2|alpha3|numcode)$/.test(k)) {
+      const [two, three, digits] = pickFrom(COUNTRY_CODES, i).split(" ");
+      return k === "numcode" ? digits : /3$/.test(k) ? three : two;
+    }
+    if (name === "country" && /name$/.test(k)) return pickFrom(COUNTRIES, i);
     if (/country|nation/.test(k)) return /code/.test(k) ? "US" : place[1];
     if (/^(?:state|region|province)$/.test(k) && ("city" in (owner?.e.props ?? {}) || name === "address")) return place[2];
     if (/zip|postal|postcode/.test(k)) return String(10000 + (hash(at) % 89999));
@@ -603,8 +682,13 @@ export function createSample(model: SampleModel) {
     return title(name, i, k);
   }
 
+  const COUNTRY_CODES = ["us usa 840", "gb gbr 826", "ca can 124", "de deu 276", "fr fra 250", "es esp 724"];
+  const COUNTRIES = ["United States", "United Kingdom", "Canada", "Germany", "France", "Spain"];
+
   function truth(k: string, r: number): boolean {
     if (/delet|archiv|disab|block|ban|suspend|error|hidden|locked|expired|loading/.test(k)) return false;
+    // The person looking has been let in and shown round.
+    if (/onboard|setup|initiali|confirmed|completedprofile/.test(k)) return true;
     return r < (/active|enabled|verified|visible|public|available|instock|published/.test(k) ? 0.85 : 0.4);
   }
   /** The first word most often, the others now and then: how a real list looks. */
@@ -645,7 +729,7 @@ export function createSample(model: SampleModel) {
     if (/qty|quantity|units|seats|hours/.test(k)) return 1 + Math.floor(r * 6);
     if (MONEY.test(k)) {
       const big = /revenue|sales|income|mrr|budget|salary|profit|expense|arr$/.test(k);
-      const unit = /price|fee|rate|cost/.test(k) && !big;
+      const unit = (/price|fee|rate|cost/.test(k) || (/^(?:amount|value)$/.test(k) && /price/i.test(at))) && !big;
       const base = step !== undefined ? 8200 + step * 5200 + r * 2600 : big ? 24_000 + r * 60_000 : unit ? 12 + r * 160 : 180 + r * r * 9000;
       if (/cents/.test(k)) return Math.round(base) * 100 + (hash(at) % 4) * 25;
       return big || step !== undefined ? Math.round(base) : Math.round(base) + [0, 0.5, 0.99, 0.25][hash(at) % 4]!;
@@ -681,6 +765,8 @@ export function createSample(model: SampleModel) {
     /** `/customers/7/invoices`: the thing the list belongs to. */
     parent: { e: Entity; r: Rec } | null;
     one: boolean;
+    /** What the address says to do with the thing before it (`/invoice/list`), in small letters. */
+    verb?: string;
   }
 
   function findRecord(e: Entity, id: string, c: Ctx): Rec {
@@ -688,7 +774,7 @@ export function createSample(model: SampleModel) {
     const hit = all.find(
       (r) =>
         String(idOf(e, r)) === id ||
-        ["slug", "username", "id", "key", "code"].some((k) => k in e.props && String(field(e, r, k, e.props[k]!, { ...c, depth: 9 })) === id),
+        ["slug", "username", "handle", "id", "key", "code"].some((k) => k in e.props && String(field(e, r, k, e.props[k]!, { ...c, depth: 9 })) === id),
     );
     if (hit) return hit;
     // An address the canvas made up (`/customers/1`): a real record, under the id the page asked for.
@@ -758,6 +844,14 @@ export function createSample(model: SampleModel) {
         if (to && (isObjectShape(item) || item.type === "any")) return listed(to, a, c).rows.map((r) => project(to, r, item, c));
         return listIn(null, null, name, inner, c);
       }
+      if (isObjectShape(inner) && connectionOf(inner)) {
+        const to = entityOf(name, connectionOf(inner)!.item);
+        const all = to ? listed(to, { ...a, one: false, parent: null }, c) : null;
+        const items = to
+          ? all!.rows.slice(0, 12).map((r) => project(to, r, connectionOf(inner)!.item, { ...c, depth: c.depth + 1 }))
+          : listIn(null, null, name, { type: "array", items: connectionOf(inner)!.item }, c);
+        return connected(name, inner, items, all?.total ?? items.length);
+      }
       if (isObjectShape(inner)) {
         const to = name === a.resource ? e : entityOf(name, inner);
         if (to && !wrapped(inner, a.resource)) return project(to, theOne(to, a, c), inner, c);
@@ -765,6 +859,7 @@ export function createSample(model: SampleModel) {
       }
       if (inner.type === "any" && e && GENERIC_LIST.test(name))
         return a.one ? project(e, theOne(e, a, c), { type: "any" }, c) : listed(e, a, c).rows.map((r) => project(e, r, { type: "any" }, c));
+      if (inner.type === "any" && !e && name === a.resource) return guess(a, `/${a.resource}`, c);
       return part(`${a.resource}/${name}`, a.resource, name, inner, 0, c);
     };
     const object = (o: ObjectShape): Obj => {
@@ -784,6 +879,11 @@ export function createSample(model: SampleModel) {
           out[k] = /prev/i.test(k) ? l.page > 1 : l.page * l.per < l.total;
         } else if (/cursor$/i.test(k)) out[k] = null;
         else if (inner.type === "boolean" && /^(?:ok|success)$/i.test(k)) out[k] = true;
+        else if (inner.type === "any" && !inside && HOLDS.test(k)) out[k] = guess(a, `/${a.resource}`, c);
+        else if (inner.type === "any" && /^(?:pagination|paging|page_?info|meta)$/i.test(k)) {
+          const l = listed(e ?? { name: a.resource, props: {} }, a, c);
+          out[k] = { page: l.page, pages: Math.max(1, Math.ceil(l.total / l.per)), limit: l.per, count: l.total, total: l.total };
+        } else if (/^message$/i.test(k) && ("success" in o.props || "ok" in o.props)) out[k] = "OK";
         else out[k] = main(v, k);
       }
       return out;
@@ -792,6 +892,8 @@ export function createSample(model: SampleModel) {
     if (isObjectShape(s)) return e && !wrapped(s, a.resource) && isTheRecord(s, e, a) ? project(e, theOne(e, a, c), s, c) : object(s);
     return s.type === "any" ? null : part(a.resource, a.resource, a.resource, s, 0, c);
   }
+  /** Where an answer keeps what was asked for. */
+  const HOLDS = /^(?:result|results|data|payload|response|items|records|rows|list)$/i;
   const META_NUMBER =
     /^(?:total|count|totalcount|totalitems|totalresults|totalelements|totalrecords|itemcount|page|currentpage|pagenumber|pages|totalpages|pagecount|lastpage|perpage|pagesize|limit|size|offset)$|scount$/;
   const metaNumber = (k: string, l: ReturnType<typeof listed>): number =>
@@ -843,12 +945,29 @@ export function createSample(model: SampleModel) {
     return best;
   }
 
+  /** Addresses that end in what to do: the thing is the word before. */
+  const VERB =
+    /^(?:list|list-?all|all|index|search|filter|query|paginated?|read|get|find|fetch|view|show|detail|details|create|add|new|store|save|update|edit|patch|delete|remove|destroy|summary|stats|statistics|overview)$/i;
+  const LISTS = /^(?:list|list-?all|all|index|search|filter|query|paginated?|find|fetch)$/;
   const looksLikeId = (seg: string) => /\d/.test(seg) || /^[0-9a-f-]{16,}$/i.test(seg);
   function askedOf(pathname: string, query: URLSearchParams, hit: ReturnType<typeof describe>, c: Ctx): Asked {
     const segs = pathname
       .split("/")
       .filter(Boolean)
       .map((x) => decodeURIComponent(x));
+    // `/invoice/list`, `/invoice/read/7`
+    const at = segs.length - 1 - [...segs].reverse().findIndex((x) => VERB.test(x));
+    if (at > 0 && at < segs.length && at >= segs.length - 2 && !/^(?:api|v\d+)$/i.test(segs[at - 1]!)) {
+      const id = segs[at + 1];
+      return {
+        resource: norm(singular(segs[at - 1]!)),
+        params: id === undefined ? {} : { id },
+        query,
+        parent: null,
+        one: id !== undefined,
+        verb: segs[at]!.toLowerCase(),
+      };
+    }
     if (hit && hit.s.parsed.kind === "rest") {
       const pattern = hit.s.parsed.path.split("/").filter(Boolean);
       const one = pattern.at(-1)!.startsWith("[");
@@ -878,11 +997,18 @@ export function createSample(model: SampleModel) {
   /** Something plausible where the app says nothing about the answer. */
   function guess(a: Asked, pathname: string, c: Ctx): unknown {
     let e = entities.get(a.resource);
+    if (!e && /^(?:status|health\w*|setup|ping|ready|heartbeat|installation)$/.test(a.resource)) {
+      const yes = Object.fromEntries(
+        ["ok", "installed", "configured", "connected", "initialized", "ready", "healthy", "setup", "completed"].map((k) => [k, true]),
+      );
+      return { success: true, ...yes, status: "ok", result: yes, data: yes, message: "OK" };
+    }
     if (!e) {
       const str: Shape = { type: "string" };
       e = { name: a.resource, props: { id: str, name: str, title: str, email: str, description: str, status: str, createdAt: str } };
     }
-    const list = !a.one && (isListKey(`GET ${pathname.split("/").filter(Boolean).slice(-1)[0] ?? "x"}`) || /s$/.test(pathname));
+    const list =
+      !a.one && (LISTS.test(a.verb ?? "") || isListKey(`GET ${pathname.split("/").filter(Boolean).slice(-1)[0] ?? "x"}`) || (!a.verb && /s$/.test(pathname)));
     return list ? listed(e, a, c).rows.map((r) => project(e!, r, { type: "any" }, c)) : project(e, theOne(e, a, c), { type: "any" }, c);
   }
 
@@ -924,22 +1050,31 @@ export function createSample(model: SampleModel) {
     return { rec: { i: rec.i, own: { ...rec.own, ...inner } }, e };
   }
 
-  function operations(url: URL, sent: unknown): Array<{ name: string; vars: Obj }> | null {
+  function operations(url: URL, sent: unknown): Array<{ name: string; vars: Obj; query: string }> | null {
     const list = Array.isArray(sent) ? sent : isObj(sent) ? [sent] : url.searchParams.has("query") ? [Object.fromEntries(url.searchParams)] : [];
     const out = list.map((o) => {
       const query = isObj(o) && typeof o.query === "string" ? o.query : "";
       const name =
         isObj(o) && typeof o.operationName === "string" && o.operationName ? o.operationName : /\b(?:query|mutation)\s+([A-Za-z_]\w*)/.exec(query)?.[1];
-      return name && (query || /graphql|gql/i.test(url.pathname)) ? { name, vars: isObj(o) && isObj(o.variables) ? o.variables : {} } : null;
+      const gql = /graphql|gql/i.test(url.pathname);
+      if (!(name && (query || gql)) && !(gql && query)) return null;
+      return { name: name ?? "", vars: isObj(o) && isObj(o.variables) ? o.variables : {}, query };
     });
-    return out.length && out.every((o) => o) ? (out as Array<{ name: string; vars: Obj }>) : null;
+    return out.length && out.every((o) => o) ? (out as Array<{ name: string; vars: Obj; query: string }>) : null;
   }
   const byName = (kind: "gql" | "trpc", name: string) =>
     byKey.find((s) => s.parsed.kind === kind && (s.parsed.kind === "gql" ? s.parsed.operation : (s.parsed as { procedure: string }).procedure) === name);
-  const named = (kind: "gql" | "trpc", name: string, vars: Obj, c: Ctx): { value: unknown; known: boolean } => {
-    const s = byName(kind, name);
+  const named = (kind: "gql" | "trpc", name: string, vars: Obj, c: Ctx, query = ""): { value: unknown; known: boolean } => {
+    let s = byName(kind, name);
+    if (query && (!s || solid(s.shape).type === "any")) {
+      // The request says itself what it wants back.
+      const shape = graphqlShape(query, name || null);
+      const parsed = { kind: "gql" as const, operation: name || "query" };
+      if (shape) learnFrom(shape, name);
+      if (shape) s = { key: `gql.${name}`, shape, parsed } as (typeof byKey)[number];
+    }
     if (!s) return { value: kind === "gql" ? {} : isListKey(`trpc.${name}`) ? [] : null, known: false };
-    const id = Object.entries(vars).find(([k]) => /^(?:id|slug)$|Id$/.test(k))?.[1];
+    const id = Object.entries(vars).find(([k]) => /^(?:id|slug|handle|username)$|Id$/.test(k))?.[1];
     const a: Asked = {
       resource: resourceOf(s.parsed),
       params: id === undefined ? {} : { id: String(id) },
@@ -962,7 +1097,7 @@ export function createSample(model: SampleModel) {
     }
     const ops = operations(url, sent);
     if (ops) {
-      const all = ops.map((o) => named("gql", o.name, o.vars, c));
+      const all = ops.map((o) => named("gql", o.name, o.vars, c, o.query));
       const bodies = all.map((x) => ({ data: x.value }));
       return { status: 200, body: Array.isArray(sent) ? bodies : bodies[0], guessed: all.some((x) => !x.known) };
     }
@@ -973,6 +1108,33 @@ export function createSample(model: SampleModel) {
         .map((p) => named("trpc", p, {}, c));
       const bodies = all.map((x) => ({ result: { data: x.value } }));
       return { status: 200, body: url.searchParams.get("batch") === "1" ? bodies : bodies[0], guessed: all.some((x) => !x.known) };
+    }
+
+    const service = serviceAnswer(method, url, now);
+    if (service) return { ...service, guessed: false };
+    // A database behind an address (Supabase): the table's name, and whether one row or all of them.
+    if (/\/rest\/v1\/[^/]+$/.test(url.pathname) && (method === "GET" || method === "HEAD")) {
+      const one = /pgrst\.object/.test(req.accept ?? "");
+      const name = decodeURIComponent(url.pathname.split("/").at(-1)!);
+      if (entities.has(norm(singular(name)))) {
+        const rows = c.state === "empty" ? [] : supabaseRows(url, (t) => records(t));
+        const headers = { "content-range": rows.length ? `0-${rows.length - 1}/${rows.length}` : "*/0" };
+        if (one && !rows.length)
+          return {
+            status: 406,
+            body: { code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned", details: "The result contains 0 rows", hint: null },
+            guessed: false,
+          };
+        return { status: 200, body: one ? rows[0] : rows, headers, guessed: false };
+      }
+      const a: Asked = {
+        resource: norm(singular(url.pathname.split("/").at(-1)!)),
+        params: one ? { id: "1" } : {},
+        query: new URLSearchParams(),
+        parent: null,
+        one,
+      };
+      return { status: 200, body: guess(a, one ? "/one" : "/rows", c), guessed: false };
     }
 
     const hit = describe(method === "HEAD" ? "GET" : method, url.pathname);
@@ -1057,5 +1219,12 @@ export function createSample(model: SampleModel) {
     return [];
   }
 
-  return { answer, tables, looks };
+  /** Every record of one thing, all its fields: what a stand-in database is filled with. */
+  function records(name: string): Obj[] {
+    const e = entities.get(norm(singular(name)));
+    const c: Ctx = { state: "normal", session: new Map(), depth: 9 };
+    return e ? allOf(e, c).map((r) => project(e, r, { type: "any" }, c)) : [];
+  }
+
+  return { answer, tables, looks, records };
 }

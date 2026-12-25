@@ -49,13 +49,16 @@ export function createProjectProgram(root: string): ts.Program {
     types: [],
   };
   // The project's own types say what it expects; its libraries' (React, a component kit) only take time to read. The
-  // ones a project writes its types with are kept.
+  // ones a project writes its types with are kept, and so is a package that is there for its types (`@acme/types`).
+  const typed = /^(?:@(?!types\/)[\w.-]+\/)?(?:[\w.]+-)*(?:types?|schemas?|contracts?|models?|dtos?|sdk)(?:-[\w.]+)*(?:\/|$)/;
+  const packageOf = (file: string) => /.*\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(file)?.[1] ?? "";
   const host = ts.createCompilerHost(options);
   const cache = ts.createModuleResolutionCache(root, (f) => f, options);
   host.resolveModuleNameLiterals = (names, from) =>
     names.map((n) => {
       const r = ts.resolveModuleName(n.text, from, options, host, cache);
       const lib = r.resolvedModule?.isExternalLibraryImport && r.resolvedModule.resolvedFileName.includes("/node_modules/");
+      if (lib && typed.test(packageOf(r.resolvedModule!.resolvedFileName))) return r;
       return lib && !/^(?:zod|valibot|@trpc\/|@graphql-typed-document-node)/.test(n.text) && !/node_modules\/(?:zod|valibot|@trpc)\//.test(from)
         ? { resolvedModule: undefined }
         : r;
@@ -101,9 +104,12 @@ export function typeToShape(c: ts.TypeChecker, t: ts.Type, depth = 0, seen: ts.T
   if (f & (ts.TypeFlags.Undefined | ts.TypeFlags.Void)) return ANY; // dropped from unions below
   if (f & ts.TypeFlags.Union) {
     const members = (t as ts.UnionType).types.filter((m) => !(m.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Void)));
-    return unionOf(members.map((m) => typeToShape(c, m, depth, seen)));
+    const u = unionOf(members.map((m) => typeToShape(c, m, depth, seen)));
+    return u.type === "enum" && u.values.length === 2 && u.values.every((v) => typeof v === "boolean") ? { type: "boolean" } : u;
   }
-  if (depth > 6 || seen.includes(t)) return ANY;
+  // A thing inside itself (a category's parent): not followed round.
+  if (seen.includes(t)) return { type: "null" };
+  if (depth > 6) return ANY;
   if (c.isArrayType(t)) return { type: "array", items: typeToShape(c, c.getTypeArguments(t as ts.TypeReference)[0]!, depth + 1, [...seen, t]) };
   if (c.isTupleType(t)) return { type: "array", items: ANY };
   if (t.symbol?.name === "Date") return { type: "string" };
@@ -416,6 +422,10 @@ function urlOf(c: ts.TypeChecker, e: ts.Expression | undefined, loose = false): 
 
 /** `{ data, status, headers }` typed by a generated client: the answer itself is `data` (of the 200 one). */
 function unwrapped(c: ts.TypeChecker, t: ts.Type): ts.Type {
+  // One type for each status (`{ 200: Items }`), as generated clients write it.
+  const all = c.getPropertiesOfType(t);
+  const good200 = all.length && all.every((p) => /^\d{3}$/.test(p.name)) ? all.find((p) => /^20\d$/.test(p.name)) : undefined;
+  if (good200) return c.getTypeOfSymbol(good200);
   const parts = t.isUnion() ? t.types : [t];
   const own = parts.filter(
     (p) =>
@@ -425,15 +435,16 @@ function unwrapped(c: ts.TypeChecker, t: ts.Type): ts.Type {
   );
   if (!own.length || own.length !== parts.length) return t;
   const typeOf = (p: ts.Type, name: string) => c.getTypeOfSymbol(p.getProperty(name)!);
-  const good = own.find((p) => /^20\d$/.test(c.typeToString(typeOf(p, "status")))) ?? own[0]!;
-  return typeOf(good, "data");
+  const best = own.find((p) => /^20\d$/.test(c.typeToString(typeOf(p, "status")))) ?? own[0]!;
+  return typeOf(best, "data");
 }
 
 const isFn = (n: ts.Node): n is ts.FunctionLikeDeclaration => ts.isFunctionLike(n) && !ts.isTypeNode(n as ts.Node);
 
 /** Type nodes at the call site in priority order: a generic, a wrapper's generic, `.json<T>()`, a cast, an annotation, a return type. */
-function typeCandidates(c: ts.TypeChecker, call: ts.CallExpression, ancestors: ts.Node[]): ts.Type[] {
+function typeCandidates(c: ts.TypeChecker, call: ts.CallExpression, ancestors: ts.Node[]): { types: ts.Type[]; returned: ts.Type | null } {
   const out: ts.Type[] = [];
+  let returned: ts.Type | null = null;
   const push = (n: ts.TypeNode | undefined, unwrap = false) => {
     if (!n) return;
     let t = c.getTypeFromTypeNode(n);
@@ -456,10 +467,27 @@ function typeCandidates(c: ts.TypeChecker, call: ts.CallExpression, ancestors: t
       ts.forEachChild(n, visit);
     };
     visit(fn);
+    const before = out.length;
     push(fn.type, true);
+    returned = out[before] ? unwrapped(c, out[before]) : null;
     for (const n of setterTypes(c, call, ancestors, fn)) push(n);
   }
-  return out.map((t) => unwrapped(c, t));
+  return { types: out.map((t) => unwrapped(c, t)), returned };
+}
+
+/** A client that hands on only the body (`interceptors.response.use((r) => r.data)`): a `.data` after that is the answer's own. */
+const HANDS_ON_BODY = /interceptors\s*\.response\s*\.use\(\s*(?:async\s*)?\(?\s*(\w+)[^)=]*\)?\s*=>\s*(?:\{[^}]*?return\s+)?\1\.data\b(?!\.)/;
+/** Does the function return `x.data`, `x` being what the call gave? */
+function returnsData(call: ts.CallExpression, ancestors: ts.Node[]): boolean {
+  const fn = [...ancestors].reverse().find(isFn);
+  const text = fn?.getText() ?? "";
+  const held = [...ancestors].reverse().find(ts.isVariableDeclaration);
+  return (
+    !!held &&
+    ts.isIdentifier(held.name) &&
+    held.initializer?.getText().replace(/^await\s+/, "") === call.getText() &&
+    new RegExp(`return\\s+${held.name.text}\\.data\\s*;?\\s*\\}`).test(text)
+  );
 }
 
 /** `.then(setCustomers)` or `setCustomers(await res.json())`, where `setCustomers` is from `useState<Customer[]>()`: that type. */
@@ -492,6 +520,7 @@ function setterTypes(c: ts.TypeChecker, call: ts.CallExpression, ancestors: ts.N
 export function findCalls(root: string, program: ts.Program = createProjectProgram(root)): { calls: FoundCall[]; files: ts.SourceFile[] } {
   const c = program.getTypeChecker();
   const files = program.getSourceFiles().filter((f) => !f.isDeclarationFile && !f.fileName.includes("node_modules") && !TEST.test(f.fileName));
+  const bodyOnly = files.some((f) => HANDS_ON_BODY.test(f.text));
   const calls: FoundCall[] = [];
   const namedCache = new Map<string, { symbol: ts.Symbol; file: string } | undefined>();
 
@@ -611,8 +640,10 @@ export function findCalls(root: string, program: ts.Program = createProjectProgr
         candidates.push({ kind: "zod", shape: z.shape, ref: here });
       }
     }
-    for (const t of [...(given ? [c.getTypeFromTypeNode(given)] : []), ...typeCandidates(c, call, ancestors)]) {
-      const shape = typeToShape(c, t);
+    const typed = typeCandidates(c, call, ancestors);
+    for (const t of [...(given ? [c.getTypeFromTypeNode(given)] : []), ...typed.types]) {
+      const own = typeToShape(c, t);
+      const shape = t === typed.returned && bodyOnly && returnsData(call, ancestors) ? objectOf({ data: own }) : own;
       if (isUsable(shape)) {
         candidates.push({ kind: "typescript", shape, ref: refOf(root, c, t, here) });
         break;

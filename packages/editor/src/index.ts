@@ -163,6 +163,7 @@ export {
   type SampleAction,
   type SampleCommands,
   type SampleWriting,
+  type StandIn,
   type SampleTable,
 } from "./frames/SampleChip.js";
 export { setFrameSlow, useFrameSlow } from "./frames/slow.js";

@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { npmDevServer, type DevServerStarter } from "@inspa/core";
 import { detectProject, nodeDetectFs } from "./detect/index.js";
-import { nextEnv } from "./next-root.js";
+import { appEnv } from "./app-env.js";
 
 const VITE_CONFIGS = ["ts", "mts", "cts", "js", "mjs", "cjs"].map((ext) => `vite.config.${ext}`);
 
@@ -55,12 +55,14 @@ function devScriptIsNext(cwd: string): boolean {
  * rejects unknown flags. Each option worktree is its own directory, so each server gets its own `.next` build dir.
  */
 export function nextDevServer(timeoutMs = 120_000): DevServerStarter {
-  return (opts) =>
-    npmDevServer({
+  return async (opts) => {
+    const { env } = await appEnv(opts.cwd, { port: opts.port });
+    return npmDevServer({
       args: devScriptIsNext(opts.cwd) ? ["--port", "{port}"] : [],
-      env: (cwd) => ({ ...nextEnv(cwd), PORT: String(opts.port) }),
+      env: () => ({ ...env, PORT: String(opts.port) }),
       timeoutMs,
     })(opts);
+  };
 }
 
 export interface FrameworkStarters {
@@ -73,7 +75,12 @@ export interface FrameworkStarters {
  * worktree it starts (#1083) and runs `next dev` for a Next app, otherwise the Vite-flavoured npm starter.
  */
 export function frameworkDevServer(starters: FrameworkStarters = {}): DevServerStarter {
-  const vite = starters.vite ?? npmDevServer();
+  const vite =
+    starters.vite ??
+    (async (opts: Parameters<DevServerStarter>[0]) => {
+      const { env } = await appEnv(opts.cwd, { port: opts.port });
+      return npmDevServer({ env: () => env })(opts);
+    });
   const next = starters.next ?? nextDevServer();
   return (opts) => (detectFramework(opts.cwd) === "next" ? next(opts) : vite(opts));
 }

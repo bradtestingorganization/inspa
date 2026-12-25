@@ -24,7 +24,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
-import { INSPA_OWN, inspaLaunch, packageManagerEnv } from "./real-world-canvas.mjs";
+import { fillWithSampleData, INSPA_OWN, inspaLaunch, packageManagerEnv } from "./real-world-canvas.mjs";
 import { cleanEnv, COPY_SKIP } from "./prepare.mjs";
 import {
   clearCanvasPoint,
@@ -420,6 +420,7 @@ export async function runPrompts(
       env: { ...packageManagerEnv(app), ...env },
       timeoutMs,
     });
+    await fillWithSampleData(app, inspa.url);
     seen = await drive({
       url: inspa.url,
       appDir,

@@ -15,6 +15,7 @@ import {
   type SampleCommands,
   type SampleTable,
   type SampleWriting,
+  type StandIn,
 } from "@inspa/editor";
 import { PROTOCOL_VERSION } from "@inspa/protocol";
 import { createHttp } from "../api/http.js";
@@ -178,6 +179,7 @@ export const SAMPLE_CHANGED = "inspa:sample-changed";
 export interface SampleStatus {
   on?: boolean;
   onServer?: boolean;
+  standIn?: StandIn | null;
   agent?: string | null;
   writtenBy?: { agent: string; about?: string } | null;
   writing?: (SampleWriting & { state: "writing" | "done" | "failed" | "stopped"; error?: string }) | null;
@@ -187,6 +189,7 @@ export function takeSampleStatus(b: SampleStatus): void {
   setSampleData({
     on: b.on === true,
     onServer: b.onServer === true,
+    standIn: b.standIn ?? null,
     agent: b.agent ?? null,
     writtenBy: b.writtenBy ?? null,
     writing: b.writing?.state === "writing" ? b.writing : null,

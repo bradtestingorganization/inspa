@@ -138,12 +138,13 @@ describe("sample data", () => {
 
 describe("the page's script", () => {
   /** Runs the script in a made-up page whose network answers `net`, and returns that page's fetch and what it told the editor. */
-  function page(script: string, net: (url: string, init?: any) => Promise<Response>) {
+  function page(script: string, net: (url: string, init?: any) => Promise<Response>, text = "") {
     const told: any[] = [];
     const w: any = {
       location: new URL("http://localhost:5000/"),
-      document: { baseURI: "http://localhost:5000/" },
+      document: { baseURI: "http://localhost:5000/", body: { innerText: text } },
       navigator: { sendBeacon: () => false },
+      history: { pushState: () => {}, replaceState: () => {} },
       parent: { postMessage: (m: any) => told.push(m) },
       addEventListener: (type: string, f: () => void) => type === "load" && f(),
       setTimeout: (f: () => void) => (f(), 0),
@@ -170,6 +171,13 @@ describe("the page's script", () => {
     expect(told.at(-1).failed).toEqual([]);
     await w.fetch("http://localhost:9/v1/customers").catch(() => {});
     expect(told.at(-1).failed).toEqual(["/v1/customers"]);
+  });
+
+  it("says when the page itself says it has nothing", async () => {
+    const { handler } = await setup();
+    const net = async () => Response.json([]);
+    expect(page(handler.script(), net, "Projects\nNo projects yet").told.at(-1)?.bare).toBe(true);
+    expect(page(handler.script(), net, "Projects\nApollo\nGemini").told.at(-1)?.bare ?? false).toBe(false);
   });
 
   it("sends no data request anywhere but to Inspa while it is on", async () => {

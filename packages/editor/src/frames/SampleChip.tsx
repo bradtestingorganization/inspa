@@ -13,7 +13,7 @@ import { agentName } from "../history/turns.js";
 import { useView, useViewApi } from "../stores.js";
 import { tip } from "../surfaces/tips.js";
 import { toast } from "../surfaces/toasts.js";
-import { useFrameCommands } from "./facts.js";
+import { useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, useChipTone } from "./FrameHeader.js";
 import { ChipAction, ChipMenu, Chevron, useChipMenu } from "./SizeChip.js";
 import "./frame-data.css";
@@ -48,11 +48,22 @@ interface PageReport {
   failed: string[];
   used: string[];
   ok: number;
+  /** It sent its visitor to a page that signs people in. */
+  wall?: boolean;
+  /** It says itself that it has nothing to show ("No results"). */
+  bare?: boolean;
+}
+/** What the app runs without on this computer, stood in for by Inspa. */
+export interface StandIn {
+  settings: string[];
+  database: string | null;
+  noDatabase?: string;
 }
 interface SampleData {
   on: boolean;
   /** The app also loads data on its own server, which Inspa can only partly fill. */
   onServer: boolean;
+  standIn: StandIn | null;
   /** The connected AI (`claude`), and the one that wrote the data there is now. */
   agent: string | null;
   writtenBy: { agent: string; about?: string } | null;
@@ -64,7 +75,7 @@ interface SampleData {
   pages: Readonly<Record<string, PageReport>>;
 }
 
-let state: SampleData = { on: false, onServer: false, agent: null, writtenBy: null, writing: null, busy: false, editing: null, pages: {} };
+let state: SampleData = { on: false, onServer: false, standIn: null, agent: null, writtenBy: null, writing: null, busy: false, editing: null, pages: {} };
 const listeners = new Set<() => void>();
 export function setSampleData(next: Partial<Omit<SampleData, "pages">>): void {
   state = { ...state, ...next };
@@ -75,15 +86,28 @@ const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => listeners.delete(l);
 };
-const useSample = (): SampleData => useSyncExternalStore(subscribe, () => state);
+const useSample = (): SampleData =>
+  useSyncExternalStore(
+    subscribe,
+    () => state,
+    () => state,
+  );
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 50) : []);
+const reportOf = (m: Partial<Record<keyof PageReport, unknown>>): PageReport => ({
+  on: m.on === true,
+  failed: strings(m.failed),
+  used: strings(m.used),
+  ok: Number(m.ok) || 0,
+  ...(m.wall === true ? { wall: true } : {}),
+  ...(m.bare === true ? { bare: true } : {}),
+});
 /** What the pages' requests did, by path: also of the pages the canvas shows as pictures. */
 export function setSamplePages(byPath: Readonly<Record<string, unknown>>, frames: readonly { id: string; src?: string | null | undefined }[]): void {
   const pages = { ...state.pages };
   for (const f of frames) {
     const m = f.src ? (byPath[new URL(f.src, location.href).pathname] as Partial<PageReport> | undefined) : undefined;
-    if (m) pages[f.id] = { on: m.on === true, failed: strings(m.failed), used: strings(m.used), ok: Number(m.ok) || 0 };
+    if (m) pages[f.id] = reportOf(m);
     else delete pages[f.id];
   }
   state = { ...state, pages };
@@ -92,18 +116,18 @@ export function setSamplePages(byPath: Readonly<Record<string, unknown>>, frames
 
 /** A page's own word on its requests; anything else that posts to the editor is ignored. */
 export function takeSampleReport(data: unknown, source: MessageEventSource | null): void {
-  const m = data as { type?: unknown; on?: unknown; failed?: unknown; used?: unknown; ok?: unknown } | null;
+  const m = data as ({ type?: unknown } & Partial<Record<keyof PageReport, unknown>>) | null;
   if (m?.type !== "inspa:sample" || !source) return;
   for (const f of document.querySelectorAll<HTMLIFrameElement>("[data-frame] iframe")) {
     const id = f.contentWindow === source ? f.closest<HTMLElement>("[data-frame]")?.dataset.frame : undefined;
     if (!id) continue;
-    state = { ...state, pages: { ...state.pages, [id]: { on: m.on === true, failed: strings(m.failed), used: strings(m.used), ok: Number(m.ok) || 0 } } };
+    state = { ...state, pages: { ...state.pages, [id]: reportOf(m) } };
     for (const l of listeners) l();
   }
 }
 
 /** Is this page missing its data? One failed request beside many that work is not that. */
-export const missesData = (p: PageReport | undefined): boolean => !!p && !p.on && p.failed.length > 0 && p.failed.length >= p.ok;
+export const missesData = (p: PageReport | undefined): boolean => !!p && !p.on && (!!p.wall || !!p.bare || (p.failed.length > 0 && p.failed.length >= p.ok));
 
 /** A page the AI's data will show on, while it writes: it glows as a page an AI is changing does. */
 export function useSampleWriter(frameId: string): string | null {
@@ -119,7 +143,7 @@ export function useSampleFacts(frameId: string): { agent: string | null; missing
   return { agent: s.agent, missing: !s.on && missesData(s.pages[frameId]) };
 }
 
-const OF_SERVER = "Some of this app's pages load data on the server. Inspa fills the ones it can. A page that reads a database keeps its own data.";
+const OF_SERVER = "Some of this app's pages load data on the server. A page that reads your own database keeps the data that is in it.";
 
 /** "Customers · 1 of 4": what the AI is on. */
 const progress = (w: SampleWriting): string =>
@@ -186,19 +210,8 @@ export function SampleChip({ frame }: { frame: Frame }) {
       </span>
     );
   if (!s.on)
-    return missesData(page) ? (
-      <button
-        type="button"
-        className="v-chip ed-chipbtn ed-samplechip"
-        data-tone={tone}
-        data-testid="frame-fill-sample"
-        disabled={s.busy}
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={() => void act.fill()}
-      >
-        {s.busy ? "Making data…" : s.agent ? `Fill with ${agentName(s.agent)}` : "Fill with sample data"}
-      </button>
-    ) : null;
+    // The page itself offers it (SampleOffer).
+    return null;
   if (!page?.on || !page.used.length) return null;
   const pick = (run: () => void) => () => {
     close(true);
@@ -238,6 +251,55 @@ export function SampleChip({ frame }: { frame: Frame }) {
   );
 }
 
+/** Fills the app from a page that has nothing to show, or null where that is not on offer. */
+function useOffer(frame: Frame): (() => void) | null {
+  const s = useSample();
+  const act = useActions();
+  return act && !s.on && !s.writing && missesData(s.pages[frame.id]) ? () => void act.fill() : null;
+}
+
+/** The same offer among a status card's own buttons ("This page needs a sign-in"). */
+export function SampleFill({ frame }: { frame: Frame }) {
+  const { busy } = useSample();
+  const fill = useOffer(frame);
+  if (!fill) return null;
+  return (
+    <button type="button" className="p" disabled={busy} data-testid="status-fill-sample" onPointerDown={(e) => e.stopPropagation()} onClick={fill}>
+      {busy ? "Making data…" : "Fill with sample data"}
+    </button>
+  );
+}
+
+/** On the page itself, when it has nothing to show: the way to fill it. Words with it only on a page near enough to read. */
+export function SampleOffer({ frame, near }: { frame: Frame; near: boolean }) {
+  const s = useSample();
+  const fill = useOffer(frame);
+  const card = useFrameFacts(frame.id)?.status.kind;
+  if (!fill || card === "sign-in" || card === "crashed") return null;
+  const page = s.pages[frame.id];
+  const by = s.agent && agentName(s.agent);
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: keeps a press on the offer from starting a drag of the page
+    <div
+      className="ed-sample-offer"
+      data-near={near ? "" : undefined}
+      data-testid="sample-offer"
+      onPointerDown={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+    >
+      {near && (
+        <p>
+          <b>{page!.wall ? "This page needs someone signed in" : page!.bare ? "This page has no data yet" : "This page can't reach its data"}</b>
+          {by ? `${by} writes made-up data that fits your app.` : "Inspa fills it with made-up data."} Your code stays as it is.
+        </p>
+      )}
+      <button type="button" className={`ip-kit-btn ip-kit-btn--primary${near ? "" : " ip-kit-btn--sm"}`} disabled={s.busy} onClick={fill}>
+        {s.busy ? "Making data…" : "Fill with sample data"}
+      </button>
+    </div>
+  );
+}
+
 registerFrameChip({ id: "sample", order: 5, kind: "state", Chip: SampleChip });
 
 /** The one place for the whole project: the offer, and the way to turn it off. */
@@ -252,7 +314,15 @@ export function SampleBar() {
     return () => window.removeEventListener("message", on);
   }, []);
   if (!act || hidden) return null;
-  const offer = !s.on && !closed && Object.values(s.pages).some(missesData);
+  const lacking = Object.values(s.pages).filter(missesData);
+  /** Its database is Inspa's, and empty: no page can have anything to show. */
+  const empty = !!s.standIn?.database || !!s.standIn?.noDatabase;
+  const offer = !s.on && !closed && (lacking.length > 0 || empty);
+  const why = lacking.some((p) => p.failed.length)
+    ? "This app can't reach its data"
+    : lacking.some((p) => p.wall)
+      ? "This app needs someone signed in"
+      : "This app has no data yet";
   return (
     <>
       {(s.on || s.writing || offer) && (
@@ -266,7 +336,7 @@ export function SampleBar() {
               </span>
             </>
           ) : (
-            <b>{!s.on ? "This app can't reach its data" : s.writtenBy ? `Sample data by ${agentName(s.writtenBy.agent)}` : "Sample data is on"}</b>
+            <b>{!s.on ? why : s.writtenBy ? `Sample data by ${agentName(s.writtenBy.agent)}` : "Sample data is on"}</b>
           )}
           {s.writing ? (
             <button type="button" className="ed-tool pg-all" data-testid="sample-stop" onClick={act.stop}>
@@ -283,8 +353,8 @@ export function SampleBar() {
             </>
           ) : (
             <>
-              <button type="button" className="ed-tool pg-all" data-testid="sample-fill-all" disabled={s.busy} onClick={() => void act.fill()}>
-                {s.busy ? "Making data…" : s.agent ? `Fill it with ${agentName(s.agent)}` : "Fill with sample data"}
+              <button type="button" className="ip-kit-btn ip-kit-btn--primary" data-testid="sample-fill-all" disabled={s.busy} onClick={() => void act.fill()}>
+                {s.busy ? "Making data…" : "Fill with sample data"}
               </button>
               <button type="button" className="ed-tool pg-x" aria-label="Not now" onClick={() => setClosed(true)}>
                 <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -432,6 +502,13 @@ function SampleWindow({ asked, act }: { asked: string[]; act: SampleActs }) {
             {s.busy ? "Making data…" : "Fill with Inspa's own"}
           </button>
         </div>
+      )}
+      {!!s.standIn?.settings.length && (
+        <p className="ed-gap-note" data-testid="sample-stand-ins">
+          Inspa runs this app without {s.standIn.settings.slice(0, 4).join(", ")}
+          {s.standIn.settings.length > 4 ? ` and ${s.standIn.settings.length - 4} more` : ""}. For the real services, put the values in <code>.env.local</code>{" "}
+          and open the project again.
+        </p>
       )}
       {s.writing && (
         <p className="ed-gap-note ed-sample-now" role="status">

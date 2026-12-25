@@ -319,7 +319,7 @@ export function renderRealWorldReport(results, { missing = [] } = {}) {
     ...(noCanvas.length ? ["", `Canvas not run (no canvas entry yet, or the run stopped before it): ${noCanvas.join(", ")}.`] : []),
     "",
     "A failure is `infra` (checkout, install, setup, the dev server's start: retried once) or `product` (a route, the canvas, the direct edit, a prompt: never retried).",
-    "The canvas check opens one route in the canvas frame, selects an element and makes one direct text edit; the other routes and Create PR are not checked on the canvas yet (#229).",
+    "The canvas check opens one route in the canvas frame, selects an element and makes one direct text edit. Then every route is opened through Inspa and must show something: not blank, no error.",
     "The prompts (fake agent) then send one prompt with that element selected (it must land in the element's file, show in the frame and undo with ⌘Z) and one with nothing selected and the screen focused (it must land in the screen's page, not the shell).",
   ].join("\n");
 }

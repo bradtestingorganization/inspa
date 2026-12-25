@@ -94,6 +94,9 @@ interface FiberNode {
   stateNode?: unknown;
   child?: FiberNode | null;
   sibling?: FiberNode | null;
+  return?: FiberNode | null;
+  alternate?: FiberNode | null;
+  memoizedState?: unknown;
 }
 
 interface DevToolsHook {
@@ -312,6 +315,23 @@ export function installRuntimeStamper(doc: Document = document, options: Runtime
     return undefined;
   }
 
+  /**
+   * React has put its fiber on a server-rendered element but not finished comparing it with what the app renders (a
+   * `<Suspense>` whose hydration was put off or started again): a stamp now would be reported as a mismatch. The commit that
+   * finishes it stamps it.
+   */
+  function hydrating(fiber: unknown): boolean {
+    if (mode !== "hook") return false; // nothing says which fibers were committed
+    for (let node = fiber as FiberNode | null | undefined; node; node = node.return) {
+      if (dehydrated(node)) return true;
+      if (lastCommit.has(node)) return false;
+      if (dehydrated(node.alternate)) return true;
+      if (node.alternate && lastCommit.has(node.alternate)) return false;
+    }
+    return false;
+  }
+  const dehydrated = (node: FiberNode | null | undefined): boolean => !!(node?.memoizedState as { dehydrated?: unknown } | null | undefined)?.dehydrated;
+
   /** `el` and everything under it, through the fibers React leaves on its DOM nodes. */
   function stampDom(top: Element, root: string): number {
     if (top.closest(`[${OVERLAY_ATTRIBUTE}]`)) return 0;
@@ -320,7 +340,7 @@ export function installRuntimeStamper(doc: Document = document, options: Runtime
     const visit = (el: Element) => {
       if (el.hasAttribute(OVERLAY_ATTRIBUTE)) return;
       const fiber = fiberOf(el);
-      if (fiber && stampElement(el, fiber, root, memo)) count++;
+      if (fiber && !hydrating(fiber) && stampElement(el, fiber, root, memo)) count++;
       for (let child = el.firstElementChild; child; child = child.nextElementSibling) visit(child);
     };
     visit(top);

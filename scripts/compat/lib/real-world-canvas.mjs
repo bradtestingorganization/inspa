@@ -20,9 +20,10 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { lookAtPages } from "./real-world-pages.mjs";
 import { dropDesigns, measure, startInspa, stopInspa } from "./measure.mjs";
 
-const CANVAS_KEYS = ["$comment", "route", "elements", "edit", "prompt", "startedByInspa", "generated"];
+const CANVAS_KEYS = ["$comment", "route", "elements", "edit", "prompt", "startedByInspa", "sampleData", "generated"];
 const PROMPT_KEYS = ["$comment", "page"];
 const ELEMENT_KEYS = ["id", "selector", "source", "optional"];
 const EDIT_KEYS = ["element", "text", "file"];
@@ -41,7 +42,8 @@ export function validateCanvas(canvas, where) {
   if (!isObject(canvas)) return [`${at} must be an object with elements and edit`];
   for (const key of Object.keys(canvas)) if (!CANVAS_KEYS.includes(key)) errors.push(`${at}: unknown key "${key}"`);
   if (canvas.route !== undefined && !(isText(canvas.route) && canvas.route.startsWith("/"))) errors.push(`${at}.route must start with "/"`);
-  if (canvas.startedByInspa !== undefined && typeof canvas.startedByInspa !== "boolean") errors.push(`${at}.startedByInspa must be true or false`);
+  for (const key of ["startedByInspa", "sampleData"])
+    if (canvas[key] !== undefined && typeof canvas[key] !== "boolean") errors.push(`${at}.${key} must be true or false`);
   if (canvas.generated !== undefined && !(Array.isArray(canvas.generated) && canvas.generated.every(isInnerPath)))
     errors.push(`${at}.generated must list files the app's own dev server writes`);
   const ids = new Set();
@@ -90,6 +92,17 @@ export function inspaLaunch(app, devUrl) {
   return { args: ["--url", devUrl, "--proxy"], via: "proxy" };
 }
 
+/** Press "Fill with sample data", for an app whose entry says `sampleData: true`: its pages need data, or somebody signed in. */
+export async function fillWithSampleData(app, url) {
+  if (!app.canvas?.sampleData) return;
+  const res = await fetch(new URL("/api/fixtures/sample", url), {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: new URL(url).origin },
+    body: "{}",
+  });
+  if (!res.ok) throw new Error(`sample data: HTTP ${res.status}`);
+}
+
 /**
  * An app that is installed with `npx pnpm@…` has scripts that call `pnpm` themselves, and Inspa runs those for a design. Its
  * developers have it installed; where this machine does not, a `pnpm` that runs the same `npx pnpm@…` goes on the PATH.
@@ -133,14 +146,14 @@ export function judgeCanvas(measured, canvas) {
 
 /**
  * Open the canvas on `devUrl` and run the edit. Never throws for what the app or Inspa did: returns
- * `{ ok, error, readyMs, firstSelectableMs, sources, edit, changedFiles }`. `deps` swap the browser
+ * `{ ok, error, readyMs, firstSelectableMs, sources, edit, pages, changedFiles }`. `deps` swap the browser
  * and the process for tests.
  */
 export async function runCanvas(
   app,
   appDir,
   devUrl,
-  { log = () => {}, timeoutMs = 240_000, start = startInspa, stop = stopInspa, drive = measure, env = {} } = {},
+  { log = () => {}, timeoutMs = 240_000, start = startInspa, stop = stopInspa, drive = measure, look = lookAtPages, env = {} } = {},
 ) {
   const canvas = app.canvas;
   const target = join(appDir, canvas.edit.file);
@@ -164,6 +177,7 @@ export async function runCanvas(
     });
     out.readyMs = inspa.readyMs;
     log(`${app.name}: inspa up after ${(inspa.readyMs / 1000).toFixed(1)}s at ${inspa.url}`);
+    await fillWithSampleData(app, inspa.url);
     const measured = await drive({
       url: inspa.url,
       t0: inspa.t0,
@@ -177,6 +191,11 @@ export async function runCanvas(
     out.sources = measured.sources;
     out.edit = measured.edit;
     Object.assign(out, judgeCanvas(measured, canvas));
+    if (out.ok) {
+      out.pages = await look({ url: inspa.url, routes: app.routes, log: (m) => log(`${app.name}: ${m}`) });
+      const bad = out.pages.filter((p) => !p.ok);
+      if (bad.length) Object.assign(out, { ok: false, error: bad.map((p) => `page ${p.route}: ${p.error}`).join("; ") });
+    }
   } catch (err) {
     out.error = `inspa: ${String(err.message ?? err).split("\n")[0]}`;
     inspa = inspa ?? (err.child ? { child: err.child } : null);
