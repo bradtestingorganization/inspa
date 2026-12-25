@@ -16,7 +16,7 @@ inspa canvas --url http://localhost:3000
 
 ## A page is empty or shows an error
 
-The page is your real app, so it needs what the app needs: a server that is running, or someone signed in. Sign in on the page itself, or ask in the chat for sample data.
+The page is your real app, so it needs what the app needs: a server that is running, or someone signed in. Press **Fill with sample data** on the page, and inspa fills it with made-up records and signs in a made-up person. Or sign in on the page itself. What inspa can stand in for is in [Supported apps](supported-apps.html#apps-that-need-a-backend).
 
 ## I can't pick something on the page
 

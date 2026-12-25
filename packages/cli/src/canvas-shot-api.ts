@@ -60,6 +60,7 @@ import {
 } from "@inspa/protocol";
 import { shotUrl } from "./edit-api.js";
 import { routePath } from "./frame-status.js";
+import { SIGN_IN_PAGE } from "./stand-in/sign-in.js";
 
 /** The protocol version the overlay expects on `inspa:*` messages. */
 const PROTOCOL_VERSION = 1;
@@ -860,6 +861,15 @@ export async function prune(dir: string, max = MAX_DISK_SHOTS): Promise<void> {
 const SETTLE_MS = 300;
 /** Longest a page that already shows content and no spinner waits for mutations to stop (an endless animation). */
 const SETTLE_MAX_MS = 1_500;
+/** Whether a page has drawn something of its own: a library's floating developer button is not the page. */
+const DRAWN = `(b) => {
+  if (b.innerText.trim()) return true;
+  return [...b.querySelectorAll("img, svg, canvas, video, input, button")].some((e) => !e.closest(".tsqd-parent-container, .TanStackRouterDevtools, #react-scan-root"));
+}`;
+/** Whether it is still showing that it loads: a spinner, a skeleton, or the word alone. */
+const BUSY = `(b) =>
+  /^(loading|please wait)[ .\u2026]*$/i.test(b.innerText.trim()) ||
+  [...b.querySelectorAll('[aria-busy="true"], .animate-spin, .animate-pulse')].some((e) => e.checkVisibility())`;
 /**
  * Whether the page shows something and is done loading, as a script (this package has no DOM types): it has words or a
  * picture or a control, nothing on screen says it is still busy (a spinner, a skeleton), and it has not changed for
@@ -877,8 +887,8 @@ export const PAGE_READY = `(() => {
     w.__inspaObs = obs;
   }
   const b = document.body;
-  const drawn = !!b && !!(b.innerText.trim() || b.querySelector("img, svg, canvas, video, input, button"));
-  const busy = drawn && [...b.querySelectorAll('[aria-busy="true"], .animate-spin, .animate-pulse')].some((e) => e.checkVisibility());
+  const drawn = !!b && (${DRAWN})(b);
+  const busy = drawn && (${BUSY})(b);
   if (!drawn || busy) {
     w.__inspaReadyAt = null;
     return false;
@@ -910,8 +920,8 @@ export const PAGE_NOTE = (status: number) => `(() => {
   // An error page of the server; not where Next then drew the page in the browser after all.
   if (${status >= 500} && !(window.__next_f && document.documentElement.id !== "__next_error__")) return "crashed";
   if (window.__INSPA__ && window.__INSPA__.crashed) return "crashed";
-  if (!b || !(text || b.querySelector("img, svg, canvas, video, input, button"))) return "blank";
-  return [...b.querySelectorAll('[aria-busy="true"], .animate-spin, .animate-pulse')].some((e) => e.checkVisibility()) ? "busy" : null;
+  if (!b || !(${DRAWN})(b)) return "blank";
+  return (${BUSY})(b) ? "busy" : null;
 })()`;
 /** How long a page may stay blank or busy once its network is quiet: past this it is drawn as it is. */
 const READY_TIMEOUT_MS = 4_000;
@@ -976,7 +986,8 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
    * server answered with an error and the browser gets nothing to draw the page with.
    */
   const docOf = async (c: Context, req: CanvasShotRequest): Promise<string | "crashed" | null> => {
-    if (!req.source || req.recipe || req.theme || new URL(req.url).search) return null;
+    // A page that signs people in, reached from inside an app that has someone signed in, sends them on.
+    if (!req.source || req.recipe || req.theme || new URL(req.url).search || SIGN_IN_PAGE.test(new URL(req.url).pathname)) return null;
     const r = await c.request.get(req.url, { headers: { accept: "text/html" }, timeout: 30_000 }).catch(() => null);
     if (r && r.status() >= 500) {
       const text = await r.text();
@@ -998,7 +1009,7 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
       ${PAGE_READY};
       // A moment earlier: an app that changes at once does so within the clock's own step.
       window.__inspaFrom = window.__inspaChanged -= 1;
-      history.pushState(null, "", ${JSON.stringify(to.pathname)});
+      history.pushState(null, "", (window.__INSPA_HASH__ ? "/#" : "") + ${JSON.stringify(to.pathname)});
       dispatchEvent(new PopStateEvent("popstate", { state: null }));
     })()`);
     const from = Date.now();

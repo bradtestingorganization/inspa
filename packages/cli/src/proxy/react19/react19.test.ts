@@ -96,15 +96,16 @@ describe("the early script", () => {
     expect(EARLY_TAG).not.toMatch(/async|defer|type=/);
   });
 
-  it("is injected in front of the overlay's module script, first in <head>", async () => {
+  it("is injected beside the overlay's module script, first in <head>", async () => {
     const page = await call(withCapture.url, "/");
-    expect(page.body.replace(/ nonce="[^"]*"/g, "")).toBe(PAGE.replace("<head>", `<head>${EARLY_TAG}${SCRIPT_TAG}`));
+    expect(page.body.replace(/ nonce="[^"]*"/g, "")).toBe(PAGE.replace("<head>", `<head>${SCRIPT_TAG}${EARLY_TAG}`));
     // Before the app's own module script too.
     // The early script (with the nonce the proxy now puts on its tags) comes before the app's own module.
     const early = page.body.indexOf(`src="${EARLY_PATH}"`);
     expect(early).toBeGreaterThan(-1);
     expect(early).toBeLessThan(page.body.indexOf(`src="/src/main.tsx"`));
-    expect(page.body.indexOf(`src="${EARLY_PATH}"`)).toBeLessThan(page.body.indexOf(`src="${CLIENT_PATH}"`));
+    // Behind the overlay's, which the browser holds back anyway: it marks both for React (SETTLE_TAGS).
+    expect(early).toBeGreaterThan(page.body.indexOf(`src="${CLIENT_PATH}"`));
   });
 
   it("is not injected twice: a page that already loads an Inspa client is left as it is", async () => {
@@ -126,8 +127,9 @@ describe("the early script", () => {
     expect(script.status).toBe(200);
     expect(script.headers["content-type"]).toBe("text/javascript; charset=utf-8");
     expect(script.headers["cache-control"]).toBe("no-store");
-    // The capture, then the hot-reload socket rewrite for this proxy's dev server (#1632, ../socket.ts).
-    expect(script.body.startsWith((await loadEarlySource(overlayDir))!)).toBe(true);
+    // The marks, the capture, then the hot-reload socket rewrite for this proxy's dev server (#1632, ../socket.ts).
+    expect(script.body).toMatch(/^for \(const tag of .*setAttribute\("async", ""\);\n/);
+    expect(script.body).toContain((await loadEarlySource(overlayDir))!);
     expect(script.body).toContain("win.__INSPA_R19__ =");
     expect(script.body).toContain("rewriteSockets");
     // And the rebuilds' `inspa:hot-update` for the overlay (#950, ../hot-update-tap.ts).

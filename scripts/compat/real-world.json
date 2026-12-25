@@ -287,6 +287,30 @@
         "edit": { "element": "title", "text": "Welcome back", "file": "src/views/auth/signIn/index.jsx" }
       },
       "verified": true
+    },
+    {
+      "name": "saas-starter",
+      "$comment": "Next.js 15 with Drizzle, Postgres and Stripe, and no database or keys on this machine: Inspa stands in for all three, so this is the check that a page of such an app shows itself. The harness's own look at the routes comes before Inspa and has no database either, so /dashboard/general is the sign-in page there. Pinned 2026-12-25 (MIT).",
+      "repo": "https://github.com/nextjs/saas-starter",
+      "sha": "6e33e58b1e553a41fe22e6b941a7229a002de361",
+      "licence": "MIT",
+      "framework": "next-app",
+      "packageManager": "pnpm",
+      "lockfile": "pnpm-lock.yaml",
+      "install": ["npx", "--yes", "pnpm@9", "install", "--frozen-lockfile", "--ignore-scripts"],
+      "dev": ["npx", "--yes", "pnpm@9", "exec", "next", "dev", "--port", "{port}"],
+      "env": { "POSTGRES_URL": "postgresql://localhost:1/none", "AUTH_SECRET": "compat", "BASE_URL": "http://localhost:{port}" },
+      "routes": ["/", "/sign-in", "/dashboard/general"],
+      "canvas": {
+        "startedByInspa": true,
+        "sampleData": true,
+        "$comment": "A client component behind the app's own sign-in: it is only on the canvas when the made-up person is signed in.",
+        "route": "/dashboard/general",
+        "elements": [{ "id": "title", "selector": "h1:text-is(\"General Settings\")", "source": "app/(dashboard)/dashboard/general/page.tsx:83:7" }],
+        "edit": { "element": "title", "text": "Your settings", "file": "app/(dashboard)/dashboard/general/page.tsx" },
+        "generated": ["tsconfig.json"]
+      },
+      "verified": true
     }
   ]
 }

@@ -22,6 +22,27 @@
 .ed-samplebar { position: absolute; top: 12px; left: calc((var(--ed-side, 56px) + 100% - var(--ed-insp-cur, 0px)) / 2); display: flex; transform: translateX(-50%); padding: 6px; }
 .ed:has(.ed-samplebar) .ed-pages-bar, .ed:has(.ed-section-note, .ed-build-banner, .ed-chrome-notice) .ed-samplebar { top: 72px; }
 .ed-samplebar > b { max-width: none; }
+/* On the page: always its size on the screen, at the foot of the page, over it. */
+.ed-sample-offer {
+  position: absolute;
+  bottom: calc(16px / var(--k-zoom, 1));
+  left: 50%;
+  z-index: 3;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% * var(--k-zoom, 1) - 8px);
+  transform: translateX(-50%) scale(calc(1 / var(--k-zoom, 1)));
+  transform-origin: 50% 100%;
+  font-size: var(--fs-ui);
+  pointer-events: auto;
+}
+.ed-sample-offer[data-near] { max-width: min(300px, calc(100% * var(--k-zoom, 1) - 16px)); padding: 16px; border-radius: var(--r-4); background: var(--float); color: var(--ink); box-shadow: var(--sh-isl); }
+.ed-sample-offer p { margin: 0; color: var(--muted); line-height: 1.4; text-align: center; }
+.ed-sample-offer b { display: block; color: var(--ink); font-weight: var(--fw-semibold); }
+.ed-sample-offer button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .ed-sampletable {
   position: fixed;
   top: 50%;

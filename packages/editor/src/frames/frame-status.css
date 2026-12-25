@@ -8,6 +8,7 @@
 .ed-frame > .v-fstat { z-index: 2; pointer-events: auto; }
 /* A word about the page as it is, at its foot so the page can still be read. */
 .ed-frame > .ed-foot { top: auto; bottom: calc(14 * var(--v-px)); translate: -50% 0; pointer-events: none; }
+.ed-frame:has(> .ed-sample-offer) > .ed-foot { display: none; }
 /* A word about the state just picked, by the page's State buttons: an open page's foot is often off the screen. */
 .ed-frame > .ed-head { top: calc(14 * var(--v-px)); translate: -50% 0; pointer-events: none; }
 /* The page as it is now is about to change: a word at its top, the same size at every zoom. */

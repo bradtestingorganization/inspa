@@ -15,6 +15,7 @@ import type { Depth } from "../session.js";
 import { useView } from "../stores.js";
 import { COMING_SOON } from "./commands.js";
 import { useBuildFact, useFrameCommands, useFrameFacts, type FrameStatusFact } from "./facts.js";
+import { SampleFill } from "./SampleChip.js";
 import { registerFrameChip } from "./FrameHeader.js";
 import { askToFixText, statusAnnouncement, statusCard, statusChip } from "./status.js";
 import { attachToComposer, useComposerListening } from "../composer/attach.js";
@@ -79,6 +80,7 @@ export function FrameStatus({ frame: f }: { frame: Frame }) {
           )}
           {actions.length > 0 && (
             <div className="a">
+              <SampleFill frame={f} />
               {actions.map((a) => {
                 // Ask to fix (V3-02 design 6): the error goes into the composer, for the designer to send or edit.
                 const ask = status.kind === "crashed" ? () => attachToComposer(askToFixText(f.name, status.message, depth)) : undefined;

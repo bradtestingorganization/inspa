@@ -4,11 +4,7 @@
  */
 import { spawn as nodeSpawn, spawnSync, type ChildProcess, type SpawnOptions } from "node:child_process";
 import type { DetectedProject, PackageManager } from "../detect/index.js";
-import { dataEnv, sampleEnv } from "../data-env.js";
-import { kitEnv } from "../kit-dir.js";
-import { nextEnv } from "../next-root.js";
-import { tsJsxEnv } from "../ts-jsx-env.js";
-import { viteRootEnv } from "../vite-root.js";
+import { appEnv } from "../app-env.js";
 import { killOnExit } from "./cleanup.js";
 import { recordGroup, watchGroup, type GroupLifeline } from "../launcher/owned.js";
 import { candidatePorts } from "./find.js";
@@ -108,6 +104,8 @@ const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
 const BANNERS: readonly RegExp[] = [
   // Vite, React Router, Remix (Vite), Next 13+, Create React App ("Local:"), Astro ("Local" without a colon).
   /\bLocal:?\s+(https?:\/\/[^\s,]+)/,
+  // Create React App 1 and 2, on one address.
+  /You can now view [^\n]* in the browser\.\s+(https?:\/\/[^\s,]+)/,
   // Next 12 and older.
   /started server on \S+,? url: (https?:\/\/[^\s,]+)/,
   // webpack-dev-server 4+ and 3.
@@ -173,7 +171,7 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
   const spawn = opts.spawn ?? nodeSpawn;
   const probe = opts.probe ?? httpProbe;
   const timeoutMs = opts.timeoutMs ?? 60_000;
-  const { command, args } = opts.run
+  let { command, args } = opts.run
     ? { command: opts.run.command, args: [...opts.run.args, ...(opts.args ?? [])] }
     : devCommand(project.packageManager, project.devScript!.name, opts.args);
   const commandLine = [command, ...args].join(" ");
@@ -184,12 +182,12 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
   const before = await Promise.all(watched.map(answers));
   const urls = watched.filter((_, i) => !before[i]);
 
-  // Each adds to the NODE_OPTIONS of the one before.
-  const vite = viteRootEnv(project.dir);
-  const data = { ...vite, ...dataEnv(project.dir, { ...process.env, ...vite }) };
-  const sample = { ...data, ...sampleEnv(project.dir, { ...process.env, ...data }) };
-  const jsx = { ...sample, ...tsJsxEnv(project.dir, { ...process.env, ...sample }) };
-  const next = nextEnv(project.dir, { ...process.env, ...jsx });
+  const app = await appEnv(project.dir, {
+    port: opts.env?.PORT ?? opts.ports?.[0] ?? project.port ?? undefined,
+    script: opts.run ? undefined : project.devScript?.name,
+    say: (text) => opts.onOutput?.(`${text}\n`),
+  });
+  if (app.run) [command, args] = [app.run[0]!, [...app.run.slice(1), ...(opts.args ?? [])]];
   let child: ChildProcess;
   const spawnedAfter = Date.now();
   try {
@@ -199,14 +197,11 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
       // Its own process group, so stop() reaches the package manager, the shell and the server.
       detached: !windows,
       // npm, pnpm and yarn are .cmd shims on Windows, which only a shell can run.
-      shell: windows,
+      shell: windows && !app.run,
       windowsHide: true,
-      // INSPA_KIT_DIR (#713): where inspa's wireframe kit is, for drafts that import it (../kit-dir.ts).
       env: {
         ...process.env,
-        ...kitEnv(),
-        ...jsx,
-        ...next,
+        ...app.env,
         ...SERVER_ENV,
         BROWSER: "none",
         FORCE_COLOR: "0",

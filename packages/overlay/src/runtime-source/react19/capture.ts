@@ -328,7 +328,8 @@ export function installCapture(win: Window): Capture {
   // Their modules read `jsxDEV` off the runtime's exports at every call, so who made a call is told by
   // what each module version was handed when it imported the runtime: a view of the exports whose
   // `jsxDEV` is a wrapper of that version's own. Both are hooked here, before their runtimes load.
-  const isRuntimeId = (id: unknown): boolean => /react[\\/]jsx-dev-runtime(\.js)?\b/.test(String(id)) || /react-jsx-dev-runtime\.development/.test(String(id));
+  const isRuntimeId = (id: unknown): boolean =>
+    /react(?:-experimental)?[\\/]jsx-dev-runtime(\.js)?\b/.test(String(id)) || /react-jsx-dev-runtime\.development/.test(String(id));
   const views = new WeakMap<object, object>();
   /** `exports` as `module` sees it: the same object, except that `jsxDEV` is the wrapper of `module`. */
   const viewOf = (exports: unknown, module: CapturedModule, key: object): unknown => {

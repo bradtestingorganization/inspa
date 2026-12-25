@@ -134,6 +134,7 @@ import {
   type FixtureStore,
   type ProxyFixturesOptions,
 } from "./fixtures.js";
+import { HASH_SCRIPT, hashRouted } from "./hash-routes.js";
 import { createSampleHandler } from "./sample-data.js";
 import { createDataWorker } from "./data-worker.js";
 import { createStateServer, STATE_HEADER, stateIdOf, stripStateParam } from "./states.js";
@@ -264,6 +265,13 @@ export function defaultOverlayDir(): string {
 
 /** The tags the proxy put in the page, as one selector: the client module takes them out again (#1630). */
 export const INJECTED_SELECTOR = `script[src^="${CLIENT_PATH}"], script[src^="${EARLY_PATH}"]`;
+
+/**
+ * First in the early script. React 19 hydrating `<head>` takes a script there for the app's own unless it is marked
+ * `async`, and an app with a script of its own in `<head>` then gets a mismatch. The mark is only for React to see: the
+ * browser decided how to run both tags when it read them. The overlay's tag is in front of the early one, so both are here.
+ */
+const SETTLE_TAGS = `for (const tag of window.document?.querySelectorAll(${JSON.stringify(INJECTED_SELECTOR)}) ?? []) tag.setAttribute("async", "");\n`;
 
 /**
  * Source of the client module served at `CLIENT_PATH`. It does nothing on a page that also loads
@@ -607,6 +615,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
   const sample = createSampleHandler(typeof options.root === "string" && path.isAbsolute(options.root) ? options.root : undefined);
 
   /** The app has shown a page since it was last found stopped. */
+  const hashed = () => typeof options.root === "string" && path.isAbsolute(options.root) && hashRouted(options.root);
   let started = false;
 
   const requestTimeout = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
@@ -667,7 +676,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
         const made = await prototypePage(options.root, asked, await up.text());
         if ("error" in made) return sendText(res, 404, made.error);
         const at = injectionOffset(made.html, true);
-        const tags = early === null ? SCRIPT_TAG : EARLY_TAG + SCRIPT_TAG;
+        const tags = early === null ? SCRIPT_TAG : SCRIPT_TAG + EARLY_TAG;
         sendText(res, 200, typeof at === "number" ? made.html.slice(0, at) + tags + made.html.slice(at) : made.html, "text/html; charset=utf-8");
       };
       page().catch((e: unknown) => sendText(res, 502, `The app isn't answering (${e instanceof Error ? e.message : String(e)}).`));
@@ -676,7 +685,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
     if (url.startsWith(RESERVED_PREFIX)) {
       // DA-1: the data worker and its fixtures (./data-worker.ts); `client.js` tells the overlay about it when there are some.
       if (dataWorker.serve(req, res) || sample.serve(req, res)) return;
-      serveReserved(req, res, options.root, overlayDir, early === null ? null : early + sample.script(), dataWorker.meta());
+      serveReserved(req, res, options.root, overlayDir, early === null ? null : (hashed() ? HASH_SCRIPT : "") + early + sample.script(), dataWorker.meta());
       return;
     }
     // Vite's pre-bundled `react/jsx-dev-runtime`: answered with a module that wraps the real one (./react19/vite-runtime.ts).
@@ -708,6 +717,10 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
     }
 
     const headers = headerMap(req.rawHeaders, (lower) => lower === STATE_HEADER);
+    // The sample person is signed in (./sample-data.ts).
+    const cookie = sample.cookie(req, url);
+    if (cookie !== null) setHeader(headers, "cookie", cookie || undefined);
+    if (sample.fresh()) setHeader(headers, "cache-control", "no-cache");
     const acceptEncoding = req.headers["accept-encoding"];
     if (acceptEncoding !== undefined) setHeader(headers, "accept-encoding", narrowAcceptEncoding(first(acceptEncoding)));
     // A script the proxy may edit (a webpack runtime, ./webpack-runtime.ts) is asked for uncompressed: it is
@@ -744,9 +757,14 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
       if (host !== null && first(req.headers.origin).toLowerCase() === `http://${host}`) setHeader(headers, "origin", undefined);
     }
     const page = req.method === "GET" && FRAME_DESTS.has(first(req.headers["sec-fetch-dest"]));
+    // Its page is behind the `#`, which no server hears of: every page is its start page.
+    if (page && !asked && !/\.\w+$/.test(url.split("?")[0]!) && hashed()) url = `/${url.includes("?") ? url.slice(url.indexOf("?")) : ""}`;
     let upstream: http.ClientRequest | undefined;
     let answered = false;
     let mends = MANIFEST_RETRIES;
+    /** A page that sends someone signed in elsewhere, as a home page may: asked for once more with nobody signed in. */
+    let sent: IncomingMessage | null = null;
+    const signedIn = page && !!cookie && cookie !== first(req.headers.cookie);
     // The browser went away, or its upload broke off: the upstream request goes too.
     res.on("close", () => {
       if (!res.writableEnded) upstream?.destroy();
@@ -795,6 +813,21 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
         sendText(res, 502, `Inspa proxy: could not reach the dev server at ${target} (${why}). Is it still running?\n`);
       });
       asked.on("response", (from) => {
+        if (signedIn && sent === null && (from.statusCode ?? 0) >= 300 && (from.statusCode ?? 0) < 400) {
+          from.resume();
+          sent = Object.assign(Readable.from([]), {
+            statusCode: from.statusCode,
+            statusMessage: from.statusMessage,
+            headers: from.headers,
+            rawHeaders: from.rawHeaders,
+          }) as unknown as IncomingMessage;
+          setHeader(headers, "cookie", req.headers.cookie);
+          return ask(again);
+        }
+        if (sent !== null && from.statusCode !== 200) {
+          from.resume();
+          return answer(sent);
+        }
         const failed = page && mends > 0 && from.statusCode === 500;
         if (!failed && (!chunk || from.statusCode !== 200 || from.headers["content-encoding"])) return answer(from);
         const parts: Buffer[] = [];
@@ -819,6 +852,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
           return;
         }
         const status = up.statusCode ?? 0;
+        if (page) sample.answered(url, status, up.headers.location);
         if (page && status < 300) started = true;
         if (page && !started && again > 0 && (status === 404 || status >= 500)) {
           up.resume();
@@ -853,7 +887,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
             res,
             up,
             target,
-            early === null ? SCRIPT_TAG : EARLY_TAG + SCRIPT_TAG,
+            early === null ? SCRIPT_TAG : SCRIPT_TAG + EARLY_TAG,
             framing(proxyHost(req, port)),
             hop,
             early === null ? null : runtimeEditing,
@@ -888,7 +922,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
   return loadEarlySource(overlayDir).then((source) => {
     // #1632: the same early script points a hot-reload socket that names the dev server's own port at the proxy (./socket.ts).
     // #950: and fires `inspa:hot-update` on the dev server's rebuilds, so the overlay posts a crash again (./hot-update-tap.ts).
-    early = source === null ? null : source + socketRewriteSource(targetUrl) + hotUpdateTapSource();
+    early = source === null ? null : SETTLE_TAGS + source + socketRewriteSource(targetUrl) + hotUpdateTapSource();
     return new Promise<ProxyHandle>((resolve, reject) => {
       server.once("error", reject);
       server.listen(options.port ?? 0, HOST, () => {

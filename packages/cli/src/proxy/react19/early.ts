@@ -2,7 +2,7 @@
  * The early script (#1422): what the local proxy puts in a page before any of the app's scripts,
  * so that click-to-source works on React 19 with no build plugin.
  *
- * It is a classic, parser-blocking `<script src="/__inspa/early.js">`, injected in front of the
+ * It is a classic, parser-blocking `<script src="/__inspa/early.js">`, injected beside the
  * overlay's module script. Module scripts are deferred, so this one runs before React and before
  * the app's first module. Its whole body is `installCapture` from the overlay
  * (packages/overlay/src/runtime-source/react19/capture.ts), called with `window`:
@@ -18,7 +18,7 @@ import path from "node:path";
 /** URL of the early script. Under `/__inspa/`, so the proxy answers it itself. */
 export const EARLY_PATH = "/__inspa/early.js";
 
-/** The tag injected in front of the overlay's. No `async`, no `defer`, no `type="module"`: it must run first. */
+/** The tag injected beside the overlay's. No `async`, no `defer`, no `type="module"`: it must run first. */
 export const EARLY_TAG = `<script src="${EARLY_PATH}"></script>`;
 
 /** The built overlay module that holds `installCapture`, relative to the overlay folder. */

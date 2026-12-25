@@ -3,7 +3,7 @@
  * never in a pull request) and given by the app's proxy (proxy/sample-data.ts) while it is on. It is there at once and
  * needs no agent; with one, `write` has the person's AI replace the made-up words and numbers with ones about this app.
  *
- *   GET  /api/fixtures/sample          -> { on, made, onServer, agent, writtenBy, writing, pages: what each page's requests did, by path }; with `?rows` also `tables`: the records, to change them
+ *   GET  /api/fixtures/sample          -> { on, made, onServer, agent, writtenBy, writing, standIn: what the app runs without, pages: what each page's requests did, by path }; with `?rows` also `tables`: the records, to change them
  *   POST /api/fixtures/sample {}       -> fill: read the app's code (again) and switch it on
  *        { action: "off" }             -> switch it off; what was made and changed is kept
  *        { action: "new" }             -> other made-up records, without the person's changes
@@ -33,6 +33,11 @@ import {
   writeSampleModel,
 } from "@inspa/data/node";
 import { rendersOnServer } from "./data-env.js";
+import { emptyDatabase, fillDatabase, learnTables, withPeople } from "./stand-in/fill.js";
+import { appRoutes } from "./routes/app-routes.js";
+import { findDatabase } from "./stand-in/database.js";
+import { appFolders, standInNote } from "./stand-in/index.js";
+import { forgetSignIn, SIGN_IN_PAGE, samplePassword, signIn, type SignIn, signUp } from "./stand-in/sign-in.js";
 import { sampleReports } from "./proxy/sample-data.js";
 import { bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
 
@@ -51,7 +56,12 @@ interface Writing {
   error?: string;
 }
 
-export function createSampleDataApi(opts: { root: string; agent?: () => AgentAdapter | null }) {
+export function createSampleDataApi(opts: {
+  root: string;
+  agent?: () => AgentAdapter | null;
+  /** Where the app's own server answers. */
+  appUrl?: () => string;
+}) {
   const dir = sampleDirOf(opts.root);
   const read = createSampleReader(dir);
   const status = (rows = false) => ({
@@ -61,9 +71,49 @@ export function createSampleDataApi(opts: { root: string; agent?: () => AgentAda
     agent: agentOf()?.name ?? null,
     writtenBy: read()?.model.writtenBy ?? null,
     writing,
-    pages: sampleReports(opts.root),
+    pages: sampleReports(opts.root, sampleOn(dir)),
+    standIn: standInNote(opts.root),
     ...(rows ? { tables: read()?.sample.tables() ?? [] } : {}),
   });
+  /** How the sample person signed up through the app's own form: the same for as long as the rows are kept. */
+  let joined: SignIn | null = null;
+  /** They came in through its sign-in page: once more after each fill, which empties the sessions too. */
+  let entered = false;
+  /** Put the sample data where the app's own server finds it, and sign its person in. */
+  async function settle(first = false): Promise<void> {
+    const own = !!standInNote(opts.root)?.database;
+    const pages = async (re: RegExp) => {
+      const { routes } = await appRoutes(opts.root).catch(() => ({ routes: [] }));
+      return routes.map((r) => r.path).filter((p) => re.test(p) && SIGN_IN_PAGE.test(p) && !/[:*]/.test(p));
+    };
+    if (entered) joined = null;
+    entered = false;
+    if (first) {
+      joined = null;
+      forgetSignIn(opts.root);
+      await emptyDatabase(opts.root).catch(() => undefined);
+      if (own && opts.appUrl) {
+        joined = await signUp(opts.appUrl(), await pages(/sign-?up|register|join/i)).catch(() => null);
+      }
+    }
+    const password = own && !joined ? await samplePassword(opts.root).catch(() => null) : null;
+    await fillDatabase(opts.root, joined !== null, password?.hash).catch(() => null);
+    // No form to sign up with took them: everyone's password is known, so the first person signs in with it.
+    if (password && opts.appUrl) {
+      const text = (v: unknown) => (typeof v === "string" ? v : undefined);
+      const row = await withPeople(opts.root, async (p) => p?.person()).catch(() => undefined);
+      const [email, username] = [text(row?.email), text(row?.username ?? row?.handle)];
+      joined = await signUp(opts.appUrl(), await pages(/sign-?in|log-?in/i), {
+        password: password.word,
+        ...(email ? { email } : {}),
+        ...(username ? { username } : {}),
+      }).catch(() => null);
+      entered = joined !== null;
+    }
+    // A real database doesn't know the sample person.
+    if (!own && !standInNote(opts.root)?.noDatabase && findDatabase(appFolders(opts.root))) return;
+    await withPeople(opts.root, (people) => signIn(opts.root, people, joined && { ...joined })).catch(() => null);
+  }
   let before: SampleModel | null = null;
   let writing: Writing | null = null;
   let stop: AbortController | null = null;
@@ -139,6 +189,7 @@ export function createSampleDataApi(opts: { root: string; agent?: () => AgentAda
     }
     before = model;
     writeSampleModel(dir, { ...model, edits: {}, written, writtenBy: { agent: agent.name, ...(about ? { about } : {}) } });
+    await settle();
     run.state = "done";
   }
   const halt = () => {
@@ -171,14 +222,20 @@ export function createSampleDataApi(opts: { root: string; agent?: () => AgentAda
     if (body.action === "off") {
       halt();
       setSampleOn(dir, false);
+      forgetSignIn(opts.root);
+      await emptyDatabase(opts.root).catch(() => undefined);
     } else if (body.action === "stop") halt();
     else if (body.action === undefined || body.action === "fill") {
       try {
         // Its own ignore file, so what is made here is in no pull request.
         await ensureScratchDir(path.dirname(path.dirname(dir)));
-        await (filling ??= refreshSampleModel(dir, opts.root).finally(() => {
-          filling = null;
-        }));
+        await (filling ??= learnTables(opts.root)
+          .catch(() => null)
+          .then(() => refreshSampleModel(dir, opts.root))
+          .then(() => settle(!sampleOn(dir)))
+          .finally(() => {
+            filling = null;
+          }));
       } catch {
         if (!model) return refuse(500, "Inspa couldn't read this app's code, so it can't make data for it.");
       }
@@ -206,6 +263,7 @@ export function createSampleDataApi(opts: { root: string; agent?: () => AgentAda
       const { [key]: _, ...others } = model.edits;
       writeSampleModel(dir, { ...model, edits: Object.keys(next).length ? { ...others, [key]: next } : others });
     } else return refuse(400, "Unknown action");
+    if (body.action === "new" || body.action === "back" || body.action === "edit") await settle();
     sendJson(res, 200, { ok: true, ...status() });
     return true;
   };

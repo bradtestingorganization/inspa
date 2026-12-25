@@ -6,6 +6,7 @@
  * client.ts attaches `checkRoute` to popstate / hashchange and a 250 ms interval, and calls
  * `postViewIfChanged` on every overlay frame.
  */
+import { addressOf, appHref } from "../app-url.js";
 import type { OverlayContext } from "../context.js";
 import type { MessageHandlers } from "../features.js";
 import { PROTOCOL_VERSION, isAppPath } from "../protocol.js";
@@ -14,7 +15,7 @@ export type Routes = ReturnType<typeof installRoutes>;
 
 export function installRoutes(ctx: OverlayContext) {
   const { win, post, schedule } = ctx;
-  const href = () => String(win.location?.href ?? "");
+  const href = () => appHref(win);
 
   // ── Pages (#264): tell the parent when the app navigates without a reload ──
   let lastHref = href();
@@ -29,10 +30,10 @@ export function installRoutes(ctx: OverlayContext) {
   function routeGo(data: { path?: unknown; to?: unknown; replace?: unknown }) {
     if (isAppPath(data.path)) {
       const loc = win.location;
-      if (loc && loc.pathname + loc.search + loc.hash !== data.path) {
+      if (loc && href() !== loc.origin + data.path) {
         try {
-          if (data.replace === true) win.history.replaceState(win.history.state, "", data.path);
-          else win.history.pushState(null, "", data.path);
+          if (data.replace === true) win.history.replaceState(win.history.state, "", addressOf(win, data.path));
+          else win.history.pushState(null, "", addressOf(win, data.path));
         } catch {
           return; // not same-origin after all
         }
@@ -53,7 +54,7 @@ export function installRoutes(ctx: OverlayContext) {
     const selected = ctx.selected;
     const r = selected && selected.isConnected ? selected.getBoundingClientRect() : null;
     return {
-      url: String(win.location?.href ?? ""),
+      url: href(),
       scrollX: win.scrollX || 0,
       scrollY: win.scrollY || 0,
       ...(r && r.width > 0 && r.height > 0 ? { selected: { x: r.left, y: r.top, width: r.width, height: r.height } } : {}),

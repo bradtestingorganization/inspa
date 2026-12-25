@@ -353,6 +353,25 @@ describe("installRuntimeStamper: DevTools hook (installed before React)", () => 
     expect(elementOf(button).outerHTML).toBe(before);
   });
 
+  it("leaves the elements of a boundary React has not finished hydrating until the commit that finishes it", () => {
+    install({ root: ROOT });
+    const react = fakeRenderer();
+    const { root, main, pageFiber } = page();
+    const waiting = Object.assign(fiber(13, null), { memoizedState: { dehydrated: {} } });
+    add(main, waiting);
+    react.commit(root);
+    // React's attempt: a second copy of the boundary, whose elements already point at their fibers.
+    const attempt = Object.assign(fiber(13, null), { memoizedState: null, alternate: waiting, return: main });
+    const card = host("section", at("src/Page.tsx", 30, 5), pageFiber);
+    add(attempt, card);
+    stamper!.stamp();
+    expect(stamps(card)).toEqual([null, null, null]);
+
+    main.child!.sibling = attempt;
+    react.commit(root);
+    expect(stamps(card)).toEqual(["src/Page.tsx:30:5", "Page", null]);
+  });
+
   it("walks child and sibling only: a stale return pointer (the other tree) does not cut the walk short", () => {
     install({ root: ROOT });
     const react = fakeRenderer();

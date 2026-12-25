@@ -44,11 +44,7 @@ export function viteRuntimeRequest(url: string): ViteRuntimeRequest | null {
  */
 export function wrapperModule(raw: string): string {
   const from = JSON.stringify(raw);
-  return [
-    `import runtime from ${from};`,
-    `globalThis.__INSPA_R19__?.wrap(runtime, "vite");`,
-    `export default runtime;`,
-    `export * from ${from};`,
-    ``,
-  ].join("\n");
+  return [`import runtime from ${from};`, `globalThis.__INSPA_R19__?.wrap(runtime, "vite");`, `export default runtime;`, `export * from ${from};`, ``].join(
+    "\n",
+  );
 }

@@ -30,6 +30,7 @@ export const ENTRIES = [
   "inspa/dist/proxy/runtime-parser-worker.js",
   "@inspa/core/dist/edit/check-types-worker.js",
   "@inspa/data/dist/register.js",
+  "@inspa/data/dist/sample/index.js", // register-sample.cjs opens it by its path
   "@inspa/data/dist/sample/read-app.js",
   // Its date is the build's identity (reach.ts, `buildIdentity`).
   "inspa/dist/launcher/reach.js",

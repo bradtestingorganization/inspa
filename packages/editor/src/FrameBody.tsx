@@ -23,6 +23,7 @@ import { matchRoute, needsExample } from "./flow/routes.js";
 import { EditorContext, useCommands, useSession, useView, useViewApi } from "./stores.js";
 import { HISTORY_MOVED_EVENT } from "./overlay/useDirectEdit.js";
 import { FrameStatus, useFrameStatusClass, useShowsSnapshot } from "./frames/FrameStatus.js";
+import { SampleOffer } from "./frames/SampleChip.js";
 import { COMING_SOON } from "./frames/commands.js";
 import { useFrameCommands, useFrameFacts } from "./frames/facts.js";
 import { useFrameAura, useFrameHolding, useFrameRipples, useFrameSkeletons } from "./runs/editingFrames.js";
@@ -225,6 +226,7 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
       )}
       {held && <LiveApp key={held} frame={f} src={held} snapshot held onPaint={() => undefined} />}
       {live && !cover && <PageComing frame={f} moving={!!held} />}
+      {f.src && !asks && <SampleOffer frame={f} near={detail === "live"} />}
       {holdBanner && (
         <img
           className="ed-snap ed-snap--hold"

@@ -19,6 +19,21 @@ inspa looks at your project's files to find out what it is and how to start it.
 
 In a repository with several apps, start inspa in the app's folder, or anywhere in the repository to choose one.
 
+## Apps that need a backend
+
+You can open an app whose keys, database or backend aren't on your computer. For what is missing, inspa puts something in its place while the app runs:
+
+| Missing | What the app gets |
+| --- | --- |
+| Settings and keys from a `.env` file | Made-up values of the right kind. Your own values are always used first |
+| Postgres or SQLite | A small database of its own, with your app's tables |
+| Clerk, Supabase, Redis on Upstash | Answers made on your computer |
+| Any other backend | Answers made from the types in your code |
+
+When a page has nothing to show, or asks for a sign-in, press **Fill with sample data** on it. inspa fills the pages with made-up records and signs in a made-up person. All of it is kept in the project's `.inspa` folder, which git ignores.
+
+A made-up key can't reach a real service, so a payment or an email doesn't happen. MySQL, MongoDB, Appwrite and Firebase have nothing in their place yet: pages that read from them on the server stay empty or show an error. The database is a package that is downloaded from npm the first time an app needs it.
+
 ## Styles
 
 Changes by hand are written the way your code already does it:
@@ -58,6 +73,7 @@ Every night inspa is checked against these open-source apps, each at a fixed ver
 | [Excalidraw](https://github.com/excalidraw/excalidraw) (starting it only) | Vite |
 | [TanStack Start basic](https://github.com/TanStack/router) | TanStack Start |
 | [Next.js App Router playground](https://github.com/vercel/next-app-router-playground) | Next.js App Router |
+| [SaaS starter](https://github.com/nextjs/saas-starter) (Postgres, Stripe and a sign-in, none of them there) | Next.js App Router |
 | [Tailwind Next.js blog](https://github.com/timlrx/tailwind-nextjs-starter-blog) | Next.js App Router |
 | [React Hook Form docs](https://github.com/react-hook-form/documentation) | Next.js Pages Router |
 | [Astro with React](https://github.com/withastro/astro) | Astro |

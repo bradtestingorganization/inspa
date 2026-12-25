@@ -226,11 +226,11 @@ describe("Next's own dev files", () => {
 describe("a page the app can't show", () => {
   const frame = { "Sec-Fetch-Dest": "iframe", Accept: "text/html" };
   /** An app that gives each answer in turn, then the last one again. */
-  const appOf = async (answers: ((res: http.ServerResponse) => void)[]) => {
+  const appOf = async (answers: ((res: http.ServerResponse) => void)[], root = "/r") => {
     let asked = 0;
     const app = http.createServer((_req, res) => answers[Math.min(asked++, answers.length - 1)]!(res));
     await new Promise<void>((resolve) => app.listen(0, "127.0.0.1", resolve));
-    const p = await startProxy({ target: `http://127.0.0.1:${(app.address() as AddressInfo).port}`, root: "/r", overlayDir });
+    const p = await startProxy({ target: `http://127.0.0.1:${(app.address() as AddressInfo).port}`, root, overlayDir });
     return {
       url: p.url,
       asked: () => asked,
@@ -262,6 +262,16 @@ describe("a page the app can't show", () => {
     expect(broke.body.toString()).toContain("location.reload()");
     // Asked as a page: a server may answer anything else while its pages are still broken.
     expect(broke.body.toString()).toContain('accept: "text/html"');
+  });
+
+  it("is still answered when the project's folder can't be written to", async () => {
+    // Its folder's place is taken by a file, so none can be made, whoever runs this.
+    const root = path.join(overlayDir, "read-only");
+    mkdirSync(root);
+    writeFileSync(path.join(root, ".inspa"), "");
+    await using app = await appOf([say(200), say(500)], root);
+    await call(app.url, "/", { headers: frame });
+    expect((await call(app.url, "/", { headers: frame })).status).toBe(500);
   });
 });
 

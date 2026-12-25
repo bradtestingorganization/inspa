@@ -8,7 +8,7 @@ import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from "node:chi
 import { createServer } from "node:net";
 import { getFreePort, waitForHttp } from "@inspa/core";
 import { SERVER_ENV, parseReadyBanner } from "../attach/start.js";
-import { kitEnv } from "../kit-dir.js";
+import { appEnv } from "../app-env.js";
 import { ENV_TARGET } from "./env.js";
 import { recordGroup } from "./owned.js";
 
@@ -266,13 +266,18 @@ export function createDevServerManager(options: DevServerManagerOptions): DevSer
       return status;
     }
 
+    const named = options.command ? (options.command[1] === "run" ? options.command[2] : undefined) : (options.script ?? "dev");
+    const app = await appEnv(options.dir, { port, script: named, say: addLine });
+    if (gen !== g) return status;
     const sub = (a: string) => a.replace("{port}", String(port));
     const custom = options.command?.map(sub);
-    const argv = custom ?? devCommand(pm, options.script ?? "dev", (options.args ?? ["--port", "{port}"]).map(sub));
+    const argv = app.run
+      ? [...app.run, "--port", String(port)]
+      : (custom ?? devCommand(pm, options.script ?? "dev", (options.args ?? ["--port", "{port}"]).map(sub)));
     const bin = argv[0] ?? "";
     // npm.cmd and friends need a shell on Windows, also when the launcher names the manager by its full path
     // (a custom command): without one, Node refuses to spawn a .cmd (EINVAL), and a bare `npm` is not found at all.
-    const viaShell = isWindows && (!custom || /\.(cmd|bat)$/i.test(bin) || /^(npm|npx|pnpm|yarn|corepack)$/i.test(bin));
+    const viaShell = isWindows && !app.run && (!custom || /\.(cmd|bat)$/i.test(bin) || /^(npm|npx|pnpm|yarn|corepack)$/i.test(bin));
     // Typed as plain SpawnOptions: with a non-literal `shell`, spawn's stdio overloads don't resolve.
     const spawnOptions: SpawnOptions = {
       cwd: options.dir,
@@ -280,8 +285,7 @@ export function createDevServerManager(options: DevServerManagerOptions): DevSer
       detached: !isWindows,
       shell: viaShell,
       windowsHide: true,
-      // INSPA_KIT_DIR (#713): where inspa's wireframe kit is, for drafts that import it (../kit-dir.ts).
-      env: { ...process.env, ...kitEnv(), FORCE_COLOR: "0", BROWSER: "none", ...SERVER_ENV, PORT: String(port), ...options.env },
+      env: { ...process.env, ...app.env, FORCE_COLOR: "0", BROWSER: "none", ...SERVER_ENV, PORT: String(port), ...options.env },
     };
     const after = Date.now();
     let said = "";
