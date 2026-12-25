@@ -59,7 +59,7 @@ describe("sample data the AI writes", () => {
       { key: "GET api.owners", shape: { type: "array", items: text } },
       { key: "GET pets", shape: { type: "any" } },
     ];
-    const asked = ["/api/owners", "/api/pets", "/api/pets/:id", "/api/pets/undefined", "/api/orders/list"];
+    const asked = ["/api/owners", "/api/pets", "/api/pets/:id", "/api/pets/7", "/api/pets/undefined", "/api/orders/list"];
     const keys = unknownRequests({ shapes } as unknown as SampleModel, asked);
     expect(keys).toEqual(["GET api.pets", "GET api.pets.[id]", "GET api.orders.list"]);
     const learned = Object.fromEntries(keys.map((k) => [k, text]));

@@ -32,7 +32,7 @@ export function unknownRequests(m: SampleModel, asked: readonly string[] = []): 
   for (const said of asked) {
     // Asked with nothing to ask for, or of a service whose answers are known.
     if (/\/(?:undefined|null|NaN)(?:\/|$)|\/(?:rest|auth)\/v1\//.test(said)) continue;
-    const at = said.replace(/:([\w-]+)/g, "[$1]");
+    const at = said.replace(/:([\w-]+)/g, "[$1]").replace(/\/(?:\d+|[\da-f]{24}|[\da-f]{8}-[\da-f-]{27})(?=\/|$)/gi, "/[id]");
     seen.push(at);
     const best = read
       .flatMap((s) => (s.parsed.kind === "rest" ? [{ s, fit: matchEnd(s.parsed.path, at)?.score ?? 0 }] : []))
