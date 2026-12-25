@@ -1,0 +1,26 @@
+# Temporary, never for main: why pnpm calls a lockfile broken on Windows.
+name: tmp-pnpm
+on:
+  push:
+    branches: ["claude/project-thread-1thf8o"]
+permissions:
+  contents: read
+jobs:
+  pnpm:
+    strategy: { fail-fast: false, matrix: { crlf: ["true", "false"] } }
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - shell: bash
+        run: |
+          git config --global core.autocrlf ${{ matrix.crlf }}
+          cd /c && git clone -q https://github.com/shadcn-ui/taxonomy t1 && cd t1
+          grep -c $'\r' pnpm-lock.yaml || true
+          for v in 12.30.1 11 10; do
+            cp -r /c/t1 /c/v$v; cd /c/v$v; echo "== pnpm $v"
+            npx --yes pnpm@$v install --reporter=append-only --ignore-scripts > out.txt 2>&1; echo "exit $?"
+            grep -vE "Progress|deprecated" out.txt | cut -c1-600 | tail -25
+          done
+          exit 0
