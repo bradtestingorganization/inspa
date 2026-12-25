@@ -23,7 +23,7 @@ export type Runner = (
   cmd: { pm: DetectedPackageManager; packages: string[]; cwd: string } | { bin: string; args: string[]; cwd: string; env?: NodeJS.ProcessEnv },
 ) => Promise<string | null>;
 
-const run: Runner = async (cmd) => {
+export const runTool: Runner = async (cmd) => {
   if ("bin" in cmd) {
     const last: string[] = [];
     const done = await spawnLines(cmd.bin, cmd.args, {
@@ -42,7 +42,7 @@ const run: Runner = async (cmd) => {
 };
 
 /** Installs what `root`'s package.json lists, after a change to it landed; resolves with why it failed, or null. */
-export async function installPackages(root: string, install: Runner = run): Promise<string | null> {
+export async function installPackages(root: string, install: Runner = runTool): Promise<string | null> {
   const why = await install({ pm: detectPackageManager(root), packages: [], cwd: root });
   if (!why) restartBundler(root);
   return why;
@@ -159,7 +159,7 @@ export function addPlan(root: string, lib: DesignLibrary): string[] {
 }
 
 /** Copies more of shadcn/ui's parts in with its own tool, which installs what they need. Resolves with the files that are new. */
-export async function addParts(root: string, names: readonly string[], runner: Runner = run): Promise<string[]> {
+export async function addParts(root: string, names: readonly string[], runner: Runner = runTool): Promise<string[]> {
   const folder = shadcnFolder(root);
   if (!folder) throw new LibraryAddError("This project has no shadcn/ui yet. Add the library first.");
   const pm = detectPackageManager(root);
@@ -211,7 +211,7 @@ function sheetsOf(root: string): string[] {
 }
 
 /** Adds the library and makes it what new screens use. Throws {@link LibraryAddError} with nothing changed. */
-export async function addLibrary(root: string, id: string, runner: Runner = run): Promise<{ name: string }> {
+export async function addLibrary(root: string, id: string, runner: Runner = runTool): Promise<{ name: string }> {
   const lib = libraryById(id);
   if (!lib) throw new LibraryAddError("That library isn't one Inspa can add.");
   const pm = detectPackageManager(root);

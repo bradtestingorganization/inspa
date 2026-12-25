@@ -26,6 +26,7 @@ export const ENTRIES = [
   "inspa/dist/index.js",
   "inspa/dist/launcher/routes",
   "inspa/dist/mcp/tools",
+  "inspa/dist/library-bundler-child.js",
   "inspa/dist/proxy/runtime-parser-worker.js",
   "@inspa/core/dist/edit/check-types-worker.js",
   "@inspa/data/dist/register.js",
