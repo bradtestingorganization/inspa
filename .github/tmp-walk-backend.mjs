@@ -55,8 +55,13 @@ await step("open", async () => {
     ).replace(/\s+/g, " ");
     if (now && now.replace(/\d+/g, "#") !== last) say(`  ${now.slice(0, 400)}`);
     last = now.replace(/\d+/g, "#");
+    if (/Copy details for an engineer/.test(now)) {
+      await page.getByRole("button", { name: "Details", exact: true }).first().click({ timeout: 5000 });
+      await sleep(1000);
+      throw new Error(`the setup stopped: ${await page.locator('[data-testid="launcher-setup"]').first().innerText()}`);
+    }
     for (const name of ["Continue without them", "Skip", "Not now", "Continue"]) {
-      const b = page.getByRole("button", { name, exact: true });
+      const b = page.locator('button:not([data-testid="sample-bar"] button)').filter({ hasText: new RegExp(`^${name}$`) });
       if (await b.count().catch(() => 0)) {
         say(`  pressing ${name}`);
         await b

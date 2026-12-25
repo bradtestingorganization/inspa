@@ -9,10 +9,8 @@ permissions:
 jobs:
   walk:
     strategy: { fail-fast: false, matrix: { include: [
-      { n: clerk, repo: Kiranism/next-shadcn-dashboard-starter, script: backend }, { n: mysql, repo: shadcn-ui/taxonomy, script: backend },
-      { n: mongo, repo: adrianhajdin/threads, script: backend }, { n: firebase, repo: ccrsxx/twitter-clone, script: backend },
-      { n: appwrite, repo: adrianhajdin/healthcare, script: backend }, { n: saas, repo: nextjs/saas-starter, script: backend },
-      { n: shadcn, repo: satnaing/shadcn-admin, script: installed } ] } }
+      { n: mysql, repo: shadcn-ui/taxonomy, script: backend }, { n: firebase, repo: ccrsxx/twitter-clone, script: backend },
+      { n: appwrite, repo: adrianhajdin/healthcare, script: backend } ] } }
     runs-on: windows-latest
     timeout-minutes: 60
     env:
@@ -31,6 +29,12 @@ jobs:
           git clone -q https://github.com/${{ matrix.repo }} C:\work\app
           git -C C:\work\app log -1 --oneline
           mkdir C:\pw | Out-Null; Set-Location C:\pw; npm init -y | Out-Null; npm install --no-audit --no-fund playwright-core@1.63.0
+      - name: pnpm by itself
+        if: matrix.n == 'mysql'
+        shell: powershell
+        run: |
+          Copy-Item -Recurse C:\work\app C:\plain; Set-Location C:\plain
+          npx --yes pnpm@latest --version; npx --yes pnpm@latest install --reporter=append-only 2>&1 | Select-Object -Last 60; exit 0
       - name: Walk
         shell: powershell
         run: |
