@@ -795,6 +795,10 @@ describe("the project's own sign-in routes (FR-8, #442)", () => {
     t.signal({ kind: "redirect", from: "/settings", to: "/account/enter?next=%2Fsettings" });
     await t.idle();
     expect(t.status("settings")).toEqual({ kind: "sign-in", from: "/settings", to: "/account/enter?next=%2Fsettings" });
+    // Signed in, the page goes on to another one: it no longer needs a sign-in.
+    t.signal({ kind: "redirect", from: "/settings", to: "/settings/profile", status: 307 });
+    await t.idle();
+    expect(t.status("settings")).toBeUndefined();
     t.close();
   });
 });

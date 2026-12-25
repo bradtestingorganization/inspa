@@ -261,4 +261,14 @@ describe("state thumbnails (FR-3, #1456)", () => {
     const res = await fetch(new URL("/api/frames/invoices/states/nope/thumb.png", server.url).href);
     expect(res.status).toBe(404);
   });
+
+  it("reads the project's files once for all the states of a page", async () => {
+    let reads = 0;
+    const shot = { fingerprint: async () => `v${++reads}`, dataStates: () => null, onDataStates: () => () => {}, peekThumb: async () => png(1, 1) };
+    const own = createStateThumbs({ shots: () => shot as unknown as InspaServer["shots"], events: bus });
+    const page = { id: "a", route: "/a" };
+    await Promise.all(["live", "loading", "request-error", "empty"].map((s) => own.url(page, s)));
+    expect(reads).toBe(1);
+    own.close();
+  });
 });
