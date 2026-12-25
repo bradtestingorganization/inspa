@@ -1,5 +1,5 @@
-/** The editor's side of Home: the other projects its menu switches to, and what is saved to the project's context. */
-import type { AddedContext, ContextInput, EditorCommands, RecentProject } from "@inspa/editor";
+/** The editor's side of Home: the other projects its menu switches to. */
+import type { RecentProject } from "@inspa/editor";
 
 type Fetch = typeof fetch;
 
@@ -35,14 +35,4 @@ export async function loadRecent(current: { name: string | null; root?: string |
     out.push(kind ? { id: p.path, name: p.name, kind } : { id: p.path, name: p.name });
   }
   return out;
-}
-
-export function homeCommands(f: Fetch = (...a) => fetch(...a)): EditorCommands {
-  return {
-    addContext: async (_project, input: ContextInput) => {
-      const r = await call<{ count: number; entry?: AddedContext }>(f, "/api/context", { method: "POST", body: JSON.stringify(input) });
-      window.dispatchEvent(new Event("inspa:context-changed"));
-      return r;
-    },
-  };
 }

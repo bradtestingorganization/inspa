@@ -76,7 +76,8 @@ import { type AgentSetup, agentConnected, useHostComposer } from "./hostComposer
 import { useHostFrameFix } from "./hostFrameFix.js";
 import { panelsCommands } from "./panelsHost.js";
 import { libraryCommands } from "./hostSystem.js";
-import { homeCommands, loadRecent } from "./homeHost.js";
+import { contextCommands } from "./contextHost.js";
+import { loadRecent } from "./homeHost.js";
 import { sourceCommands } from "./hostSource.js";
 import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
 import { useAppStatusFeed } from "./hostAppStatus.js";
@@ -523,7 +524,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
       // Another project opens through Home, fresh: the desktop app asks for the folder in its own dialog, a browser on Home.
       switchProject: (id) => (id ? void toLauncher(id) : void chooseFolder()),
       openFolder: (folder) => (folder?.path ? void toLauncher(folder.path) : void chooseFolder()),
-      ...homeCommands(),
+      context: contextCommands(),
       // The Library, Checks and Comments panels, and Layers' reorder (#741, #548).
       ...panelsCommands(api),
       ...libraryCommands(api, store),

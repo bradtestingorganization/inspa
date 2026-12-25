@@ -46,7 +46,7 @@ export interface BriefInput {
   endpoints: BriefEndpoint[];
   /** What the project is: its name, description and the start of its README. */
   context: string;
-  /** Saved context files (`inspa/context/*`), named so the run reads what is relevant. */
+  /** Saved context files, named so the run reads what is relevant. */
   contextFiles?: string[];
   today: Date;
   /** The second pass: what failed the check. */

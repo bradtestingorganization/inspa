@@ -2,17 +2,37 @@
  * #1216 (DX-5): a pasted link becomes context the agent can read. Every fetch goes to a local fixture server on a free
  * port; credential-shaped strings are built at run time.
  */
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { describeContextFiles, listContextFiles } from "@inspa/core";
+import { deflateRawSync } from "node:zlib";
+import { contextForRun, describeContextFiles } from "@inspa/core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { LINK_UNREAD, addLinkContextIn, contextForRun, draftContextDir, listContextIn, projectContextDir } from "./context-store.js";
+import { createContextStore, LINK_UNREAD, looksSpoken, MAX_CONTEXT_FILE_BYTES } from "./context-store.js";
+import { docxText } from "./docx.js";
 import { capExcerpt, extractReadable, fetchLinkPage, isPrivateAddress } from "./link-fetch.js";
 
 const fakeKey = () => ["sk", "live", "Ab3".repeat(4) + "Zq9".repeat(4) + "x7Y".repeat(4)].join("_");
+
+/** A zip that holds one compressed file, with the fields a reader needs. */
+function zipOf(name: string, text: string): Buffer {
+  const data = deflateRawSync(text);
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0);
+  local.writeUInt16LE(name.length, 26);
+  const entry = Buffer.alloc(46);
+  entry.writeUInt32LE(0x02014b50, 0);
+  entry.writeUInt16LE(8, 10);
+  entry.writeUInt32LE(data.length, 20);
+  entry.writeUInt16LE(name.length, 28);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(1, 10);
+  end.writeUInt32LE(30 + name.length + data.length, 16);
+  return Buffer.concat([local, Buffer.from(name), data, entry, Buffer.from(name), end]);
+}
 
 const ARTICLE = `<!doctype html><html><head><title>Q4 brief &amp; goals</title><style>.x{color:red}</style>
 <script>window.secret = "nope";</script></head><body><nav><a href="/">Home</a> <a href="/about">About</a></nav>
@@ -23,11 +43,14 @@ let server: Server;
 let host: string;
 let base: string;
 let key: string;
+/** Whether /later answers. */
+let ready = false;
 beforeAll(async () => {
   key = fakeKey();
   server = createServer((req, res) => {
     const u = req.url ?? "/";
-    if (u === "/brief") return void res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(ARTICLE);
+    if (u === "/later" && !ready) return void res.writeHead(503).end();
+    if (u === "/brief" || u === "/later") return void res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(ARTICLE);
     if (u === "/secret") {
       return void res.writeHead(200, { "content-type": "text/html" }).end(`<title>Setup</title><p>Use ${key} for staging.</p>`);
     }
@@ -102,67 +125,162 @@ describe("fetchLinkPage", () => {
   });
 });
 
-describe("addLinkContextIn (#1216)", () => {
-  it("writes the URL, the page title, when it was fetched and a readable excerpt", async () => {
-    const dir = projectContextDir(root);
-    const e = await addLinkContextIn(dir, { name: "brief", url: `${base}/brief` }, allow());
-    expect(e).toMatchObject({ name: "brief.link.md", kind: "link", title: "Q4 brief & goals" });
+/** A project and a design of it, as designs.ts lays them out. */
+function design(id = "s1") {
+  const at = path.join(root, ".inspa/worktrees/designs/calmer");
+  mkdirSync(path.join(at, ".inspa/sessions"), { recursive: true });
+  writeFileSync(path.join(at, `.inspa/sessions/${id}.json`), "{}");
+  return at;
+}
+
+const read = (at: string, file: string) => readFileSync(path.join(at, file), "utf8");
+
+describe("a link", () => {
+  it("keeps the address, the page's title and a readable excerpt", async () => {
+    const e = await createContextStore(root).addLink("project", `${base}/brief`, allow());
+    expect(e).toMatchObject({ name: "Q4 brief & goals.link.md", kind: "link", title: "Q4 brief & goals", in: "project", url: `${base}/brief` });
     expect(e.note).toBeUndefined();
-    const body = readFileSync(path.join(dir, e.name), "utf8");
-    expect(body).toMatch(
-      /^# Q4 brief & goals\n\n<http:\/\/127\.0\.0\.1:\d+\/brief>\n\nFetched \d{4}-\d\d-\d\dT[^\n]+\.\n\nQ4 brief\nInvoices should feel calm\.\nOverdue gets one quiet colour\.\n$/,
+    expect(read(root, `.inspa/context/${e.name}`)).toMatch(
+      /^# Q4 brief & goals\n\n<http:\/\/127\.0\.0\.1:\d+\/brief>\n\nFetched \d{4}-[^\n]+\.\n\nQ4 brief\nInvoices should feel calm\.\nOverdue gets one quiet colour\.\n$/,
     );
-    expect(listContextIn(dir)).toEqual([expect.objectContaining({ name: "brief.link.md", title: "Q4 brief & goals" })]);
   });
 
-  it("redacts a credential in the page itself", async () => {
-    const dir = projectContextDir(root);
-    const e = await addLinkContextIn(dir, { name: "setup", url: `${base}/secret` }, allow());
-    const body = readFileSync(path.join(dir, e.name), "utf8");
-    expect(body).not.toContain(key);
-    expect(body).toMatch(/Use .*REDACTED.* for staging\./i);
+  it("says when its page can't be read, and reads it again when it is added again", async () => {
+    const store = createContextStore(root);
+    const e = await store.addLink("project", `${base}/later`, allow());
+    expect(e.note).toBe(LINK_UNREAD);
+    ready = true;
+    await store.addLink("project", `${base}/later`, allow());
+    expect((await store.list()).entries).toEqual([expect.objectContaining({ title: "Q4 brief & goals" })]);
   });
 
-  it("keeps the link with one plain sentence when the page can't be read", async () => {
-    const dir = projectContextDir(root);
-    for (const [name, u, opts] of [
-      ["missing", "/missing", allow()],
-      ["slow", "/slow", { ...allow(), timeoutMs: 200 }],
-      ["image", "/image", allow()],
-    ] as const) {
-      const e = await addLinkContextIn(dir, { name, url: `${base}${u}` }, opts);
-      expect(e).toMatchObject({ name: `${name}.link.md`, title: name, note: LINK_UNREAD });
-      expect(readFileSync(path.join(dir, e.name), "utf8")).toBe(`# ${name}\n\n<${base}${u}>\n\n${LINK_UNREAD}\n`);
-    }
-    expect(listContextIn(dir).map((e) => e.note)).toEqual([LINK_UNREAD, LINK_UNREAD, LINK_UNREAD]);
+  it("takes a credential out of the page, and refuses one in the address before fetching", async () => {
+    const store = createContextStore(root);
+    const e = await store.addLink("project", `${base}/secret`, allow());
+    expect(read(root, `.inspa/context/${e.name}`)).toMatch(/Use .*REDACTED.* for staging\./i);
+    await expect(store.addLink("project", `${base}/brief?access_token=${key}`, allow())).rejects.toThrow(/password, key or token/);
+    await expect(store.addLink("project", "file:///etc/passwd")).rejects.toThrow(/Only web addresses/);
+  });
+});
+
+describe("text and files", () => {
+  it("are kept under the name they came with, out of git, and never outside the folder", async () => {
+    const store = createContextStore(root);
+    const names = [];
+    for (const [name, bytes] of [
+      ["../../etc/Research Notes.PDF", Buffer.from([0x25, 0x50, 0, 1])],
+      ["Ré­férence: page d'accueil.png", Buffer.from([137, 80, 0])],
+      ["Weekly call.vtt", Buffer.from("WEBVTT\n\n00:01.000 --> 00:02.000\nHello")],
+      ["con.txt", Buffer.from("notes")],
+      ["con.txt", Buffer.from("more notes")],
+    ] as const)
+      names.push((await store.addFile("project", name, bytes)).name);
+    expect(names).toEqual(["Research Notes.pdf", "Ré férence page d'accueil.png", "Weekly call.vtt", "con file.md", "con file 2.md"]);
+    expect(readdirSync(root)).toEqual([".inspa"]);
+    expect(read(root, ".inspa/.gitignore")).toContain("*");
+    expect((await store.list()).entries.map((e) => e.kind).sort()).toEqual(["doc", "doc", "file", "picture", "transcript"]);
   });
 
-  it("re-adding the same URL refreshes the excerpt instead of making a -2", async () => {
-    const dir = projectContextDir(root);
-    await addLinkContextIn(dir, { name: "brief", url: `${base}/brief` }, { ...allow(), timeoutMs: 1 });
-    await addLinkContextIn(dir, { name: "brief again", url: `${base}/brief` }, allow());
-    expect(readdirSync(dir)).toEqual(["brief.link.md"]);
-    expect(readFileSync(path.join(dir, "brief.link.md"), "utf8")).toContain("Invoices should feel calm.");
+  it("knows a call transcript from a brief", () => {
+    expect(looksSpoken("Ana: we want calmer invoices.\nBo: agreed.\nAna: and one colour.")).toBe(true);
+    expect(looksSpoken("[00:01:12] Hi\n[00:01:15] Hello\n[00:02:00] So")).toBe(true);
+    expect(looksSpoken("Ana Diaz  0:03\nHi\nBo  0:07\nHello\nAna Diaz  0:12\nSo")).toBe(true);
+    expect(looksSpoken("Audience: owners\nTone: calm\nGoal: get paid")).toBe(false);
   });
 
-  it("refuses a secret in the link's query before fetching", async () => {
-    await expect(addLinkContextIn(projectContextDir(root), { name: "x", url: `${base}/brief?access_token=${key}` }, allow())).rejects.toThrow(
-      /password, key or token/,
-    );
+  it("names pasted text after its first line when it has no name", async () => {
+    const store = createContextStore(root);
+    expect((await store.addText("project", "", "Spring launch brief\nCalm.")).title).toBe("Spring launch brief");
+    expect((await store.addText("project", " ", "Ana: a\nBo: b\nAna: c")).title).toBe("Call transcript");
+  });
+
+  it("saves a Word document as its text", async () => {
+    const xml = "<w:document><w:p><w:r><w:t>Ana: calm &amp; clear</w:t></w:r></w:p><w:p><w:t>Bo: yes</w:t></w:p><w:p><w:t>Ana: good</w:t></w:p></w:document>";
+    const e = await createContextStore(root).addFile("project", "Kickoff.docx", zipOf("word/document.xml", xml));
+    expect(e).toMatchObject({ name: "Kickoff.transcript.md", kind: "transcript" });
+    expect(read(root, `.inspa/context/${e.name}`)).toBe("Ana: calm & clear\nBo: yes\nAna: good");
+    expect(docxText(Buffer.from("not a zip"))).toBeUndefined();
+  });
+
+  it("refuses a credential, an empty file and one that is too big, and writes nothing", async () => {
+    const store = createContextStore(root);
+    await expect(store.addText("project", "Setup", `use ${key}`)).rejects.toThrow(/password, key or token/);
+    await expect(store.addFile("project", "env.json", Buffer.from(`{"k":"${key}"}`))).rejects.toThrow(/password, key or token/);
+    await expect(store.addFile("project", "x.png", Buffer.alloc(0))).rejects.toThrow(/empty/);
+    await expect(store.addFile("project", "x.bin", Buffer.alloc(MAX_CONTEXT_FILE_BYTES + 1))).rejects.toThrow(/too big/);
     expect(readdirSync(root)).toEqual([]);
   });
+});
 
-  it("a run's context lists the excerpt file, for a project and for a draft's own folder", async () => {
-    await addLinkContextIn(projectContextDir(root), { name: "brief", url: `${base}/brief` }, allow());
-    expect(listContextFiles(root)).toEqual(["inspa/context/brief.link.md"]);
-    // The edit prompt (agents' describeContextFiles) names the file; the file the agent then reads holds the excerpt.
-    const prompt = describeContextFiles(listContextFiles(root)).join("\n");
-    expect(prompt).toContain("- inspa/context/brief.link.md");
-    expect(readFileSync(path.join(root, "inspa/context/brief.link.md"), "utf8")).toContain("Overdue gets one quiet colour.");
-    await addLinkContextIn(draftContextDir(root, "moodboard"), { name: "notes", url: `${base}/plain` }, allow());
-    const run = contextForRun(root, "moodboard");
-    expect(run.map((e) => e.path)).toEqual(["inspa/context/brief.link.md", "moodboard/inspa/context/notes.link.md"]);
-    expect(listContextFiles(path.join(root, "moodboard"))).toEqual(["inspa/context/notes.link.md"]);
-    expect(readFileSync(path.join(root, run[1]!.path), "utf8")).toContain("line one\nline two");
+describe("a project's and a design's", () => {
+  it("a design has its own beside the project's, and a piece moves between them", async () => {
+    await expect(createContextStore(root).addText("design", "a", "b")).rejects.toThrow(/Open a design first/);
+    const at = design();
+    const store = createContextStore(at);
+    await store.addText("design", "Only here", "x");
+    await store.addText("project", "Everywhere", "y");
+    expect(readdirSync(path.join(root, ".inspa/sessions/s1/context"))).toEqual(["Only here.md"]);
+    expect((await createContextStore(root).list()).entries.map((e) => e.title)).toEqual(["Everywhere"]);
+
+    await store.addText("project", "Only here", "z");
+    expect(await store.move("design", "Only here.md", "project")).toMatchObject({ name: "Only here 2.md", in: "project" });
+    await store.remove("project", "Only here.md");
+    expect((await store.list()).entries.map((e) => [e.title, e.in])).toEqual(
+      expect.arrayContaining([
+        ["Only here 2", "project"],
+        ["Everywhere", "project"],
+      ]),
+    );
+    for (const name of ["../../../package.json", "gone.md", ""]) await expect(store.remove("project", name)).rejects.toThrow(/isn't there/);
   });
+
+  it("a run reads both in the folder it works in, and what was taken away is gone from there too", async () => {
+    const at = design();
+    const store = createContextStore(at);
+    await store.addText("design", "Kickoff", "Ana: calm\nBo: ok\nAna: great");
+    await store.addText("project", "Voice", "Short sentences.");
+    mkdirSync(path.join(at, "inspa/context"), { recursive: true });
+    writeFileSync(path.join(at, "inspa/context/team-brief.md"), "From the team");
+    // An agent in the background works in a copy of the design.
+    for (const run of [at, path.join(at, ".inspa/worktrees/lane-1")]) {
+      const files = await contextForRun(run);
+      expect(files.map((f) => f.path).slice(0, 2)).toEqual([".inspa/context/this-design/Kickoff.transcript.md", ".inspa/context/Voice.md"]);
+      expect(read(run, files[0]!.path)).toContain("Bo: ok");
+      expect(read(run, ".inspa/.gitignore")).toContain("*");
+    }
+    const prompt = describeContextFiles(await contextForRun(at)).join("\n");
+    expect(prompt).toContain('- .inspa/context/this-design/Kickoff.transcript.md: a call transcript, "Kickoff". It begins: "Ana: calm Bo: ok Ana: great"');
+    expect(prompt).toContain("- inspa/context/team-brief.md");
+
+    await store.remove("design", "Kickoff.transcript.md");
+    expect((await contextForRun(at)).map((f) => f.title)).toEqual(["Voice", "team-brief"]);
+    expect(readdirSync(path.join(at, ".inspa/context/this-design"))).toEqual([]);
+    // In the project itself it is read where it is kept.
+    expect((await contextForRun(root)).map((f) => f.path)).toEqual([".inspa/context/Voice.md"]);
+  });
+});
+
+it("a chat is saved as what was said, and saved again it takes the place of the first", async () => {
+  const store = createContextStore(root);
+  const at = "2026-12-25T10:00:00.000Z";
+  const message = {
+    id: "t1",
+    prompt: "Make the header calmer",
+    status: "done",
+    headline: "Calmer header",
+    summary: "Less color",
+    files: [],
+    steps: [],
+    progress: [],
+    startedAt: at,
+  };
+  const chat = { id: "c0123456789ab", title: "Calmer header", createdAt: at, activeAt: at, pages: [], session: "s1", messages: [message] };
+  type Chat = Parameters<typeof store.addChat>[1];
+  await store.addChat("project", chat as unknown as Chat, "Winter");
+  const e = await store.addChat("project", { ...chat, messages: [message, { ...message, prompt: `Key ${key}` }] } as unknown as Chat, "Winter");
+  expect((await store.list()).entries).toEqual([expect.objectContaining({ kind: "chat", title: "Calmer header" })]);
+  const text = read(root, `.inspa/context/${e.name}`);
+  expect(text).toContain('A chat with Inspa in the design "Winter", last active 2026-12-25.');
+  expect(text).toContain("Designer: Make the header calmer\n\nInspa: Calmer header. Less color");
+  expect(text).not.toContain(key);
 });

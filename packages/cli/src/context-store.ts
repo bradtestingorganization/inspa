@@ -1,391 +1,259 @@
 /**
- * Context storage (#595, master doc › Decisions › Context, Terms › Context, C02 Home "Add context"): the briefs,
- * links, meeting transcripts, docs and files an agent run should know.
+ * Saving context: what the agent should know while it builds. Where it is kept, and how a run reads it, is core's
+ * `context-files.ts`; this writes it. Each piece is one file, called what the person called it, and its kind is read
+ * back from the name:
  *
- * - A project's context is `inspa/context/` in the project ({@link projectContextDir}).
- * - A draft keeps its own context with the draft (#1182, Terms › Draft): a draft is its own folder under the projects
- *   folder (`~/Inspa/<name>`, `projectsRoot()`) with no repo, so its context is `<draft folder>/inspa/context/`
- *   ({@link draftContextDir}). When Make it real links the draft to a repo, {@link moveDraftContextToProject} moves it
- *   into that project's `inspa/context/` and it is gone from the draft (#722).
+ * - `<title>.link.md`: a link's title and address, and a readable excerpt of its page, fetched once
+ *   ({@link addLink}). A page that can't be read keeps the address and {@link LINK_UNREAD}.
+ * - `<title>.transcript.md` and `<title>.md`: pasted text, or a Word document's.
+ * - `<title>.chat.md`: a chat with Inspa, as it was when it was saved.
+ * - `<title>.<ext>`: any other file as it is.
  *
- * How each kind is stored, by name (the kind is read back from the name):
- * - `link`: `<slug>.link.md`, a small Markdown file with the title and the URL. Added from Home it is fetched once
- *   ({@link addLinkContextIn}, #1216): the page's title, when it was fetched and a readable excerpt (credentials
- *   redacted) go below the URL; a page that can't be read keeps the URL and {@link LINK_UNREAD}. Re-adding the same URL
- *   replaces that file.
- * - `transcript`: `<slug>.transcript.md`, the text.
- * - `doc`: `<slug>.md`, the text.
- * - `file`: `<slug>.<ext>`, the uploaded bytes as they are, at most {@link MAX_CONTEXT_FILE_BYTES}.
- *
- * Names are slugged (lower case, `a-z0-9-`), so nothing can escape the context folder; a name already taken gets
- * `-2`, `-3`. Text is checked with core's credential scan ({@link redactString}): a hit is refused with a plain
- * sentence and nothing is written.
+ * A link or a chat that is saved again takes the place of the one before; any other name already taken gets a number.
+ * Text a person adds is checked with core's credential scan: a hit is refused and nothing is written. Words from a web
+ * page or a chat have credentials taken out instead.
  */
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
-import { DESIGN_DIR, redactString } from "@inspa/core";
-import { fetchLinkPage, type LinkFetchOptions, type LinkPage } from "./link-fetch.js";
+import {
+  contextDirs,
+  contextKind,
+  contextNames,
+  contextTitle,
+  COMMITTED_CONTEXT,
+  ensureScratchDir,
+  projectOf,
+  readHead,
+  redactString,
+  writeFileAtomicSync,
+} from "@inspa/core";
+import { type ContextEntrySchema, saidWords } from "@inspa/protocol";
+import type { z } from "zod";
+import { docxText } from "./docx.js";
+import type { PublicChat } from "./thread.js";
+import { fetchLinkPage, type LinkFetchOptions } from "./link-fetch.js";
 
-export const CONTEXT_DIR = "context";
-export const CONTEXT_PATH = `${DESIGN_DIR}/${CONTEXT_DIR}`;
-export const CONTEXT_KINDS = ["file", "link", "transcript", "doc"] as const;
-export type ContextKind = (typeof CONTEXT_KINDS)[number];
-
-/** Largest uploaded file. */
+/** Largest file. */
 export const MAX_CONTEXT_FILE_BYTES = 10 * 1024 * 1024;
-/** Largest pasted transcript or doc, in characters. */
+/** Longest text, in characters. */
 export const MAX_CONTEXT_TEXT = 2 * 1024 * 1024;
-const MAX_SLUG = 60;
+const MAX_NAME = 80;
 
-export type ContextInput =
-  | { kind: "link"; name: string; url: string; page?: LinkPage }
-  | { kind: "transcript" | "doc"; name: string; content: string }
-  | { kind: "file"; name: string; content: Uint8Array };
+export type ContextEntry = z.infer<typeof ContextEntrySchema>;
+/** Whose it is: the design's own, or the whole project's. */
+export type ContextPlace = "design" | "project";
 
-export interface ContextEntry {
-  /** The file's name inside the context folder. */
-  name: string;
-  kind: ContextKind;
-  /** What Home and a run show: the link's title, or the name without its suffix. */
-  title: string;
-  size: number;
-  /** A link whose page couldn't be read: the one plain sentence Home shows ({@link LINK_UNREAD}). */
-  note?: string;
-}
-
-/** What Home's listing carries of one piece of context (#1242): an entry, with a transcript's or doc's excerpt. */
-export interface HomeContextEntry extends ContextEntry {
-  /** The first {@link CONTEXT_EXCERPT_BYTES} of a transcript's or doc's text; never for a file or a link. */
-  excerpt?: string;
-}
-
-/** How much of a transcript or doc Home reads for search. */
-export const CONTEXT_EXCERPT_BYTES = 2048;
-/** How many pieces of context per project or draft carry an excerpt to Home. */
-export const MAX_HOME_CONTEXT = 50;
-
-/** What Home's row and the `.link.md` say when a link's page couldn't be read (DX-5 State). */
-export const LINK_UNREAD = "Couldn't read this page; the agent gets the link only.";
-
-export interface RunContextEntry extends ContextEntry {
-  /** Relative to the project root, POSIX (`inspa/context/brief.md`). */
-  path: string;
-  /** Where it comes from. */
-  from: "project" | "draft";
-}
+export const LINK_UNREAD = "Couldn't read this page, so your agent gets only its address.";
+const SECRET_REFUSAL = "This looks like it contains a password, key or token, so it wasn't saved. Take that out and try again.";
 
 export class ContextError extends Error {
   constructor(
     message: string,
-    readonly code: "invalid" | "too-large" | "secret" | "not-found",
+    readonly code: "invalid" | "too-large" | "secret" | "not-found" | "no-design",
   ) {
     super(message);
   }
 }
 
-export const projectContextDir = (root: string) => path.join(path.resolve(root), DESIGN_DIR, CONTEXT_DIR);
-/**
- * A draft's own context: `<draft folder>/inspa/context/`, where `draftsRoot` is the folder that holds the drafts (the
- * projects folder, `projectsRoot()`) and `draft` the draft's folder name. Callers take `draft` from the drafts listing
- * (`drafts-home.ts` `isDraft`), so it is never a path.
- */
-export const draftContextDir = (draftsRoot: string, draft: string) => projectContextDir(path.join(path.resolve(draftsRoot), draft));
-
-/** `Q3 Brief (final).pdf` → `q3-brief-final`. Never empty, never a path. */
-export function contextSlug(name: string): string {
-  const s = name
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, MAX_SLUG)
-    .replace(/-+$/g, "");
-  return s || "context";
+/** A title as a file name every system takes: never empty, never a path. */
+export function contextFileName(title: string): string {
+  const name = title
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{N}\p{M} _()&+,'-]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_NAME)
+    .trim();
+  // Windows keeps these for itself.
+  if (/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name)) return `${name} file`;
+  return name || "Untitled";
 }
 
-/** The uploaded file's extension, safe: `.pdf`, `.png`; none when it has no plain one. */
-function fileExt(name: string): string {
-  const ext = path.extname(path.basename(name.replace(/\\/g, "/"))).toLowerCase();
-  return /^\.[a-z0-9]{1,10}$/.test(ext) ? ext : "";
-}
+const baseName = (name: string) => name.replace(/\\/g, "/").split("/").pop()!;
+const hasSecret = (text: string) => redactString(text) !== text;
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
-function stem(name: string): string {
-  const base = path.basename(name.replace(/\\/g, "/"));
-  const ext = path.extname(base);
-  return ext ? base.slice(0, -ext.length) : base;
-}
-
-export function kindOf(file: string): ContextKind {
-  if (file.endsWith(".link.md")) return "link";
-  if (file.endsWith(".transcript.md")) return "transcript";
-  if (file.endsWith(".md")) return "doc";
-  return "file";
-}
-
-function hasSecret(text: string): boolean {
-  return redactString(text) !== text;
-}
-
-const SECRET_REFUSAL = "This looks like it contains a password, key or token, so it wasn't saved. Remove it and try again.";
-
-function freeName(dir: string, slug: string, suffix: string): string {
+function freeName(dir: string, title: string, suffix: string): string {
   for (let n = 1; ; n++) {
-    const name = `${n === 1 ? slug : `${slug}-${n}`}${suffix}`;
+    const name = `${n === 1 ? title : `${title} ${n}`}${suffix}`;
     if (!existsSync(path.join(dir, name))) return name;
   }
 }
 
-function writeInto(dir: string, name: string, data: string | Uint8Array): void {
-  const file = path.join(dir, name);
-  // Belt and braces: the slug cannot hold a separator, but the target must still be inside the folder.
-  if (path.dirname(file) !== dir) throw new ContextError("That name can't be used.", "invalid");
-  mkdirSync(dir, { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  try {
-    writeFileSync(tmp, data);
-    renameSync(tmp, file);
-  } catch (e) {
-    rmSync(tmp, { force: true });
-    throw e;
-  }
+/** The file in `dir` ending in `suffix` with `line` near its top. */
+function fileWith(dir: string, suffix: string, line: string): string | undefined {
+  if (!existsSync(dir)) return undefined;
+  return readdirSync(dir)
+    .filter((n) => n.endsWith(suffix))
+    .find((n) => readHead(path.join(dir, n), 8192).split("\n", 6).includes(line));
 }
 
-function linkFile(title: string, url: string, page?: LinkPage): string {
-  const head = `# ${title.replace(/[\r\n]+/g, " ").trim()}\n\n<${url}>\n`;
-  if (!page) return head;
-  if (!page.ok) return `${head}\n${LINK_UNREAD}\n`;
-  // The excerpt is the page's words, not the designer's: credentials in it are redacted, never refused.
-  return `${head}\nFetched ${page.fetchedAt}.\n\n${redactString(page.text)}\n`;
-}
-
-/** The `.link.md` in `dir` that already holds `url` (re-adding a link refreshes it). */
-function linkFileFor(dir: string, url: string): string | undefined {
-  let names: string[];
-  try {
-    names = readdirSync(dir)
-      .filter((n) => n.endsWith(".link.md"))
-      .sort();
-  } catch {
-    return undefined;
-  }
-  const line = `<${url}>`;
-  return names.find((n) => {
-    try {
-      return readFileSync(path.join(dir, n), "utf8").split("\n", 4).includes(line);
-    } catch {
-      return false;
-    }
-  });
-}
-
-function checkUrl(url: string): string {
+function checkUrl(given: string): string {
   let u: URL;
   try {
-    u = new URL(url);
+    u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(given.trim()) ? given.trim() : `https://${given.trim()}`);
   } catch {
-    throw new ContextError("That isn't a link inspa can open. Paste a full web address.", "invalid");
+    throw new ContextError("That isn't a web address. Copy it from your browser and paste it here.", "invalid");
   }
-  if (u.protocol !== "https:" && u.protocol !== "http:") throw new ContextError("Only web links (http or https) can be added.", "invalid");
-  if (u.username || u.password) throw new ContextError(SECRET_REFUSAL, "secret");
+  if (u.protocol !== "https:" && u.protocol !== "http:") throw new ContextError("Only web addresses can be added.", "invalid");
+  // Only the query is scanned: a path segment such as a Google Docs id is long and mixed-case but not a secret.
+  if (u.username || u.password || hasSecret(u.search)) throw new ContextError(SECRET_REFUSAL, "secret");
   return u.toString();
 }
 
-/** Adds one piece of context to a context folder; answers its entry. */
-export function addContextIn(dir: string, input: ContextInput): ContextEntry {
-  const abs = path.resolve(dir);
-  const title = typeof input.name === "string" ? input.name.replace(/\s+/g, " ").trim() : "";
-  if (!title) throw new ContextError("Context needs a name.", "invalid");
-  if (input.kind === "link") {
-    const url = checkUrl(input.url);
-    // Only the query is scanned: a path segment such as a Google Docs id is long and mixed-case but not a secret.
-    if (hasSecret(new URL(url).search) || hasSecret(title)) throw new ContextError(SECRET_REFUSAL, "secret");
-    const page = input.page;
-    // A fetched page's own title wins; the designer's name stays the file's name.
-    const shown = page?.ok && page.title ? redactString(page.title).replace(/\s+/g, " ").trim() || title : title;
-    const name = linkFileFor(abs, url) ?? freeName(abs, contextSlug(title), ".link.md");
-    const body = linkFile(shown, url, page);
-    writeInto(abs, name, body);
-    return { name, kind: "link", title: shown, size: Buffer.byteLength(body), ...(page && !page.ok ? { note: LINK_UNREAD } : {}) };
+/** Lines say when they were said ("[00:01:12] …", "Ana  0:32"), or the same person speaks again ("Ana: …"). */
+export function looksSpoken(text: string): boolean {
+  const lines = text.split("\n", 400).map((l) => l.trim());
+  if (lines.filter((l) => /^(\p{L}[\p{L}\p{N} .'-]{0,40}\s)?[[(]?\d{1,2}:\d{2}(:\d{2})?\b/u.test(l)).length >= 3) return true;
+  const who = lines.flatMap((l) => /^(\p{L}[\p{L}\p{N} .'-]{0,40}):\s/u.exec(l)?.[1] ?? []);
+  return who.length >= 3 && new Set(who).size < who.length;
+}
+
+/** The context of the folder a daemon works in: its project's, and its design's own when it is one. */
+export function createContextStore(root: string) {
+  const { project } = projectOf(root);
+
+  async function dirOf(place: ContextPlace): Promise<string> {
+    const dirs = await contextDirs(root);
+    const dir = dirs[place];
+    if (!dir) throw new ContextError("Open a design first, or save it for the whole project.", "no-design");
+    return dir;
   }
-  if (input.kind === "transcript" || input.kind === "doc") {
-    if (typeof input.content !== "string") throw new ContextError("Context text is missing.", "invalid");
-    if (input.content.length > MAX_CONTEXT_TEXT) throw new ContextError("That text is too long to add as context.", "too-large");
-    if (hasSecret(input.content) || hasSecret(title)) throw new ContextError(SECRET_REFUSAL, "secret");
-    const name = freeName(abs, contextSlug(stem(title)), input.kind === "transcript" ? ".transcript.md" : ".md");
-    writeInto(abs, name, input.content);
-    return { name, kind: input.kind, title: stem(title), size: Buffer.byteLength(input.content) };
+
+  const entry = (dir: string, name: string, at: ContextEntry["in"]): ContextEntry => {
+    const kind = contextKind(name);
+    const head = kind === "link" ? readHead(path.join(dir, name), 8192).split("\n", 6) : [];
+    const url = head.map((l) => /^<(https?:\/\/.+)>$/.exec(l)?.[1]).find(Boolean);
+    return {
+      name,
+      kind,
+      title: contextTitle(dir, name),
+      in: at,
+      size: statSync(path.join(dir, name)).size,
+      ...(url ? { url } : {}),
+      ...(head.includes(LINK_UNREAD) ? { note: LINK_UNREAD } : {}),
+    };
+  };
+
+  async function write(place: ContextPlace, pick: (dir: string) => string, data: string | Uint8Array): Promise<ContextEntry> {
+    const dir = await dirOf(place);
+    // `.inspa/` ignores itself in git: nothing here is ever committed.
+    await ensureScratchDir(project);
+    mkdirSync(dir, { recursive: true });
+    const name = pick(dir);
+    writeFileAtomicSync(path.join(dir, name), data);
+    return entry(dir, name, place);
   }
-  if (input.kind === "file") {
-    const bytes = input.content;
-    if (!(bytes instanceof Uint8Array)) throw new ContextError("The file is missing.", "invalid");
-    if (bytes.byteLength > MAX_CONTEXT_FILE_BYTES) {
-      throw new ContextError(`That file is too big to add as context (the most is ${MAX_CONTEXT_FILE_BYTES / 1024 / 1024} MB).`, "too-large");
-    }
-    if (hasSecret(title)) throw new ContextError(SECRET_REFUSAL, "secret");
-    const ext = fileExt(title);
-    // Text uploads are scanned like pasted text; binary ones (no NUL-free UTF-8) are kept as they are.
-    const asText = Buffer.from(bytes).toString("utf8");
-    if (!asText.includes("\u0000") && !asText.includes("�") && hasSecret(asText)) throw new ContextError(SECRET_REFUSAL, "secret");
-    // A `.md` upload is a doc; keep every other extension, and never let one read as a link or transcript.
-    const name = freeName(abs, contextSlug(stem(title)), ext || ".bin");
-    writeInto(abs, name, bytes);
-    return { name, kind: kindOf(name), title: stem(title), size: bytes.byteLength };
+
+  /** A piece of context by its name; a name is never a path. */
+  async function find(place: ContextEntry["in"], name: string): Promise<{ dir: string; file: string }> {
+    const dir = place === "code" ? path.join(path.resolve(root), COMMITTED_CONTEXT) : await dirOf(place);
+    if (!(await contextNames(dir)).includes(name)) throw new ContextError("That isn't there any more.", "not-found");
+    return { dir, file: path.join(dir, name) };
   }
-  throw new ContextError("Context is a file, a link, a transcript or a doc.", "invalid");
-}
 
-/**
- * Adds a link and fetches its page once (#1216): checked like {@link addContextIn} first, so a refused link is never
- * fetched; then the excerpt (or {@link LINK_UNREAD}) is written with it.
- */
-export async function addLinkContextIn(dir: string, input: { name: string; url: string }, opts?: LinkFetchOptions): Promise<ContextEntry> {
-  const title = typeof input.name === "string" ? input.name.replace(/\s+/g, " ").trim() : "";
-  if (!title) throw new ContextError("Context needs a name.", "invalid");
-  const url = checkUrl(input.url);
-  if (hasSecret(new URL(url).search) || hasSecret(title)) throw new ContextError(SECRET_REFUSAL, "secret");
-  const page = await fetchLinkPage(url, opts);
-  return addContextIn(dir, { kind: "link", name: title, url, page });
-}
-
-function titleOf(dir: string, name: string, kind: ContextKind): string {
-  if (kind === "link") {
-    try {
-      const first = readFileSync(path.join(dir, name), "utf8").split("\n", 1)[0] ?? "";
-      if (first.startsWith("# ")) return first.slice(2).trim();
-    } catch {
-      /* fall through to the name */
-    }
-    return name.slice(0, -".link.md".length);
+  async function addText(place: ContextPlace, title: string, text: string): Promise<ContextEntry> {
+    if (!text.trim()) throw new ContextError("There is no text to save.", "invalid");
+    if (text.length > MAX_CONTEXT_TEXT) throw new ContextError("That text is too long. The most is about 2 million letters.", "too-large");
+    if (hasSecret(text) || hasSecret(title)) throw new ContextError(SECRET_REFUSAL, "secret");
+    const said = looksSpoken(text);
+    const name = contextFileName(title.trim() || (said ? "Call transcript" : oneLine(text.trim().split("\n", 1)[0]!).slice(0, 50)));
+    return write(place, (dir) => freeName(dir, name, said ? ".transcript.md" : ".md"), text);
   }
-  if (kind === "transcript") return name.slice(0, -".transcript.md".length);
-  return stem(name);
+
+  return {
+    /** Where something goes when nobody says: the open design, or the project when none is open. */
+    async usual(): Promise<ContextPlace> {
+      return (await contextDirs(root)).design ? "design" : "project";
+    },
+
+    async list(): Promise<{ entries: ContextEntry[]; design: boolean }> {
+      const dirs = await contextDirs(root);
+      const all = async (dir: string | undefined, at: ContextEntry["in"]) =>
+        dir
+          ? (await contextNames(dir))
+              .map((name) => ({ name, at: statSync(path.join(dir, name)).mtimeMs }))
+              .sort((a, b) => b.at - a.at)
+              .map(({ name }) => entry(dir, name, at))
+          : [];
+      const entries = [
+        ...(await all(dirs.design, "design")),
+        ...(await all(dirs.project, "project")),
+        ...(await all(path.join(path.resolve(root), COMMITTED_CONTEXT), "code")),
+      ];
+      return { entries, design: !!dirs.design };
+    },
+
+    addText,
+
+    /** Its page is read once, now. A refused address is never fetched. */
+    async addLink(place: ContextPlace, given: string, opts?: LinkFetchOptions): Promise<ContextEntry> {
+      const url = checkUrl(given);
+      await dirOf(place);
+      const page = await fetchLinkPage(url, opts);
+      const { hostname, pathname } = new URL(url);
+      const title = (page.ok && oneLine(redactString(page.title))) || `${hostname.replace(/^www\./, "")}${pathname.length > 1 ? pathname : ""}`;
+      const said = page.ok ? `Fetched ${page.fetchedAt}.\n\n${redactString(page.text)}` : LINK_UNREAD;
+      return write(
+        place,
+        (dir) => fileWith(dir, ".link.md", `<${url}>`) ?? freeName(dir, contextFileName(title), ".link.md"),
+        `# ${title}\n\n<${url}>\n\n${said}\n`,
+      );
+    },
+
+    async addFile(place: ContextPlace, given: string, bytes: Uint8Array): Promise<ContextEntry> {
+      if (!bytes.byteLength) throw new ContextError("That file is empty.", "invalid");
+      if (bytes.byteLength > MAX_CONTEXT_FILE_BYTES)
+        throw new ContextError(`That file is too big. The most is ${MAX_CONTEXT_FILE_BYTES / 1024 / 1024} MB.`, "too-large");
+      const file = baseName(given);
+      const ext = /\.[a-z0-9]{1,10}$/i.exec(file)?.[0].toLowerCase() ?? "";
+      const title = ext ? file.slice(0, -ext.length) : file;
+      const doc = ext === ".docx" ? docxText(bytes) : undefined;
+      if (doc) return addText(place, title, doc);
+      // Text is checked like pasted text; anything else is kept as it is.
+      const text = Buffer.from(bytes).toString("utf8");
+      const isText = !text.includes("\u0000") && !text.includes("\uFFFD");
+      if (isText && [".md", ".txt", ""].includes(ext)) return addText(place, title, text);
+      if (hasSecret(file) || (isText && hasSecret(text))) throw new ContextError(SECRET_REFUSAL, "secret");
+      return write(place, (dir) => freeName(dir, contextFileName(title), ext || ".bin"), bytes);
+    },
+
+    /** What was said in a chat, so other designs and later chats can build on it. */
+    async addChat(place: ContextPlace, chat: PublicChat, design?: string): Promise<ContextEntry> {
+      if (!chat.messages.length) throw new ContextError("Nothing was said in that chat yet.", "invalid");
+      const said = chat.messages.flatMap((m) => [
+        `Designer: ${saidWords(m.prompt)}${m.images?.length ? " [with a picture]" : ""}`,
+        ...(m.questions ?? []).flatMap((q) => [`Inspa asked: ${q.text}`, ...(q.answer ? [`Designer: ${q.answer}`] : [])]),
+        ...(m.headline || m.summary ? [`Inspa: ${[m.headline, m.summary].filter(Boolean).join(". ")}`] : []),
+        ...(m.kept ? [`The designer kept version ${m.kept.toUpperCase()}.`] : []),
+      ]);
+      const mark = `<!-- chat ${chat.id} of ${chat.session ?? "the project"} -->`;
+      const title = oneLine(redactString(chat.title));
+      const from = `A chat with Inspa${design ? ` in the design "${oneLine(design)}"` : ""}, last active ${chat.activeAt.slice(0, 10)}.`;
+      return write(
+        place,
+        (dir) => fileWith(dir, ".chat.md", mark) ?? freeName(dir, contextFileName(title), ".chat.md"),
+        `# ${title}\n\n${mark}\n\n${from}\n\n${redactString(said.join("\n\n"))}\n`,
+      );
+    },
+
+    async move(from: ContextPlace, name: string, to: ContextPlace): Promise<ContextEntry> {
+      const { dir, file } = await find(from, name);
+      const dest = await dirOf(to);
+      if (dest === dir) return entry(dir, name, from);
+      mkdirSync(dest, { recursive: true });
+      const suffix = /(\.(link|chat|transcript)\.md|\.[a-z0-9]{1,10})$/i.exec(name)?.[0] ?? "";
+      const now = freeName(dest, name.slice(0, name.length - suffix.length), suffix);
+      renameSync(file, path.join(dest, now));
+      return entry(dest, now, to);
+    },
+
+    async remove(place: ContextPlace, name: string): Promise<void> {
+      rmSync((await find(place, name)).file);
+    },
+
+    async read(place: ContextEntry["in"], name: string): Promise<Buffer> {
+      return readFileSync((await find(place, name)).file);
+    },
+  };
 }
-
-function unread(dir: string, name: string): boolean {
-  try {
-    return readFileSync(path.join(dir, name), "utf8").split("\n", 6).includes(LINK_UNREAD);
-  } catch {
-    return false;
-  }
-}
-
-/** The context in one folder, by name. A missing folder is no context. */
-export function listContextIn(dir: string): ContextEntry[] {
-  const abs = path.resolve(dir);
-  let names: string[];
-  try {
-    names = readdirSync(abs);
-  } catch {
-    return [];
-  }
-  return names
-    .filter((n) => !n.startsWith(".") && !n.endsWith(".tmp"))
-    .filter((n) => {
-      try {
-        return statSync(path.join(abs, n)).isFile();
-      } catch {
-        return false;
-      }
-    })
-    .sort()
-    .map((name) => {
-      const kind = kindOf(name);
-      const entry: ContextEntry = { name, kind, title: titleOf(abs, name, kind), size: statSync(path.join(abs, name)).size };
-      if (kind === "link" && unread(abs, name)) entry.note = LINK_UNREAD;
-      return entry;
-    });
-}
-
-/** Reads the start of `file` into `buf`; answers how many bytes (0 for a file that can't be read). */
-function readHead(file: string, buf: Buffer): number {
-  let fd: number | undefined;
-  try {
-    fd = openSync(file, "r");
-    return readSync(fd, buf, 0, buf.length, 0);
-  } catch {
-    return 0;
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
-}
-
-/**
- * The first {@link CONTEXT_EXCERPT_BYTES} of a text file as plain text: whitespace folded, a cut character at the end
- * dropped. Reads only that much of the file.
- */
-export function contextExcerpt(file: string): string {
-  const buf = Buffer.alloc(CONTEXT_EXCERPT_BYTES);
-  const n = readHead(file, buf);
-  let text = buf.subarray(0, n).toString("utf8");
-  // A multi-byte character cut by the bound decodes as U+FFFD at the very end: drop it.
-  if (n === CONTEXT_EXCERPT_BYTES) text = text.replace(/\uFFFD+$/, "");
-  return text.replace(/\s+/g, " ").trim().slice(0, CONTEXT_EXCERPT_BYTES);
-}
-
-/**
- * Context for Home's listing and search (#1242): the folder's entries (all of them, so counts stay true), the first
- * {@link MAX_HOME_CONTEXT} by name with a transcript's or doc's excerpt. An uploaded file (even a `.txt`) or a link
- * gives its name only: Home never gets a file body.
- */
-export function listContextForHome(dir: string, entries: ContextEntry[] = listContextIn(dir)): HomeContextEntry[] {
-  const abs = path.resolve(dir);
-  return entries.map((e, i) =>
-    i < MAX_HOME_CONTEXT && (e.kind === "transcript" || e.kind === "doc") ? { ...e, excerpt: contextExcerpt(path.join(abs, e.name)) } : e,
-  );
-}
-
-/** Removes one piece of context by its name in the folder. */
-export function removeContextIn(dir: string, name: string): void {
-  const abs = path.resolve(dir);
-  const file = path.join(abs, name);
-  if (typeof name !== "string" || !name || path.dirname(file) !== abs || name.startsWith(".")) {
-    throw new ContextError("That context isn't there.", "not-found");
-  }
-  if (!existsSync(file) || !statSync(file).isFile()) throw new ContextError("That context isn't there.", "not-found");
-  rmSync(file);
-}
-
-export const addContext = (root: string, input: ContextInput) => addContextIn(projectContextDir(root), input);
-export const listContext = (root: string) => listContextIn(projectContextDir(root));
-export const removeContext = (root: string, name: string) => removeContextIn(projectContextDir(root), name);
-
-export const addDraftContext = (root: string, draft: string, input: ContextInput) => addContextIn(draftContextDir(root, draft), input);
-export const listDraftContext = (root: string, draft: string) => listContextIn(draftContextDir(root, draft));
-
-/**
- * Make it real (#595 AC 3, #722): the draft's context (`from` is the folder that holds the drafts) moves into
- * `toRoot`'s `inspa/context/`. A name already taken there gets `-2`. Answers the moved entries, by their new names.
- */
-export function moveDraftContextToProject(from: string, draft: string, toRoot: string): ContextEntry[] {
-  const src = draftContextDir(from, draft);
-  const dest = projectContextDir(toRoot);
-  const moved: ContextEntry[] = [];
-  for (const e of listContextIn(src)) {
-    const ext = e.kind === "link" ? ".link.md" : e.kind === "transcript" ? ".transcript.md" : path.extname(e.name);
-    const base = e.name.slice(0, e.name.length - ext.length);
-    const name = freeName(dest, base, ext);
-    mkdirSync(dest, { recursive: true });
-    const data = readFileSync(path.join(src, e.name));
-    writeInto(dest, name, data);
-    rmSync(path.join(src, e.name));
-    moved.push({ ...e, name });
-  }
-  rmSync(src, { recursive: true, force: true });
-  return moved;
-}
-
-/**
- * What a run reads (#595, for engine's prompt wiring on #314): the project's context, plus the draft's own when a
- * draft is given. Paths are relative to `root`, so a run can list the context it used.
- */
-export function contextForRun(root: string, draft?: string): RunContextEntry[] {
-  const project = listContext(root).map((e) => ({ ...e, path: `${CONTEXT_PATH}/${e.name}`, from: "project" as const }));
-  if (!draft) return project;
-  const rel = path.relative(path.resolve(root), draftContextDir(root, draft)).split(path.sep).join("/");
-  const own = listDraftContext(root, draft).map((e) => ({ ...e, path: `${rel}/${e.name}`, from: "draft" as const }));
-  return [...project, ...own];
-}
-
-/** Context count for a project, as Home shows "Context · N". */
-export const contextCount = (root: string) => listContext(root).length;

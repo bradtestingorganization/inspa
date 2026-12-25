@@ -11,10 +11,11 @@ import type { PrototypeDoc } from "@inspa/protocol";
 import { partsOf, readPrototypeDoc } from "../draft-prototype.js";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { saidWords } from "@inspa/protocol";
 import { configuredBaseBranch } from "../compare-base.js";
+import { copyDesignContext, designContextDir } from "../context-files.js";
 import { DRAFTS_PATH } from "../design-workspace.js";
 import { repoPaths } from "../edit/git.js";
 import { slugify } from "../naming.js";
@@ -174,7 +175,10 @@ export async function createDesign(root: string, opts: { name: string; from?: Se
     const appDir = path.join(worktree, prefix);
     await prepareDesign(root, appDir, worktree);
     await copyLayout(opts.from?.root ?? root, appDir);
-    return opts.from ? await copyDesign(opts.from, appDir, { name, design }) : await createSession(appDir, { name, design });
+    if (!opts.from) return await createSession(appDir, { name, design });
+    const copy = await copyDesign(opts.from, appDir, { name, design });
+    await copyDesignContext(root, opts.from.id, copy.id);
+    return copy;
   } catch (e) {
     await removeWorktree(root, worktree).catch(() => undefined);
     await git(root, ["branch", "-D", design.branch]);
@@ -237,6 +241,7 @@ export async function removeDesign(root: string, s: Session): Promise<void> {
   const refs = lines((await git(root, ["for-each-ref", "--format=%(refname)", "refs/inspa"])).out);
   for (const ref of refs) if (ref.includes(s.id)) await git(root, ["update-ref", "-d", ref]);
   await git(root, ["branch", "-D", s.design!.branch]);
+  await rm(designContextDir(root, s.id), { recursive: true, force: true });
   if (left)
     throw new DesignError("failed", `The design is deleted, but another program still uses its folder, so delete ${worktree} yourself: ${left.message}`);
 }

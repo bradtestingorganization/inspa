@@ -17,7 +17,19 @@ import type { Depth } from "./session.js";
 export type Popover = "menu" | "project-menu" | "project" | "status" | "designs" | "zoom" | "more" | "export" | "share";
 
 /** A sheet (master doc › E12 SF-1): one at a time, over the canvas. */
-export type SheetId = "shortcuts" | "settings" | "help" | "home" | "handoff" | "new-design" | "new-prototype" | "put-in" | "compare" | "route" | "preview";
+export type SheetId =
+  | "shortcuts"
+  | "settings"
+  | "help"
+  | "home"
+  | "handoff"
+  | "new-design"
+  | "new-prototype"
+  | "put-in"
+  | "context"
+  | "compare"
+  | "route"
+  | "preview";
 
 /** The Settings sheet's sections (C10); a host adds its own by id (EditorProps.settingsSections). */
 const CONNECTORS_KEY = "inspa:show-connectors";

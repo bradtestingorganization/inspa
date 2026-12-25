@@ -12,6 +12,7 @@ import { matchRoute, needsExample } from "../flow/routes.js";
 import { isUndone } from "../history/restore.js";
 import { OverlayContext } from "../overlay/selection.js";
 import { drawnIn } from "../scene/message.js";
+import { keepPicture } from "../context/context.js";
 import { useCommands, useDoc, useSession } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
 
@@ -163,6 +164,21 @@ function Words({ text }: { text: string }) {
   );
 }
 
+/** A picture sent with a message: that message's alone, until it is kept for the ones after it. */
+function SentPicture({ url, name }: { url: string; name?: string }) {
+  const { context } = useCommands();
+  return (
+    <span className="ed-sent">
+      <img src={url} alt={name ?? "Attached picture"} />
+      {context && (
+        <button type="button" data-testid="keep-picture" onClick={() => void keepPicture(context, url, name)}>
+          Save as context
+        </button>
+      )}
+    </span>
+  );
+}
+
 export function ChatEntry({ item, commands, last = false }: { item: ChatItem; commands: RunsCommands; last?: boolean }) {
   const { message: m, run } = item;
   const waits = !!run && needsYou(run);
@@ -178,7 +194,7 @@ export function ChatEntry({ item, commands, last = false }: { item: ChatItem; co
   return (
     <article className="ed-entry" data-testid="chat-entry" data-status={waits ? "waiting" : working ? "working" : (run?.state ?? m?.status)} data-run={run?.id}>
       <div className="ed-you" data-testid="chat-said">
-        {m?.images?.map((i) => i.url && i.name !== "drawing.png" && <img key={i.ref} src={i.url} alt={i.name ?? "Attached picture"} />)}
+        {m?.images?.map((i) => i.url && i.name !== "drawing.png" && <SentPicture key={i.ref} url={i.url} name={i.name} />)}
         {(about || drawn > 0) && (
           <span className="ed-about">
             {about && (

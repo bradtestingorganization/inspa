@@ -20,6 +20,7 @@ import type { DocState, DocStore } from "./doc.js";
 import type { CanvasNote, Flow } from "./flow/flows.js";
 import { fileDepth, type FileDepth, type SessionData, type SessionReader, type SessionStore } from "./session.js";
 import type { ViewState, ViewStore } from "./view.js";
+import type { ContextCommands } from "./context/context.js";
 import type { DeleteCommands } from "./deletes/deletes.js";
 import type { PrototypeCommands } from "./drafts/prototypes.js";
 import type { ReviewCommands } from "./panels/review-store.js";
@@ -106,8 +107,8 @@ export interface EditorCommands {
   pointAtRoute?: () => void;
   /** Home › From a prompt: the agent writes the first screens as explore drafts. */
   startFromPrompt?: (prompt: string) => Promise<void>;
-  /** The composer's context chips: what is saved in inspa/context/ (and the draft's own). */
-  listContext?: () => Promise<ContextItem[]>;
+  /** What the agent should know while it builds, saved with a design or the whole project. */
+  context?: ContextCommands;
   /** First run (SH-6): put pages of the app on the canvas ("Add N more"), or a real URL for a route with parameters. */
   addPages?: (paths: readonly string[]) => void;
   /** A new project's ready-made first pages, and starting from one: it resolves once the page is on the canvas. */
@@ -115,12 +116,6 @@ export interface EditorCommands {
   addFirstPage?: (id: string) => Promise<void>;
   /** SH-6 (#1543): close the no-routes card over a first open's one screen, for good (the layout is saved). */
   dismissNoRoutes?: () => void;
-  /**
-   * Add context (`/api/context` POST): saved to the project's inspa/context/ (or with a draft), readable by
-   * every agent run. Resolves to the new Context · N and the saved entry (a link's fetched page title, or `note` when
-   * its page couldn't be read, #1216).
-   */
-  addContext?: (project: string, input: ContextInput) => Promise<{ count: number; entry?: AddedContext }>;
   /**
    * Canvas notes (E05 FR-16), saved in the shared doc and never in the code. The editor draws the change at once;
    * without `addNote` there is no Add a note and N does nothing.
@@ -267,26 +262,6 @@ export interface StaticHandoffSent {
   url?: string;
 }
 
-/** What Add context saved (protocol `addContextCommand` response `entry`). */
-export interface AddedContext {
-  name: string;
-  kind: ContextInput["kind"];
-  title: string;
-  /** A link whose page couldn't be read: one plain sentence. */
-  note?: string;
-}
-
-/** What Add context sends (protocol `addContextCommand`). */
-export type ContextInput =
-  | { kind: "link"; name: string; url: string; draft?: string }
-  | {
-      kind: "transcript" | "doc";
-      name: string;
-      content: string;
-      draft?: string;
-    }
-  | { kind: "file"; name: string; contentBase64: string; draft?: string };
-
 interface EditorContextValue {
   session: SessionStore;
   doc: DocStore;
@@ -339,11 +314,4 @@ export function useViewApi(): ViewStore {
 
 export function useCommands(): EditorCommands {
   return useEditorContext().commands;
-}
-
-/** One saved piece of context (inspa/context/), as the composer's chips name it. */
-export interface ContextItem {
-  name: string;
-  kind: "file" | "link" | "transcript" | "doc";
-  title: string;
 }

@@ -1,0 +1,29 @@
+/* Context (ContextSheet.tsx, prefix cx-); its fields, notes and rows of a choice are New design's (designs.css). */
+.e-sheet[data-testid="context"] { width: 620px; }
+.cx { display: flex; flex-direction: column; gap: 18px; min-height: 260px; font-size: var(--fs-ui); line-height: 19px; }
+.cx-add { display: flex; align-items: center; gap: 8px; }
+.cx-add .ds-seg { width: 232px; margin-left: auto; }
+.cx .ds-form { padding: 14px; border-radius: var(--r-4); background: var(--fill); }
+.cx .ds-form .ds-in { background: var(--float); }
+textarea.ds-in.cx-text { height: 180px; resize: vertical; }
+.cx-end { display: flex; justify-content: flex-end; gap: 8px; }
+.cx-end .ip-kit-btn:not(.ip-kit-btn--primary) { background: var(--float); }
+.cx .ds-note { flex: none; margin: 0; }
+.cx h3 { margin: 0 0 4px; color: var(--muted); font-weight: var(--fw-medium); font-size: var(--fs-small); line-height: 17px; }
+.cx ul { margin: 0 -8px; padding: 0; list-style: none; }
+.cx li { display: flex; align-items: center; padding-right: 8px; border-radius: var(--r-3); }
+.cx li:hover { background: var(--fill); }
+.cx-row { all: unset; box-sizing: border-box; display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; padding: 7px 8px; border-radius: var(--r-3); cursor: default; }
+.cx-row:focus-visible { box-shadow: var(--focus-ring-inset); }
+.cx-pic { display: grid; flex: none; place-items: center; width: 34px; height: 34px; overflow: hidden; border-radius: var(--r-2); background: var(--fill); color: var(--ink-2); }
+.cx li:hover .cx-pic { background: var(--float); }
+.cx-pic img { width: 100%; height: 100%; object-fit: cover; }
+.cx-none { margin: auto; max-width: 340px; padding: 24px 0; text-align: center; }
+.cx-none b { font-weight: var(--fw-semibold); }
+.cx-none p { margin: 4px 0 0; color: var(--muted); }
+.cx-big { display: block; max-width: 100%; margin: 0 auto; border-radius: var(--r-3); }
+.cx-read { margin: 0; font: var(--fw-regular) var(--fs-ui) / 19px var(--sans); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.cx-read:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+button.v-chip2.cx-chip { border: 0; font: inherit; font-size: var(--fs-small); cursor: default; }
+button.v-chip2.cx-chip:hover { background: var(--fill-hover); }
+button.v-chip2.cx-chip:focus-visible { outline: none; box-shadow: var(--focus-ring); }

@@ -1,8 +1,8 @@
 /**
- * The host side of Home's starts: a prompt as explore drafts over `/api/explore-drafts`, the composer chips' context
- * over `/api/context`, and the sample-data read (SampleChip).
+ * The host side of Home's starts: a prompt as explore drafts over `/api/explore-drafts`, and the sample-data read
+ * (SampleChip).
  */
-import { setSamplePages, type ContextItem, type DocStore, type EditorCommands } from "@inspa/editor";
+import { setSamplePages, type DocStore, type EditorCommands } from "@inspa/editor";
 import { createHttp } from "../api/http.js";
 import { type SampleStatus, takeSampleStatus } from "./dataCommands.js";
 
@@ -25,10 +25,6 @@ export function importCommands(refresh: () => void, base = "", fetchImpl: typeof
     startFromPrompt: async (prompt) => {
       await http.postJson("/api/explore-drafts", { prompt, takes: 1 });
       refresh();
-    },
-    listContext: async (): Promise<ContextItem[]> => {
-      const r = await http.call<{ entries?: ContextItem[] }>("/api/context").catch(() => ({ entries: [] as ContextItem[] }));
-      return r.entries ?? [];
     },
   };
 }

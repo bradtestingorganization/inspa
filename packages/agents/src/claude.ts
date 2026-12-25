@@ -48,6 +48,7 @@ import {
   claudeUserMessage,
   describeTool,
   preToolUseHooks,
+  toolScope,
   toolOptionsFor,
   type ToolDecision,
 } from "./claude-tools.js";
@@ -320,7 +321,7 @@ export class ClaudeAgent implements AgentAdapter {
     const emit = opts.onEvent ?? (() => {});
     const query = await this.query();
     const cwd = opts.cwd;
-    const scope = attempt.mode === "scoped" && attempt.files ? { tools: SCOPED_TOOLS, files: attempt.files } : undefined;
+    const scope = attempt.mode === "scoped" && attempt.files ? toolScope(task, SCOPED_TOOLS, attempt.files) : undefined;
 
     const abortController = new AbortController();
     const onAbort = () => abortController.abort();
