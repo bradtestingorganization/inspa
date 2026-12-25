@@ -145,3 +145,15 @@ test("the AI writes the data in plain sight, and it can be undone and turned off
   await page.getByTestId("sample-off").click();
   await expect(words(page, "/")).toContainText("We couldn't load them.", { timeout: 15_000 });
 });
+
+test("a page that can't reach its data has a button on it that fills it", async ({ page }) => {
+  test.setTimeout(90_000);
+  await open(page);
+  const offer = frame(page, "/").getByTestId("sample-offer");
+  await expect(offer).toContainText("Fill with sample data", { timeout: 30_000 });
+  await offer.getByRole("button", { name: "Fill with sample data" }).click();
+  await expect(page.getByTestId("sample-off")).toBeVisible({ timeout: 30_000 });
+  await expect(offer).toHaveCount(0);
+  await page.getByTestId("sample-off").click();
+  await expect(page.getByTestId("sample-fill-all")).toBeVisible({ timeout: 30_000 });
+});

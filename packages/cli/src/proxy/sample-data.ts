@@ -37,27 +37,35 @@ const SAW = "/__inspa/sample/saw";
 const FAILED = "/__inspa/sample/failed";
 const MAX_BODY = 20 * 1024 * 1024;
 
-/** What each page's requests did at its last load, by path: `/api/fixtures/sample` tells the editor. Kept beside the pages' pictures, as those are. */
-const saw = new Map<string, Record<string, unknown>>();
+type Reports = Record<string, unknown>;
+/**
+ * What each page's requests did at its last load, by path: `/api/fixtures/sample` tells the editor. Kept beside the pages'
+ * pictures, as those are, and like those for sample data on and off apart: turned off again, a page whose picture is still
+ * there isn't opened, and says nothing new.
+ */
+const saw = new Map<string, { on: Reports; off: Reports }>();
 const sawFile = (root: string) => path.join(root, ".inspa", "cache", "sample-pages.json");
-export function sampleReports(root: string): Record<string, unknown> {
+function kept(root: string): { on: Reports; off: Reports } {
   let pages = saw.get(root);
   if (!pages) {
+    let had: Partial<{ on: Reports; off: Reports }> = {};
     try {
-      pages = JSON.parse(readFileSync(sawFile(root), "utf8")) as Record<string, unknown>;
+      had = JSON.parse(readFileSync(sawFile(root), "utf8")) as typeof had;
     } catch {
-      pages = {};
+      // None yet.
     }
+    pages = { on: had.on ?? {}, off: had.off ?? {} };
     saw.set(root, pages);
   }
   return pages;
 }
-function keepReport(root: string, page: string, report: unknown): void {
-  const pages = sampleReports(root);
+export const sampleReports = (root: string, on: boolean): Reports => kept(root)[on ? "on" : "off"];
+function keepReport(root: string, page: string, report: Record<string, unknown>): void {
+  const pages = sampleReports(root, report.on === true);
   if (Object.keys(pages).length > 500 || JSON.stringify(pages[page]) === JSON.stringify(report)) return;
   pages[page] = report;
   mkdirSync(path.dirname(sawFile(root)), { recursive: true });
-  writeFileSync(sawFile(root), JSON.stringify(pages));
+  writeFileSync(sawFile(root), JSON.stringify(kept(root)));
 }
 
 export interface SampleHandler {
@@ -180,7 +188,7 @@ export function createSampleHandler(root: string | undefined): SampleHandler {
       }
       if (url.pathname === SAW && req.method === "POST") {
         readBody(req, { maxBytes: 100_000 })
-          .then((text) => keepReport(root, url.searchParams.get("p") ?? "/", JSON.parse(text)))
+          .then((text) => keepReport(root, url.searchParams.get("p") ?? "/", JSON.parse(text) as Record<string, unknown>))
           .catch(() => undefined)
           .finally(() => (res.writeHead(204, { "Cache-Control": "no-store" }), res.end()));
         return true;

@@ -71,7 +71,7 @@ export function createSampleDataApi(opts: {
     agent: agentOf()?.name ?? null,
     writtenBy: read()?.model.writtenBy ?? null,
     writing,
-    pages: sampleReports(opts.root),
+    pages: sampleReports(opts.root, sampleOn(dir)),
     standIn: standInNote(opts.root),
     ...(rows ? { tables: read()?.sample.tables() ?? [] } : {}),
   });

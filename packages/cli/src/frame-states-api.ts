@@ -162,7 +162,7 @@ export function createFrameStatesApi(opts: FrameStatesApiOptions): FrameStatesAp
   /** What the page's requests did when it was last loaded; undefined when it never was. */
   const requestsOf = (route: string): PageRequests | undefined => {
     const at = route.split(/[?#]/)[0] || "/";
-    const all = sampleReports(opts.root) as Record<string, PageRequests>;
+    const all = sampleReports(opts.root, sampleOn(sampleDir)) as Record<string, PageRequests>;
     return all[at] ?? all[encodeURI(at)];
   };
   /** Pictures only change with their address, so a page is judged once per set of them. */
