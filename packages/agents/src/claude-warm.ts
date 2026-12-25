@@ -28,10 +28,10 @@
  * answers by running the same edit cold.
  */
 import { resolve } from "node:path";
-import { formatSourceLabel } from "@inspa/protocol";
+import { formatSourceLabel, type Effort } from "@inspa/protocol";
 import { StartMarks } from "./claude-marks.js";
 import { followUpContext } from "./follow-up.js";
-import { DISALLOWED_TOOLS, EditGuard, claudeUserMessage, describeTool, preToolUseHooks, toolOptionsFor, type ToolDecision } from "./claude-tools.js";
+import { DISALLOWED_TOOLS, EditGuard, claudeUserMessage, describeTool, preToolUseHooks, toolScope, toolOptionsFor, type ToolDecision } from "./claude-tools.js";
 import type { SdkMessage, SdkUserMessage } from "./claude-sdk.js";
 import { claudeExtraServers, extraKey, type ExtraServer } from "./extra-servers.js";
 import { claudeLookServer, type LookServer } from "./look-tools.js";
@@ -118,6 +118,8 @@ class PushStream<T> implements AsyncIterable<T> {
 export interface WarmSessionOptions {
   cwd: string;
   model?: string | undefined;
+  /** How much the model thinks; fixed when the process starts, so a change needs a new session. */
+  effort?: Effort | undefined;
   /** The Claude Code process's env (#241, a Bedrock or Vertex provider); undefined inherits inspa's own. */
   env?: Record<string, string | undefined> | undefined;
   /** Which provider `env` is for (provider.ts `providerKey`); a session is only reused for the same one. */
@@ -143,6 +145,7 @@ type State = "starting" | "ready" | "busy" | "closed";
 export class WarmClaudeSession {
   readonly cwd: string;
   readonly model: string | undefined;
+  readonly effort: Effort | undefined;
   readonly provider: string | undefined;
   /** Which servers it was started with. */
   readonly servers: string;
@@ -174,6 +177,7 @@ export class WarmClaudeSession {
   constructor(private readonly o: WarmSessionOptions) {
     this.cwd = resolve(o.cwd);
     this.model = o.model;
+    this.effort = o.effort;
     this.provider = o.provider;
     this.servers = extraKey(o.servers);
     const extra = claudeExtraServers(o.servers);
@@ -188,6 +192,7 @@ export class WarmClaudeSession {
       hooks: preToolUseHooks((toolName, input) => this.preToolUse(toolName, input)),
     };
     if (o.model) options.model = o.model;
+    if (o.effort) options.effort = o.effort;
     if (o.env) options.env = o.env;
     if (o.servers?.length) options.env = { ...(o.env ?? process.env), ...extra.env };
     if (o.look || o.askServer || o.servers?.length)
@@ -318,7 +323,7 @@ export class WarmClaudeSession {
     this.state = "busy";
     if (this.idleTimer) clearTimeout(this.idleTimer);
     const emit = opts.onEvent ?? (() => {});
-    const scope = attempt.mode === "scoped" && attempt.files ? { tools: SCOPED_TOOLS, files: attempt.files } : undefined;
+    const scope = attempt.mode === "scoped" && attempt.files ? toolScope(task, SCOPED_TOOLS, attempt.files) : undefined;
     let over = false;
     const guard = new EditGuard({
       cwd: opts.cwd,
@@ -480,7 +485,13 @@ export class WarmPool {
     const existing = this.sessions.get(key);
     // Never touch a session an edit is running on (the designer selected something else meanwhile).
     if (existing?.busy) return existing;
-    if (existing?.usable && existing.model === o.model && existing.provider === o.provider && existing.servers === extraKey(o.servers)) {
+    if (
+      existing?.usable &&
+      existing.model === o.model &&
+      existing.effort === o.effort &&
+      existing.provider === o.provider &&
+      existing.servers === extraKey(o.servers)
+    ) {
       existing.touch();
       return existing;
     }
@@ -505,10 +516,17 @@ export class WarmPool {
    * The session that can serve an edit in `cwd` on `model` through `provider` (#241), if any. One on
    * another model or provider, or that holds another chat's conversation, is closed.
    */
-  take(cwd: string, model: string | undefined, provider?: string, chat?: string, servers = ""): WarmClaudeSession | undefined {
+  take(cwd: string, model: string | undefined, provider?: string, chat?: string, servers = "", effort?: Effort): WarmClaudeSession | undefined {
     const session = this.sessions.get(resolve(cwd));
     if (!session || session.busy) return undefined;
-    if (!session.usable || session.model !== model || session.provider !== provider || session.servers !== servers || session.otherChat(chat)) {
+    if (
+      !session.usable ||
+      session.model !== model ||
+      session.effort !== effort ||
+      session.provider !== provider ||
+      session.servers !== servers ||
+      session.otherChat(chat)
+    ) {
       session.close();
       return undefined;
     }

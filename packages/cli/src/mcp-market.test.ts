@@ -73,6 +73,23 @@ describe("the registry", () => {
     const down = (async () => new Response("", { status: 503 })) as unknown as typeof fetch;
     expect((await findServers("", down)).map((s) => s.name)).toContain("Notion");
     expect((await findServers("linear", down)).map((s) => s.name)).toEqual(["Linear"]);
+    // Not among the first, but known.
+    expect((await findServers("", down)).map((s) => s.name)).not.toContain("Canva");
+    expect(await findServers("canva", down)).toMatchObject([{ name: "Canva", official: true }]);
     await expect(findServers("zebra", down)).rejects.toThrow("Can't reach");
+  });
+  it("puts the company's own before the copies, and says who made each", async () => {
+    const at = (name: string, url: string, title = "Acme") => ({ server: { name, title, remotes: [{ type: "streamable-http", url }] } });
+    const servers = [
+      at("com.copies/acme", "https://acme.copies.com/mcp"),
+      at("io.github.someone/acme", "https://acme.someone.dev/mcp"),
+      // Owns the name, but it isn't run there.
+      at("dev.acme/mcp", "https://elsewhere.example/mcp"),
+      at("com.acme.mcp/mcp", "https://mcp.acme.com/mcp"),
+    ];
+    const up = (async () => new Response(JSON.stringify({ servers }))) as unknown as typeof fetch;
+    const all = await findServers("Acme", up);
+    expect(all.map((s) => s.by)).toEqual(["mcp.acme.com", "copies.com", "someone on GitHub", "acme.dev"]);
+    expect(all.some((s) => s.official)).toBe(false);
   });
 });

@@ -38,6 +38,7 @@ import { Thread } from "./thread.js";
 import { createBranchApi } from "./branch-api.js";
 import { createDataApi, editAgentOf } from "./data-api.js";
 import { createFixturesApi } from "./fixtures-api.js";
+import { createContextApi } from "./context-api.js";
 import { handleHomeApi } from "./home-api.js";
 import { createDataFixtureApi } from "./data-fixture-api.js";
 import { createDataStateApi } from "./data-state-api.js";
@@ -523,6 +524,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   const session = createSessionState(opts.cwd, { history, events, ...(opts.design ? { baseRef: opts.design.baseRef } : {}) });
   // The chats of the designs (./chats.ts), under the project's own folder: prompt edits and sets of options are messages in them.
   const chats = opts.chats ?? new Thread(opts.cwd);
+  const contextApi = createContextApi(opts.cwd, chats);
   const stopStepEvents = publishStepEvents(events, opts.cwd);
   // Visual compare (#214): screenshot the app before and after each prompt step.
   const shots = { url: appUrl };
@@ -672,7 +674,8 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         (await dataStateApi(req, res)) ||
         (await sampleDataApi(req, res)) ||
         (await fixturesApi(req, res)) ||
-        (await handleHomeApi(req, res, { root: opts.cwd })) ||
+        handleHomeApi(req, res) ||
+        (await contextApi(req, res)) ||
         (await localFrame.handle(req, res)) ||
         (await setup.handle(req, res)) ||
         variantsApi.handle(req, res),

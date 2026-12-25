@@ -22,6 +22,7 @@ export * from "./claude-marks.js";
 export * from "./claude-sdk.js";
 export * from "./claude-tools.js";
 export * from "./claude-warm.js";
+export * from "./agent-models.js";
 export * from "./cursor.js";
 export * from "./edit-plan.js";
 export * from "./errors.js";

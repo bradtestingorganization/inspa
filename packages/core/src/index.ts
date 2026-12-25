@@ -116,6 +116,7 @@ export * from "./icons.js";
 export * from "./init/configSyntax.js";
 export * from "./init/viteConfig.js";
 export * from "./inspa-command.js";
+export * from "./known-models.js";
 export * from "./library.js";
 export * from "./live-lease.js";
 export * from "./model-keys.js";

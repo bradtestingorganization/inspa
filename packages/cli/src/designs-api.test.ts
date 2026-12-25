@@ -399,3 +399,35 @@ it("puts a design in a project Inspa started as a step of that project's History
   expect(await shown(inspa!.appUrl)).toBe("Made in Main");
   expect((await steps()).at(-1)).toBe("Took out One");
 });
+
+it("keeps context for the project or for one design, without starting a design or touching the code", async () => {
+  await launch();
+  type Entry = { name: string; in: string; title: string; kind: string };
+  const saved = async () => (await api<{ entries: Entry[]; design: boolean }>("GET", "/api/context")).body;
+  const add = (name: string, to?: string) =>
+    api<{ entry: Entry }>("POST", "/api/context", { kind: "text", name, content: `${name} says so`, ...(to ? { in: to } : {}) });
+  expect(await add("Brief")).toMatchObject({ status: 200, body: { entry: { in: "project", title: "Brief" } } });
+  expect(await add("Mine", "design")).toMatchObject({ status: 409 });
+  expect((await list()).designs).toEqual([]);
+
+  for (const name of ["One", "Two"]) await api("POST", "/api/designs", { name });
+  await api("POST", "/api/designs/open", { slug: "one" });
+  expect((await add("Call")).body.entry).toMatchObject({ in: "design", title: "Call" });
+  expect(await saved()).toMatchObject({
+    design: true,
+    entries: [
+      { title: "Call", in: "design" },
+      { title: "Brief", in: "project" },
+    ],
+  });
+  await api("POST", "/api/designs/open", { slug: "two" });
+  expect((await saved()).entries.map((e) => e.title)).toEqual(["Brief"]);
+  expect((await list()).designs.map((d) => d.changes)).toEqual([0, 0]);
+  expect(git("status", "--porcelain", "--untracked-files=all")).not.toContain("context");
+
+  const own = () => readdirSync(join(root, ".inspa", "sessions"), { recursive: true }).filter((f) => String(f).includes("Call"));
+  expect(own()).toHaveLength(1);
+  expect((await api("POST", "/api/designs/delete", { slug: "one" })).status).toBe(200);
+  expect(own()).toEqual([]);
+  expect((await saved()).entries.map((e) => e.title)).toEqual(["Brief"]);
+}, 60_000);

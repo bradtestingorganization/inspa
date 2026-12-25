@@ -133,10 +133,10 @@ export function editModeFor(task: EditTask, cwd?: string): AgentMode {
 }
 
 /** The prompt lines that tell the agent its limits in a scoped run (after the request, before the element). */
-export function scopedInstructions(files: readonly string[]): string[] {
+export function scopedInstructions(files: readonly string[], context = false): string[] {
   return [
     `This is a scoped edit. You may read and edit only ${files.length === 1 ? "this file" : "these files"}: ${files.join(", ")}.`,
-    "The element's source and the design tokens are below, so do not search the project or open other files.",
+    `The element's source and the design tokens are below, so do not search the project or open other files${context ? ", except the saved context listed further down, which you may read" : ""}.`,
     `If the change cannot be made well inside ${files.length === 1 ? "that file" : "those files"}, change nothing and reply with exactly one line:`,
     `${WIDER_MARKER}: <the file or the thing you need>`,
     "",

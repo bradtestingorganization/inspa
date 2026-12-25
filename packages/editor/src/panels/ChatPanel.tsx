@@ -27,7 +27,8 @@ import { Doing } from "../runs/WorkLine.js";
 import { createRunsStore, isLive, needsYou, SOLO, type Run } from "../runs/store.js";
 import { useRunsKeys } from "../runs/useRunsKeys.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
-import { useDoc, useSession, useView } from "../stores.js";
+import { keepChat } from "../context/context.js";
+import { useCommands, useDoc, useSession, useView } from "../stores.js";
 import { RowMenu } from "../surfaces/RowMenu.js";
 import { Agents } from "./Agents.js";
 import { OutsideQuestions } from "./OutsideQuestions.js";
@@ -128,6 +129,9 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
   }, [said.n, said.text]);
 
   const items = chatItems(data.messages, live, data.openId, data.list.length);
+  // An earlier chat that is on its way is not a new one: nothing says so meanwhile.
+  const opening = !items.length && !data.error && (!!data.loading || (!!data.openId && data.title === null));
+  const title = data.title ?? (opening ? data.list.find((c) => c.id === data.openId)?.title : "New chat");
   // The message box starts where this chat is working; a chat still being made keeps what you picked.
   const lastSaved = items.flatMap((i) => i.message ?? []).pop();
   const trying = !!about || lastSaved?.kind === "prototype";
@@ -183,7 +187,7 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
           </button>
         )}
         <h2 className="ed-ph-t">
-          <b data-testid="chat-title">{data.title ?? "New chat"}</b>
+          <b data-testid="chat-title">{title}</b>
         </h2>
         {chats && <NewChat onNew={() => chats.open(null)} />}
       </header>
@@ -205,6 +209,10 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
               <ChatEntry key={i.key} item={i} commands={runs.commands} last={i === last} />
             ))}
           </ThumbsContext.Provider>
+        ) : opening ? (
+          <p className="ed-chat-opening" role="status">
+            Opening the chat…
+          </p>
         ) : (
           <Empty original={data.original} prototype={where === "prototype"} />
         )}
@@ -281,6 +289,7 @@ function Empty({ original, prototype }: { original: boolean; prototype: boolean 
 function ChatList({ chats, data, runs, onOpen }: { chats: ChatsHost; data: ChatsData; runs: readonly Run[]; onOpen: () => void }) {
   const design = useSession((s) => s.session);
   const deletes = useDeletes();
+  const { context } = useCommands();
   const [q, setQ] = useState("");
   // Leaving the list puts every chat back in it.
   useEffect(() => () => chats.search(""), [chats]);
@@ -352,7 +361,10 @@ function ChatList({ chats, data, runs, onOpen }: { chats: ChatsHost; data: Chats
                   label={`More for ${c.title}`}
                   testId="chat-more"
                   className="ed-more--quiet"
-                  items={[{ id: "delete", label: "Delete chat", danger: true, run: (opener) => void deletes.chat(c, opener) }]}
+                  items={[
+                    ...(context ? [{ id: "context", label: "Save as context", run: () => void keepChat(context, c.id) }] : []),
+                    { id: "delete", label: "Delete chat", danger: true, run: (opener) => void deletes.chat(c, opener) },
+                  ]}
                 />
               )}
             </div>

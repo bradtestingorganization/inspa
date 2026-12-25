@@ -118,6 +118,10 @@ describe("chats over HTTP", () => {
     expect(chats[0]!.pages).toEqual([{ route: "/invoices", name: "Invoices" }]);
     const saved = await chat(a);
     expect(saved.session).toBe(session);
+    // The list brings the chat that opens along: the one asked for, or the newest.
+    expect((await list(`?open=${b}`)).chat).toEqual(await chat(b));
+    expect((await list("?open=newest")).chat).toEqual(saved);
+    expect((await list()).chat).toBeUndefined();
     expect(saved.messages.map((m) => m.files)).toEqual([[FILE], [FILE]]);
     expect(saved.messages.map((m) => m.step)).toEqual([1, 3]);
     expect(saved.messages[0]!.steps.map((s) => s.activity)).toEqual([`Read ${FILE}`, `Edited ${FILE}`]);

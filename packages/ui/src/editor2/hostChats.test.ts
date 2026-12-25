@@ -60,3 +60,39 @@ it("closes a chat of the user's folder once the original app is open, so the fir
   await vi.waitFor(() => expect(chats.store.getState().openId).toBeNull());
   expect(await chats.forNext()).toBeUndefined();
 });
+
+it("opens an earlier chat with one request, and says it is loading until then", async () => {
+  localStorage.clear();
+  const old = (id: string) => ({
+    id,
+    title: `Chat ${id}`,
+    messages: [{ id: `m-${id}`, prompt: "Add a page", startedAt: new Date(0).toISOString(), status: "done" }],
+  });
+  const fetchImpl = vi.fn(async (path: string) => {
+    const { pathname, searchParams } = new URL(path, "http://x");
+    const open = searchParams.get("open");
+    const body =
+      pathname === "/api/chats"
+        ? { session: "s1", chats: [old("c2"), old("c1")], unreadable: [], ...(open ? { chat: old(open === "c1" ? "c1" : "c2") } : {}) }
+        : pathname.startsWith("/api/chats/")
+          ? { chat: old(pathname.split("/").pop()!) }
+          : { open: "d1", original: {} };
+    return new Response(JSON.stringify(body));
+  });
+  const load = async () => {
+    fetchImpl.mockClear();
+    const chats = createHostChats(createSessionStore(), fetchImpl as unknown as typeof fetch);
+    expect(chats.store.getState().loading).toBe(true);
+    await vi.waitFor(() => expect(chats.store.getState()).toMatchObject({ loading: false, messages: [{}] }));
+    return { chats, asked: fetchImpl.mock.calls.map(([p]) => p).filter((p) => p.startsWith("/api/chats")) };
+  };
+  const first = await load();
+  expect(first.chats.store.getState()).toMatchObject({ openId: "c2", title: "Chat c2" });
+  expect(first.asked).toEqual(["/api/chats?open=newest"]);
+  // The older one is opened, and is the one a reload shows: also with one request.
+  first.chats.open("c1");
+  await vi.waitFor(() => expect(first.chats.store.getState().title).toBe("Chat c1"));
+  const again = await load();
+  expect(again.chats.store.getState()).toMatchObject({ openId: "c1", title: "Chat c1" });
+  expect(again.asked).toEqual(["/api/chats?open=c1"]);
+});

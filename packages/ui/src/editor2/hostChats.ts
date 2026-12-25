@@ -29,7 +29,11 @@ export interface HostChats extends ChatsHost {
   poke(): void;
 }
 
+type OpenChat = { id: string; title: string; messages: ChatMessage[] };
+
 const NEW = "new";
+/** The chat that was open last, in any design. */
+const LAST = "inspa.chat.last";
 const keyOf = (design: string | null) => `inspa.chat.${design ?? "none"}`;
 
 function remembered(design: string | null, list: readonly ChatSummary[]): string | null {
@@ -46,13 +50,23 @@ function remembered(design: string | null, list: readonly ChatSummary[]): string
 function remember(design: string | null, id: string | null): void {
   try {
     localStorage.setItem(keyOf(design), id ?? NEW);
+    if (id) localStorage.setItem(LAST, id);
   } catch {
     // Blocked storage: this window still knows.
   }
 }
 
+/** Asked for before the design is known: the chat that was open last, else the design's newest. */
+function likely(): string {
+  try {
+    return localStorage.getItem(LAST) ?? "newest";
+  } catch {
+    return "newest";
+  }
+}
+
 export function createHostChats(session: SessionStore, fetchImpl: typeof fetch = (...a) => fetch(...a)): HostChats {
-  const store = createStore<ChatsData>(() => ({ original: false, list: [], openId: null, title: null, messages: [], error: null }));
+  const store = createStore<ChatsData>(() => ({ original: false, list: [], openId: null, title: null, messages: [], error: null, loading: true }));
   const read = async <T>(path: string, init?: RequestInit): Promise<T> => {
     const res = await fetchImpl(path, init);
     const body = (await res.json().catch(() => ({}))) as T & { error?: string; reason?: string };
@@ -83,8 +97,12 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
     let lost = false;
     try {
       const asked = query.trim();
-      const r = await read<{ session: string | null; chats: ChatSummary[]; unreadable: unknown[] }>(
-        `/api/chats${asked ? `?q=${encodeURIComponent(asked)}` : ""}`,
+      // The open chat comes with the list. Asked for after it, it waits behind everything else the editor loads at its
+      // start: a browser sends six requests at a time.
+      const want = store.getState().openId ?? (design === undefined ? likely() : undefined);
+      const params = new URLSearchParams({ ...(asked ? { q: asked } : {}), ...(want ? { open: want } : {}) });
+      const r = await read<{ session: string | null; chats: ChatSummary[]; unreadable: unknown[]; chat?: OpenChat }>(
+        `/api/chats${params.size ? `?${params}` : ""}`,
       );
       const n = r.unreadable.length;
       store.setState({ list: r.chats, error: n ? `${n === 1 ? "A chat" : `${n} chats`} couldn't be read. Nothing was deleted.` : null });
@@ -100,11 +118,16 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
       }
       const id = store.getState().openId;
       if (id) {
-        const { chat } = await read<{ chat: { title: string; messages: ChatMessage[] } }>(`/api/chats/${id}`).catch((e: unknown) => {
-          // Deleted elsewhere: a new chat takes its place.
-          if ((e as { reason?: string }).reason === "no-chat") show(null);
-          throw e;
-        });
+        const chat =
+          r.chat?.id === id
+            ? r.chat
+            : (
+                await read<{ chat: OpenChat }>(`/api/chats/${id}`).catch((e: unknown) => {
+                  // Deleted elsewhere: a new chat takes its place.
+                  if ((e as { reason?: string }).reason === "no-chat") show(null);
+                  throw e;
+                })
+              ).chat;
         const now = store.getState();
         if (now.openId === id && (now.title !== chat.title || JSON.stringify(now.messages) !== JSON.stringify(chat.messages)))
           store.setState({ title: chat.title, messages: chat.messages });
@@ -117,6 +140,7 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
       }
     } finally {
       reading = false;
+      if (store.getState().loading) store.setState({ loading: false });
       const s = store.getState();
       if (again) {
         again = false;

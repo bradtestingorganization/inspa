@@ -20,6 +20,8 @@ export interface ChatsData {
   messages: ChatMessage[];
   /** Why the chats couldn't be read. */
   error: string | null;
+  /** The chats were not read yet: whether one is open isn't known. */
+  loading?: boolean;
 }
 
 export interface ChatsHost {

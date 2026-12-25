@@ -99,10 +99,17 @@ export const listChatsCommand = defineCommand({
   method: "GET",
   path: "/api/chats",
   summary: "The chats of a design (the open one by default), most recent first. `q` keeps the ones whose title, messages, replies or files have that text.",
-  request: z.object({ session: DesignIdSchema.optional(), q: z.string().max(200).optional() }),
+  request: z.object({
+    session: DesignIdSchema.optional(),
+    q: z.string().max(200).optional(),
+    /** Answer with this chat's messages too (`chat`), or with the most recent chat's when the design doesn't have it. */
+    open: z.union([ChatIdSchema, z.literal("newest")]).optional(),
+  }),
   response: z.object({
     session: z.string().nullable(),
     chats: z.array(ChatSummarySchema),
+    /** The chat `open` asked for. */
+    chat: ChatSchema.optional(),
     /** Chat files that can't be read. They are left as they are. */
     unreadable: z.array(z.object({ id: z.string(), error: z.string() })),
   }),

@@ -77,6 +77,12 @@ export interface FoundServer {
   runs: string;
   fields: ServerField[];
   from?: string;
+  /** Who put it in the registry. */
+  by?: string;
+  /** Run by the company it is named after. */
+  official?: true;
+  /** What it takes to use it. */
+  needs?: string;
   link?: string;
   /** Named by Inspa, so the person may want another name. */
   pasted?: true;

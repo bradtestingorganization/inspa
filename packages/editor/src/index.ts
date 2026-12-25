@@ -4,14 +4,12 @@
  */
 export { Editor, type EditorProps } from "./Editor.js";
 export type {
-  AddedContext,
-  ContextInput,
   DesignCommands,
   ExportCommands,
   ShareCommands,
   EditorCommands,
-  ContextItem,
 } from "./stores.js";
+export type { ContextCommands, ContextItem } from "./context/context.js";
 export type { DeleteCommands } from "./deletes/deletes.js";
 export { type OpenAt } from "./home/openAt.js";
 export { Sheet, type SheetProps, type SheetSize } from "./sheets/Sheet.js";

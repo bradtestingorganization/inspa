@@ -8,7 +8,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { checkToolUse, EditGuard, toolOptionsFor } from "./claude-tools.js";
+import { checkToolUse, EditGuard, toolOptionsFor, toolScope } from "./claude-tools.js";
 import { guestWriteRefusal, isSecretPath, isUnplainPath, normaliseSegment, realTarget } from "./guest-sandbox.js";
 
 let dir: string;
@@ -214,6 +214,27 @@ describe("checkToolUse in a guest's run (#240)", () => {
   it("leaves the host's own run as it was", () => {
     expect(checkToolUse("Read", { file_path: ".env" }, dir).behavior).toBe("allow");
     expect(checkToolUse("Glob", { pattern: "**/*.tsx" }, dir).behavior).toBe("allow");
+  });
+});
+
+describe("saved context", () => {
+  const scope = toolScope(
+    { contextFiles: [{ path: ".inspa/context/Call.transcript.md", kind: "transcript", title: "Call" }] },
+    ["Read", "Edit"],
+    ["src/App.tsx"],
+  );
+  const use = (tool: string, file_path: string, open?: "open") => checkToolUse(tool, { file_path }, dir, open ? undefined : scope).behavior;
+
+  it("is read in a scoped run, and nothing else outside its files is", () => {
+    expect(use("Read", ".inspa/context/Call.transcript.md")).toBe("allow");
+    expect(use("Read", ".inspa/context/Other.md")).toBe("deny");
+    expect(use("Read", "src/Button.tsx")).toBe("deny");
+  });
+
+  it("is never changed, in a scoped run or an open one", () => {
+    expect(use("Edit", ".inspa/context/Call.transcript.md")).toBe("deny");
+    expect(use("Write", ".inspa/context/Call.transcript.md", "open")).toBe("deny");
+    expect(use("Write", "src/Button.tsx", "open")).toBe("allow");
   });
 });
 

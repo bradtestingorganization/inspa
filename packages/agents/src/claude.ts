@@ -27,7 +27,7 @@
  * person's key. Only the process's env and the name differ, so every limit here holds for those models too.
  */
 import { createHash } from "node:crypto";
-import { formatSourceLabel, MODEL_SERVICE_NAMES, type ModelServiceId } from "@inspa/protocol";
+import { formatSourceLabel, MODEL_SERVICE_NAMES, type Effort, type ModelServiceId } from "@inspa/protocol";
 import { splitHeadline } from "./headline.js";
 import { buildPlanPrompt } from "./plan.js";
 import type { EditPlanRequest, PlanRequest } from "./plan-requests.js";
@@ -48,6 +48,7 @@ import {
   claudeUserMessage,
   describeTool,
   preToolUseHooks,
+  toolScope,
   toolOptionsFor,
   type ToolDecision,
 } from "./claude-tools.js";
@@ -92,6 +93,8 @@ export function claudePromptInput(task: EditTask, prompt: EditPromptOptions = {}
 export interface ClaudeAgentOptions {
   /** Model id or alias passed to the SDK. Default: the user's Claude Code default. */
   model?: string;
+  /** How much the model thinks before it answers. Default: the user's Claude Code default. */
+  effort?: Effort;
   /** Maximum agent turns of an open run. Default 30. A scoped run (#1370) has `SCOPED_MAX_TURNS`. */
   maxTurns?: number;
   /** Inject `query` (tests use a stub; production loads the SDK lazily). */
@@ -268,6 +271,7 @@ export class ClaudeAgent implements AgentAdapter {
     this.pool.prepare({
       cwd,
       model: this.options.model,
+      effort: this.options.effort,
       ...(env ? { env, provider: this.warmProviderKey } : {}),
       startup,
       ...(hasAsk ? { askServer: (current: () => RunOptions["ask"] | undefined) => askServer(sdk as AskSdk, current) } : {}),
@@ -288,7 +292,9 @@ export class ClaudeAgent implements AgentAdapter {
     // Options run cold in their own worktrees.
     // A guest's run (#240) runs cold too: its process gets the guest env, which a kept-alive process does not have.
     const warmable = this.warmEnabled && task.variant === undefined && task.sandbox === undefined;
-    const session = warmable ? this.pool.take(opts.cwd, this.options.model, this.warmProviderKey, task.chat, extraKey(opts.servers)) : undefined;
+    const session = warmable
+      ? this.pool.take(opts.cwd, this.options.model, this.warmProviderKey, task.chat, extraKey(opts.servers), this.options.effort)
+      : undefined;
     if (session) {
       try {
         const done = await session.run(task, attempt, opts, { maxTurns });
@@ -315,7 +321,7 @@ export class ClaudeAgent implements AgentAdapter {
     const emit = opts.onEvent ?? (() => {});
     const query = await this.query();
     const cwd = opts.cwd;
-    const scope = attempt.mode === "scoped" && attempt.files ? { tools: SCOPED_TOOLS, files: attempt.files } : undefined;
+    const scope = attempt.mode === "scoped" && attempt.files ? toolScope(task, SCOPED_TOOLS, attempt.files) : undefined;
 
     const abortController = new AbortController();
     const onAbort = () => abortController.abort();
@@ -349,6 +355,7 @@ export class ClaudeAgent implements AgentAdapter {
     // the project's own settings allow without asking.
     options.hooks = preToolUseHooks((toolName, input) => guard.preToolUse(toolName, input));
     if (this.options.model) options.model = this.options.model;
+    if (this.options.effort) options.effort = this.options.effort;
     // #241: Bedrock / Vertex. Never for a guest's run (#240), whose env is `guestEnv` (run() refuses one with a provider).
     const env = this.childEnv();
     if (env && task.sandbox === undefined) options.env = env;
@@ -415,7 +422,7 @@ export class ClaudeAgent implements AgentAdapter {
   plan(req: PlanRequest, opts: RunOptions): Promise<string> {
     return this.guarded(async () => {
       const env = this.childEnv();
-      return runPlan(await this.query(), buildPlanPrompt(req), `planning ${req.n} directions`, opts, this.options.model, env, this.label);
+      return runPlan(await this.query(), buildPlanPrompt(req), `planning ${req.n} directions`, opts, this.options, env, this.label);
     });
   }
 
@@ -423,7 +430,7 @@ export class ClaudeAgent implements AgentAdapter {
   planEdit(req: EditPlanRequest, opts: RunOptions): Promise<string> {
     return this.guarded(async () => {
       const env = this.childEnv();
-      return runPlan(await this.query(), buildEditPlanPrompt(req), "planning the change", opts, this.options.model, env, this.label);
+      return runPlan(await this.query(), buildEditPlanPrompt(req), "planning the change", opts, this.options, env, this.label);
     });
   }
 
@@ -431,7 +438,7 @@ export class ClaudeAgent implements AgentAdapter {
   planOpen(_task: EditTask, prompt: string, opts: RunOptions): Promise<string> {
     return this.guarded(async () => {
       const env = this.childEnv();
-      return runPlan(await this.query(), prompt, "finding what to change", opts, this.options.model, env, this.label);
+      return runPlan(await this.query(), prompt, "finding what to change", opts, this.options, env, this.label);
     });
   }
 }
@@ -445,7 +452,7 @@ async function runPlan(
   prompt: string,
   what: string,
   opts: RunOptions,
-  model?: string,
+  { model, effort }: Pick<ClaudeAgentOptions, "model" | "effort"> = {},
   env?: Record<string, string | undefined>,
   label = "Claude",
 ): Promise<string> {
@@ -478,6 +485,7 @@ async function runPlan(
     },
   };
   if (model) options.model = model;
+  if (effort) options.effort = effort;
   if (env) options.env = env; // #241
   emit({ type: "status", message: `${label}: ${what}` });
   let answer = "";

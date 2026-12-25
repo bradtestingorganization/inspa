@@ -12,6 +12,9 @@
 }
 .ed-chat b { color: var(--ink); font-weight: var(--fw-semibold); }
 .ed-chat p { margin: 0; }
+/* Said only when a chat takes long enough to wonder about. */
+.ed-chat .ed-chat-opening { color: var(--muted); animation: ed-chat-opening 0s 600ms both; }
+@keyframes ed-chat-opening { from { visibility: hidden; } to { visibility: visible; } }
 .ed-chat-try { display: flex; flex-direction: column; gap: 6px; }
 .ed-rail .ed-chat-s {
   display: block;
@@ -125,6 +128,11 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+.ed-sent { position: relative; display: block; width: fit-content; max-width: 100%; }
+.ed-rail .ed-sent > button { position: absolute; right: 6px; bottom: 12px; height: 26px; padding: 0 9px; border: 0; border-radius: var(--r-3); background: var(--float); box-shadow: var(--sh-isl); color: var(--ink); font: var(--fw-medium) var(--fs-small) / 26px var(--sans); cursor: default; }
+.ed-sent:not(:hover) > button:not(:focus-visible) { opacity: 0; }
+.ed-rail .ed-sent > button:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+@media (hover: none) { .ed-sent:not(:hover) > button { opacity: 1; } }
 .ed-you img { display: block; max-width: 100%; max-height: 120px; margin-bottom: 6px; border-radius: var(--r-3); }
 .ed-about { display: flex; flex-wrap: wrap; gap: 6px; }
 .ed-words--cut { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 8; }
