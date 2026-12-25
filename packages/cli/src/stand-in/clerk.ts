@@ -3,7 +3,7 @@ import { createPrivateKey, generateKeyPairSync, sign as signWith } from "node:cr
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CLERK_ORG, CLERK_SESSION, CLERK_USER, SAMPLE_TEAM } from "@inspa/data/node";
-import { CLERK_HOST } from "./settings.js";
+import { CLERK_HOST, codeFiles } from "./settings.js";
 
 interface ClerkKeys {
   host: string;
@@ -11,7 +11,7 @@ interface ClerkKeys {
   jwks: { keys: object[] };
 }
 /** Clerk's settings, for an app without its secret key: a made-up instance whose tokens this project's own key signs. */
-export function clerkSettings(dir: string, publishableKey: string, files: Iterable<string> = []): Record<string, string> {
+export function clerkSettings(dir: string, publishableKey: string, folders: readonly string[] = []): Record<string, string> {
   const file = path.join(dir, "clerk.json");
   const old = keysOf(dir);
   const host =
@@ -29,10 +29,12 @@ export function clerkSettings(dir: string, publishableKey: string, files: Iterab
   }
   // The app's own pages to sign in and up on, which it names in settings it left out here.
   const pages: Record<string, string> = {};
-  for (const f of files) {
+  for (const f of codeFiles(folders)) {
+    // From the project down: a folder above it may be called "app" too.
+    const own = folders.map((folder) => path.relative(folder, f)).find((rel) => !rel.startsWith("..") && !path.isAbsolute(rel)) ?? f;
     const at =
       /[\\/](?:app|pages)((?:[\\/][^\\/[]+)*[\\/]((?:sign|log)-?(?:in|up)|register))[\\/]\[{1,2}\.\.\.[^\\/]*$|[\\/](?:app|pages)((?:[\\/][^\\/[]+)*[\\/]((?:sign|log)-?(?:in|up)|register))[\\/]\[{1,2}\.\.\.[^\\/]*[\\/]page\.[jt]sx?$/i.exec(
-        f,
+        `/${own}`,
       );
     const page = at?.[1] ?? at?.[3];
     if (!page) continue;

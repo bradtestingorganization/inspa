@@ -16,7 +16,7 @@ import { findWorkspace } from "../workspace/workspace.js";
 import { certificateFile, databaseHere, type Engine, findDatabase, preparePrisma, standInDatabase } from "./database.js";
 import { clerkSettings } from "./clerk.js";
 import { appwriteValue } from "./appwrite.js";
-import { codeFiles, databasePiece, databaseValue, isDatabaseSetting, newSalt, OWN_URL, readSettings, standInValue } from "./settings.js";
+import { databasePiece, databaseValue, isDatabaseSetting, newSalt, OWN_URL, readSettings, standInValue } from "./settings.js";
 
 export interface StandInNote {
   /** The settings the app runs without the real values of. */
@@ -199,7 +199,7 @@ async function make(
     env: {
       ...out,
       ...(given.some((n) => /CLERK\w*SECRET_KEY$/.test(n))
-        ? unset(clerkSettings(dir, { ...settings.real, ...out }[publishable] ?? "", codeFiles(folders)), { ...settings.real, ...env })
+        ? unset(clerkSettings(dir, { ...settings.real, ...out }[publishable] ?? "", folders), { ...settings.real, ...env })
         : {}),
       // For the preload (@inspa/data's register-sample): where the web's Postgres drivers go, and that keys may be made up.
       ...(made?.engine === "mysql" ? { INSPA_STAND_IN_DATABASE: path.join(dir, "database.json") } : {}),

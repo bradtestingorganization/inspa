@@ -183,6 +183,18 @@ describe("the frames' pictures", () => {
     snaps.dispose();
   });
 
+  it("asks for the pages not asked for yet before one that failed", async () => {
+    createDaemonSnapshots(createDocStore(layout("/0", "/1", "/2", "/3", "/4", "/5"))).subscribe(() => undefined);
+    asked[0]!.answer(200, "blank");
+    await vi.advanceTimersByTimeAsync(RETRY_MS + 1);
+    expect(routes()).toEqual(["/0", "/1", "/2", "/3"]);
+    for (const i of [1, 2, 3]) {
+      asked[i]!.answer();
+      await flush();
+    }
+    expect(routes()).toEqual(["/0", "/1", "/2", "/3", "/4", "/5", "/0"]);
+  });
+
   it("keeps the old picture until the new one is in, and lets go of a removed frame's", async () => {
     const doc = createDocStore(layout("/a", "/b"));
     const snaps = createDaemonSnapshots(doc);
