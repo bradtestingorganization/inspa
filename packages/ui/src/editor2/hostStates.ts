@@ -187,6 +187,12 @@ export function thumbsOf(report: unknown): Record<string, string> {
   return out;
 }
 
+/** Runs what it is given one after the other; one that fails doesn't stop the next. */
+export function oneByOne(): (run: () => Promise<void>) => Promise<void> {
+  let last: Promise<void> = Promise.resolve();
+  return (run) => (last = last.then(run).catch(() => undefined));
+}
+
 /** The `frames.states.changed` event in one event-socket frame: its frame id and report, else null. */
 export function statesChangedOf(data: unknown): { frameId: string; report: unknown } | null {
   let f: { kind?: unknown; event?: { type?: unknown; frameId?: unknown; report?: unknown } } | null;
@@ -341,16 +347,19 @@ export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore):
       if (found) repoint();
     };
     // Each route frame's report is asked for once; asking starts its renders, and `frames.states.changed` brings the
-    // pictures when they are done.
+    // pictures when they are done. One at a time: a browser has six connections to the daemon, and on a busy computer a
+    // report takes a while, so asking for every page at once kept chat, edits and pictures waiting behind them.
     const asked = new Set<string>();
+    const inTurn = oneByOne();
     const askReports = () => {
       for (const [id, f] of Object.entries(store.getState().frames)) {
         if (f.kind !== "route" || id.includes("~") || asked.has(id)) continue;
         asked.add(id);
-        void fetch(`/api/frames/states?frameId=${encodeURIComponent(id)}`)
-          .then((r) => (r.ok ? r.json() : null))
-          .then((j: unknown) => j && takeReport(id, j))
-          .catch(() => undefined);
+        void inTurn(async () => {
+          if (closed) return;
+          const r = await fetch(`/api/frames/states?frameId=${encodeURIComponent(id)}`);
+          if (r.ok && !closed) takeReport(id, await r.json());
+        });
       }
     };
     let socket: WebSocket | null = null;
