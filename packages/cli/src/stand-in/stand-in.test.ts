@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { hashRouted } from "../proxy/hash-routes.js";
 import { serverOnly } from "../server-only.js";
+import { clerkSettings } from "./clerk.js";
 import { findDatabase, statements } from "./database.js";
 import { selfSigned } from "./self-signed.js";
 import { readSettings, readUses, standInValue } from "./settings.js";
@@ -53,6 +54,19 @@ describe("settings an app can't start without", () => {
     expect(s.needed).toEqual(["API_URL"]);
     expect(s.kinds.API_URL).toBe("url");
     expect(s.real.AUTH_SECRET).toBe("mine");
+  });
+
+  it("finds the app's own sign-in page, also in a folder that is called app itself", () => {
+    const page = "export default () => null;\n";
+    const dir = app({
+      "app/package.json": "{}",
+      "app/src/app/(auth)/auth/sign-in/[[...sign-in]]/page.tsx": page,
+      "app/src/app/app/sign-up/[[...sign-up]]/page.tsx": page,
+    });
+    expect(clerkSettings(dir, "", [path.join(dir, "app")])).toMatchObject({
+      NEXT_PUBLIC_CLERK_SIGN_IN_URL: "/auth/sign-in",
+      NEXT_PUBLIC_CLERK_SIGN_UP_URL: "/app/sign-up",
+    });
   });
 
   it("gives each one a value of its kind, the same every time", () => {

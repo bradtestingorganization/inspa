@@ -149,9 +149,12 @@ export function createDaemonSnapshots(
       }
     // A version that was kept or thrown away: its picture is wanted no more.
     for (const [id, a] of asking) if (!ids.includes(id)) a.abort();
-    for (const id of ids) {
+    // One that failed goes behind the pages not asked for yet: each try may take the daemon many seconds.
+    const wanted = ids.map((id) => ({ id, path: pathOf(id) }));
+    const failed = ({ id, path }: (typeof wanted)[number]) => (tries.get(id)?.path === path ? tries.get(id)!.n : 0);
+    wanted.sort((a, b) => failed(a) - failed(b));
+    for (const { id, path } of wanted) {
       if (asking.size >= MAX_ASKED) return;
-      const path = pathOf(id);
       const t = tries.get(id);
       const again = t?.path === path;
       if (!path || asking.has(id) || (shown.get(id)?.path === path && !again) || (again && (t.waits || t.n >= MAX_TRIES))) continue;
