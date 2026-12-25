@@ -1,0 +1,50 @@
+# Temporary, never for main: opens the 0.2.13 disk images on a Mac and takes pictures of the window and of the app.
+name: tmp-dmg-window
+on:
+  push:
+    branches: ["claude/project-thread-1thf8o"]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64, x86_64]
+    name: ${{ matrix.arch }}
+    runs-on: macos-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Get the disk image
+        run: |
+          for i in $(seq 40); do
+            gh run download 51693646248 --repo "$GITHUB_REPOSITORY" -n inspa-${{ matrix.arch }}-apple-darwin -D dl && break
+            sleep 15
+          done
+          ls -l dl
+      - name: Open it and look
+        run: |
+          mkdir pics
+          if [ ${{ matrix.arch }} = x86_64 ]; then arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license; fi
+          hdiutil attach dl/*.dmg
+          ls -la /Volumes/Inspa
+          open /Volumes/Inspa
+          sleep 12
+          screencapture -x pics/1-dmg-window.png
+          ditto /Volumes/Inspa/Inspa.app /Applications/Inspa.app
+          file /Applications/Inspa.app/Contents/MacOS/*
+          /Applications/Inspa.app/Contents/Resources/runtime/bin/node --version
+          defaults read /Applications/Inspa.app/Contents/Info CFBundleShortVersionString
+          open /Applications/Inspa.app
+          sleep 45
+          screencapture -x pics/2-app.png
+          pgrep -fl Inspa || echo "::error::Inspa is not running"
+          lsof -nP -iTCP -sTCP:LISTEN | grep -i node | while read -r l; do port=${l##*:}; port=${port%% *}; echo "port $port: $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$port/)"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dmg-window-${{ matrix.arch }}
+          path: pics/*
