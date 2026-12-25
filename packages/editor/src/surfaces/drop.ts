@@ -113,19 +113,13 @@ export function splitImages<F extends { type: string }>(files: readonly F[]): { 
 
 /**
  * The dropped files split into what the composer attaches itself (CM-6: PNG, JPEG or WebP, `attachable`) and the
- * rest (a PDF, a GIF, a doc), which goes to the project's context as a reference every run can read.
+ * rest (a PDF, a GIF, a doc), which is saved as context every run can read.
  */
 export function splitReferences<F extends { type: string }>(files: readonly F[]): { attach: F[]; context: F[] } {
   const attach: F[] = [];
   const context: F[] = [];
   for (const f of files) (ATTACHMENT_TYPES.includes(f.type) ? attach : context).push(f);
   return { attach, context };
-}
-
-/** What the toast says once the references are saved: past tense, no full stop (SF-4). */
-export function contextToast(names: readonly string[]): string {
-  if (names.length === 1) return `Added ${names[0]} to the project's context`;
-  return `Added ${names.length} files to the project's context`;
 }
 
 /** Where the n-th of several dropped images goes: a step down and right of the last, so none hides another. */

@@ -14,7 +14,6 @@ import {
   sameTarget,
   splitImages,
   splitReferences,
-  contextToast,
 } from "./drop.js";
 import { createSurfaceStack } from "./stack.js";
 import { parseSide, placeTip, tip, TIP_DELAY, TIP_WARM, tipDelay } from "./tips.js";
@@ -169,18 +168,12 @@ describe("SF-8 image notes", () => {
 });
 
 describe("SF-8 non-image references", () => {
-  it("attaches the images the composer takes and sends the rest to the project's context", () => {
+  it("attaches the images the composer takes and saves the rest as context", () => {
     const png = { name: "a.png", type: "image/png" };
     const pdf = { name: "brief.pdf", type: "application/pdf" };
     const gif = { name: "loop.gif", type: "image/gif" };
     expect(splitReferences([png, pdf, gif])).toEqual({ attach: [png], context: [pdf, gif] });
     expect(splitReferences([pdf])).toEqual({ attach: [], context: [pdf] });
-  });
-
-  it("says what was added in past tense, with no full stop", () => {
-    expect(contextToast(["brief.pdf"])).toBe("Added brief.pdf to the project's context");
-    expect(contextToast(["a.pdf", "b.docx"])).toBe("Added 2 files to the project's context");
-    expect(contextToast(["brief.pdf"])).not.toMatch(/\.$/);
   });
 });
 

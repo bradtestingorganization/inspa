@@ -9,8 +9,8 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, type RefObjec
 import { attachFilesToComposer, attachToComposer } from "../composer/attach.js";
 import { panelLink } from "../panels/panelLink.js";
 import type { RunsStore } from "../runs/store.js";
-import { useCommands, useDocApi, useSession, useSessionApi, useViewApi, type ContextInput } from "../stores.js";
-import { addContextFile } from "../context/ContextChips.js";
+import { useCommands, useDocApi, useSession, useViewApi } from "../stores.js";
+import { saveForMessage, type ContextCommands } from "../context/context.js";
 import { hitTest, refOf, type BoxTree } from "../overlay/hit.js";
 import { OverlayContext } from "../overlay/selection.js";
 import { boxTreeOf, frameAt } from "../panels/libraryDrag.js";
@@ -28,7 +28,6 @@ import {
   sameTarget,
   splitImages,
   splitReferences,
-  contextToast,
   type DropTarget,
 } from "./drop.js";
 import { browserNotify, inBackground, runNotes, type NotifyCommand } from "./notify.js";
@@ -105,8 +104,7 @@ type DropCommands = {
   attach?: (files?: readonly File[]) => void;
   openFolder?: (folder?: { name: string; path?: string }) => void;
   addImageNote?: (file: File, at: { x: number; y: number }) => Promise<void>;
-  /** `/api/context` POST also gives back the entry it saved, by its name in the context folder. */
-  addContext?: (project: string, input: ContextInput) => Promise<{ count: number; entry?: { name?: string } }>;
+  context?: ContextCommands;
 };
 
 /** Canvas point under client point (x, y), or null when it isn't over the canvas. */
@@ -121,9 +119,7 @@ function canvasPoint(x: number, y: number, camera: { x: number; y: number; zoom:
 export function DropOverlay() {
   // The composer's host command (CM-6), the project popover's (SH-9) and the canvas notes' (SF-8 image note); the
   // host may leave any out.
-  const { attach, openFolder, addImageNote, addContext } = useCommands() as DropCommands;
-  // The project the references are saved to (Decisions › Context), read at the drop.
-  const session = useSessionApi();
+  const { attach, openFolder, addImageNote, context: saves } = useCommands() as DropCommands;
   const view = useViewApi();
   const doc = useDocApi();
   const overlay = useContext(OverlayContext);
@@ -282,8 +278,8 @@ export function DropOverlay() {
       refer(files);
     };
     // The files as references for the prompt: the images the composer takes are attached to it (CM-6); anything else
-    // (a PDF, a GIF, a doc) is saved to the project's context, which every run reads (Decisions › Context), and the
-    // prompt names it, so the run about this element reads it.
+    // (a PDF, a GIF, a doc) is saved as context, which every run can read, and the prompt
+    // names it, so the run about this element reads it.
     const refer = (files: readonly File[]) => {
       const { attach: pics, context } = splitReferences(files);
       if (pics.length) {
@@ -291,17 +287,8 @@ export function DropOverlay() {
         else if (!attachFilesToComposer(pics)) toast("Drop files on the composer to attach them");
       }
       if (!context.length) return;
-      if (!addContext) return void toast("Only PNG, JPEG or WebP images can be attached here");
-      const project = session.getState().project ?? "";
-      void Promise.all(context.map((f) => addContextFile((i) => addContext(project, i), f))).then(
-        (saved) => {
-          // The name it was saved under (the store slugs it and numbers a taken one), so the prompt points at this file.
-          const names = saved.map((r, n) => r.entry?.name || context[n]!.name);
-          toast(contextToast(names));
-          attachToComposer(names.length === 1 ? `Use ${names[0]} from the project's context.` : `Use ${names.join(", ")} from the project's context.`);
-        },
-        (err: unknown) => toast(err instanceof Error ? err.message.replace(/\.$/, "") : "Couldn't add it to the project's context"),
-      );
+      if (!saves) return void toast("Only PNG, JPEG or WebP images can be attached here");
+      void saveForMessage(saves, context);
     };
     // A drag that ends without a drop or a last leave (it went back to another app): the next pointer move clears it.
     const settle = () => reset();
@@ -329,7 +316,7 @@ export function DropOverlay() {
       document.removeEventListener("dragend", ended);
       document.removeEventListener("pointermove", settle);
     };
-  }, [attach, openFolder, addImageNote, addContext, session, view, doc, overlay]);
+  }, [attach, openFolder, addImageNote, saves, view, doc, overlay]);
   if (!over) return null;
   const text = dropText(over, images, link);
   return (

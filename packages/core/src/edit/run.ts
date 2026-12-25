@@ -42,7 +42,7 @@ import { checkNextClientBoundary } from "../guardrails/nextClientBoundary.js";
 import { CHECKED_EXTENSIONS, checkDiff, type Finding } from "../guardrails/offSystem.js";
 import { checkRebuilt, componentsWithSource, sortFindings, type RebuiltComponent } from "../guardrails/rebuilt.js";
 import { applyHouseRules, readHouseRules } from "../rules.js";
-import { listContextFiles } from "../context-files.js";
+import { contextForRun } from "../context-files.js";
 import { applyLeash, describeControls, lockedAmong, readAgentControls, type RunLeash } from "../controls.js";
 import { applyRules, checkRulesFor } from "../guardrails/rules.js";
 import { typeCheck } from "./check-types.js";
@@ -917,8 +917,8 @@ async function execute(
       !Object.keys(design).length;
     const groups: EditGroup[] = splittable ? planGroups(root, opts.selection, prompt) : [];
     const parts: PartRun[] = [];
-    // Saved project context (Decisions > Context): named in the prompt and listed on the run.
-    const contextFiles = listContextFiles(root);
+    // Saved context (context-files.ts): named in the prompt and listed on the run.
+    const contextFiles = await contextForRun(root);
     // The skill picked in the composer. Not for a guest's run, which may not read the agents' folders.
     const skill = opts.sandbox ? undefined : pickedSkill(root, prompt);
     let context: EditContext;
@@ -948,7 +948,7 @@ async function execute(
       jobId,
       summary: `${parts.length ? summarizeParts(parts, context) : summarize(context)}${screenFiles ? ` · screen ${context.screen!.route}: ${screenFiles.join(", ")}` : ""}`,
       context,
-      ...(contextFiles.length ? { used: contextFiles } : {}),
+      ...(contextFiles.length ? { used: contextFiles.map((f) => f.path) } : {}),
       ...(screenFiles ? { scope: screenFiles } : {}),
     });
     throwIfCancelled(signal);

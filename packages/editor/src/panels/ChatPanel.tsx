@@ -27,7 +27,8 @@ import { Doing } from "../runs/WorkLine.js";
 import { createRunsStore, isLive, needsYou, SOLO, type Run } from "../runs/store.js";
 import { useRunsKeys } from "../runs/useRunsKeys.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
-import { useDoc, useSession, useView } from "../stores.js";
+import { keepChat } from "../context/context.js";
+import { useCommands, useDoc, useSession, useView } from "../stores.js";
 import { RowMenu } from "../surfaces/RowMenu.js";
 import { Agents } from "./Agents.js";
 import { OutsideQuestions } from "./OutsideQuestions.js";
@@ -288,6 +289,7 @@ function Empty({ original, prototype }: { original: boolean; prototype: boolean 
 function ChatList({ chats, data, runs, onOpen }: { chats: ChatsHost; data: ChatsData; runs: readonly Run[]; onOpen: () => void }) {
   const design = useSession((s) => s.session);
   const deletes = useDeletes();
+  const { context } = useCommands();
   const [q, setQ] = useState("");
   // Leaving the list puts every chat back in it.
   useEffect(() => () => chats.search(""), [chats]);
@@ -359,7 +361,10 @@ function ChatList({ chats, data, runs, onOpen }: { chats: ChatsHost; data: Chats
                   label={`More for ${c.title}`}
                   testId="chat-more"
                   className="ed-more--quiet"
-                  items={[{ id: "delete", label: "Delete chat", danger: true, run: (opener) => void deletes.chat(c, opener) }]}
+                  items={[
+                    ...(context ? [{ id: "context", label: "Save as context", run: () => void keepChat(context, c.id) }] : []),
+                    { id: "delete", label: "Delete chat", danger: true, run: (opener) => void deletes.chat(c, opener) },
+                  ]}
                 />
               )}
             </div>

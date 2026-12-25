@@ -13,6 +13,7 @@ Write in the message box on the left, or press [[⌘K]] from anywhere, and send 
 - **A picture:** paste it, or add it with the paper clip.
 - **A Figma design:** [paste its link](#from-figma).
 - **Something you can't name:** [draw a circle around it](draw-and-comment.html).
+- **A call, a brief or a page you like:** [save it as context](#context).
 
 Type `/` to use one of your [skills](skills.html).
 
@@ -29,6 +30,25 @@ The AI gets the frame's layers, words, colors, sizes, pictures and icons, and bu
 - **One frame at a time.** A very large frame loses its innermost layers, and inspa tells the AI so.
 - **Fonts stay yours.** The design's font is used only if your app already has it.
 - **Figma limits how often you can read a file.** With a View or Collab seat that is a few times a month. You can always paste a picture of the frame instead.
+
+## Context
+
+Context is what the AI should know while it builds: call transcripts, briefs, reference pictures, links. Open it from the paper clip, under **Context**. Add files, add a link, or paste text. A PDF or a transcript dropped on the message box is saved there too.
+
+Choose who it is for:
+
+- **This design** keeps it with the open design. It goes when you delete the design.
+- **Whole project** gives it to every design.
+
+You can move it later. The AI sees what you saved and reads what bears on your message. Or ask for it: "Use the heading Ana asked for in the call."
+
+An earlier chat can be context as well: in the list of chats, open its menu and choose **Save as context**. A picture you sent has the same button.
+
+Context stays on your computer, out of your code, your pull requests and your shared links. inspa won't save text that holds a password or key.
+
+- **10 MB a file** is the most.
+- **A link is read once**, when you save it. Save it again to read it again. A page behind a sign-in can't be read, so take a picture of it.
+- **Recordings aren't heard.** Save the call's transcript.
 
 ## In my app, in the background, or a prototype
 

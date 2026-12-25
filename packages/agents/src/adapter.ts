@@ -210,8 +210,8 @@ export interface EditTask {
   rules?: string;
   /** The skill the designer picked in the composer (skills.ts): its instructions go in the prompt. Never set on a guest's run. */
   skill?: SkillText;
-  /** Saved project context (`inspa/context/`, root-relative): named in the prompt so the run reads what is relevant. */
-  contextFiles?: string[];
+  /** Saved context (core context-files.ts): named in the prompt so the run reads what is relevant. */
+  contextFiles?: ContextFile[];
   /**
    * Visual only (#239): false leaves inspa's built-in Visual only rule out of the prompt (the project turned it off
    * in `.inspa/controls.json`). Omitted or true: every edit prompt carries it (`describeHouseRules`).
@@ -283,6 +283,18 @@ export interface EditImage {
   data: string;
   /** The file name, when the designer picked or dropped a file. */
   name?: string;
+}
+
+export type ContextKind = "link" | "transcript" | "doc" | "chat" | "picture" | "file";
+
+/** A piece of saved context the run may read. */
+export interface ContextFile {
+  /** Root-relative, with forward slashes. */
+  path: string;
+  kind: ContextKind;
+  title: string;
+  /** How a text begins, so the agent can tell what it is about. */
+  start?: string;
 }
 
 /** One earlier step of the design session, as the agent sees it (#207). */

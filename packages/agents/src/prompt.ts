@@ -270,7 +270,7 @@ export function buildEditPrompt(task: EditTask, opts: EditPromptOptions = {}): s
   else parts.push(...INTRO, "");
   parts.push(`Designer's request: ${task.prompt}`, "");
   parts.push(...describePart(task.part));
-  if (opts.scopedFiles?.length) parts.push(...scopedInstructions(opts.scopedFiles));
+  if (opts.scopedFiles?.length) parts.push(...scopedInstructions(opts.scopedFiles, !!task.contextFiles?.length));
   if (opts.retry) parts.push(...widerInstructions(opts.retry));
   if (opts.followUp?.tokensChanged && context.tokens?.length) {
     parts.push("The design tokens changed since they were first listed in this conversation; the list below is the current one.", "");

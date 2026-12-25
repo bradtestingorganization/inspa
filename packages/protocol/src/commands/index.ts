@@ -40,6 +40,7 @@ import { decisionsCommands } from "./decisions.js";
 import { fixturesCommands } from "./fixtures.js";
 import { dataCommands } from "./data.js";
 import { homeCommands } from "./home.js";
+import { contextCommands } from "./context.js";
 import { connectorsCommands } from "./connectors.js";
 import { designsCommands } from "./designs.js";
 import { libraryCommands } from "./library.js";
@@ -91,6 +92,7 @@ export * from "./frames.js";
 export * from "./app.js";
 export * from "./sketch-drafts.js";
 export * from "./home.js";
+export * from "./context.js";
 export * from "./blank-drafts.js";
 export * from "./prototype-doc.js";
 export * from "./explore-drafts.js";
@@ -147,6 +149,7 @@ export const COMMANDS: readonly Command[] = [
   ...frameStateCommands,
   ...sketchDraftsCommands,
   ...homeCommands,
+  ...contextCommands,
   ...connectorsCommands,
   ...blankDraftsCommands,
   ...prototypeDocCommands,

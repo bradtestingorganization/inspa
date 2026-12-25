@@ -364,11 +364,11 @@ test("SF-8: a file dropped on an element attaches as a reference for a prompt ab
 
   await drag(page, "drop", x, y);
   await expect(page.getByTestId("editor-drop")).toHaveCount(0);
-  // A PDF isn't an image the composer attaches (CM-6), so it is saved to the project's context, which every run reads,
+  // A PDF isn't an image the composer attaches (CM-6), so it is saved as context, which every run can read,
   // and the prompt names it: a reference for that element, with no refusal chip (#585 AC6).
-  await expect(page.getByTestId("editor-toast").filter({ hasText: /^Added brief(-\d+)?\.pdf to the project's context/ })).toHaveCount(1);
+  await expect(page.getByTestId("editor-toast").filter({ hasText: /^Saved brief( \d+)? for (this design|the whole project)/ })).toHaveCount(1);
   await expect(page.getByTestId("composer-attachment")).toHaveCount(0);
-  await expect(page.getByTestId("composer-input")).toHaveValue(/Use brief(-\d+)?\.pdf from the project's context\./);
+  await expect(page.getByTestId("composer-input")).toHaveValue(/Use "brief( \d+)?" from the saved context\./);
   await expect(page.getByTestId("composer-context")).toContainText(/Context · \d+/);
   // The prompt is about that element: it is selected, and the composer's chip names it.
   await expect(page.getByTestId("editor-selbar-tag")).toContainText(picked);
@@ -384,9 +384,9 @@ test("SF-8: a file dropped on the canvas attaches to the prompt, as the overlay 
   await expect(page.getByTestId("editor-drop-does")).toContainText("to attach to your prompt");
   await drag(page, "drop", at.x, at.y);
   await expect(page.getByTestId("editor-drop")).toHaveCount(0);
-  // A PDF goes to the project's context and the prompt names it (CM-6 attaches only PNG, JPEG or WebP).
-  await expect(page.getByTestId("editor-toast").filter({ hasText: "to the project's context" })).toHaveCount(1);
-  await expect(page.getByTestId("composer-input")).toHaveValue(/from the project's context\./);
+  // A PDF is saved as context and the prompt names it (CM-6 attaches only PNG, JPEG or WebP).
+  await expect(page.getByTestId("editor-toast").filter({ hasText: /^Saved brief/ })).toHaveCount(1);
+  await expect(page.getByTestId("composer-input")).toHaveValue(/from the saved context\./);
   await expect(page.getByTestId("composer-attachment")).toHaveCount(0);
 });
 

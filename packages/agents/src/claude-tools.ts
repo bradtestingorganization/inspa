@@ -58,7 +58,16 @@ export type ToolDecision = { behavior: "allow"; updatedInput: Record<string, unk
 export interface ToolScope {
   tools: readonly string[];
   files: readonly string[];
+  /** Files it may read and not change: the saved context the prompt names. */
+  reads?: readonly string[];
 }
+
+/** The scope of a scoped run of `task`, with the saved context its prompt names. */
+export const toolScope = (task: Pick<EditTask, "contextFiles">, tools: readonly string[], files: readonly string[]): ToolScope => ({
+  tools,
+  files,
+  ...(task.contextFiles?.length ? { reads: task.contextFiles.map((f) => f.path) } : {}),
+});
 
 /** True when a call names the file that holds the running Inspa's address and token. */
 function readsServerFile(input: Record<string, unknown>, cwd: string): boolean {
@@ -106,10 +115,13 @@ export function checkToolUse(toolName: string, input: Record<string, unknown>, c
     }
     if (readsServerFile({ [key]: value }, cwd)) return { behavior: "deny", message: `${value} is Inspa's own; leave it alone.` };
     paths++;
-    if (scope && !scope.files.includes(resolveInside(cwd, value).rel)) {
+    const { rel } = resolveInside(cwd, value);
+    if (WRITE_TOOLS.has(toolName) && rel.startsWith(".inspa/context/"))
+      return { behavior: "deny", message: `${value} is what the designer saved for you to read; don't change it.` };
+    if (scope && !scope.files.includes(rel) && !(toolName === "Read" && scope.reads?.includes(rel))) {
       return {
         behavior: "deny",
-        message: `${value} is not one of this scoped edit's files (${scope.files.join(", ")}). If the change needs it, change nothing and reply "${WIDER_MARKER}: ${resolveInside(cwd, value).rel}".`,
+        message: `${value} is not one of this scoped edit's files (${scope.files.join(", ")}). If the change needs it, change nothing and reply "${WIDER_MARKER}: ${rel}".`,
       };
     }
   }

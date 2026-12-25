@@ -18,7 +18,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { type AgentAdapter, type AgentUsage, listContextFiles } from "@inspa/core";
+import { type AgentAdapter, type AgentUsage, contextForRun } from "@inspa/core";
 import { FIXTURES_MANIFEST_FILE, FixtureManifestSchema, type FixtureManifest } from "@inspa/protocol";
 import { fixtureFileName, parseFixtureName } from "../codec.js";
 import { type Shape, checkFixture } from "../shape.js";
@@ -298,12 +298,13 @@ export async function generateSampleData(options: GenerateOptions): Promise<Gene
       result.error = "no-agent";
     } else {
       const today = options.today ?? new Date();
+      const contextFiles = (await contextForRun(root)).map((f) => f.path);
       const task = (fix?: FailedFixture[]) => ({
         prompt: buildFixturesPrompt({
           dir: "inspa/fixtures",
           endpoints: remaining.map((key) => ({ key, shape: found.get(key)?.shape ?? { type: "any" } })),
           context: projectContext(root),
-          contextFiles: listContextFiles(root),
+          contextFiles,
           today,
           ...(fix ? { fix } : {}),
         }),

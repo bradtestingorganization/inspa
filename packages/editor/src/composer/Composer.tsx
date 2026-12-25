@@ -13,7 +13,8 @@ import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState
 import { flushSync } from "react-dom";
 import { useStore } from "zustand";
 import "@inspa/kit/composer.css";
-import { ContextChips, useContextPicker } from "../context/ContextChips.js";
+import { saveForMessage } from "../context/context.js";
+import { ContextChip } from "../context/ContextSheet.js";
 import "./composer.css";
 import type { Frame } from "../doc.js";
 import { createPanelCamera } from "../panels/flights.js";
@@ -37,6 +38,7 @@ import { activeIndex, suggestions, type Suggestion } from "./suggest.js";
 import { inputKey, useComposerKeys } from "./useComposerKeys.js";
 import { flyDrop } from "./flight.js";
 import { chipsFor } from "./chip.js";
+import { splitReferences } from "../surfaces/drop.js";
 import { onComposerAttach, onComposerFiles, withAttached } from "./attach.js";
 import { agentName, dropQuery, mentionables, mentionQuery, mentionRows, type Mention } from "./mentions.js";
 import { SignIn } from "../settings/Accounts.js";
@@ -733,7 +735,9 @@ export function Composer({
   const fileRef = useRef<HTMLInputElement>(null);
   const attachFiles = useCallback(
     (files: readonly File[]) => {
-      for (const file of files) {
+      const { attach, context } = commands.context ? splitReferences(files) : { attach: files, context: [] };
+      if (context.length) void saveForMessage(commands.context!, context);
+      for (const file of attach) {
         const st = store.getState();
         const id = `att-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
         const name = file.name || "image";
@@ -759,7 +763,7 @@ export function Composer({
         r.readAsDataURL(file);
       }
     },
-    [store],
+    [store, commands.context],
   );
   // E12 SF-8: files dropped elsewhere on the window come here, as if dropped on the composer.
   useEffect(
@@ -772,7 +776,7 @@ export function Composer({
   );
   const pickFiles = useCallback(() => fileRef.current?.click(), []);
 
-  const contextPicker = useContextPicker();
+  const openContext = () => view.getState().openSheet("context");
   const closeThen = (fn: () => void) => () => {
     store.getState().setMenu(null);
     fn();
@@ -787,17 +791,12 @@ export function Composer({
   });
   if (canPrompt && !reviewer) plusItems.push({ id: "figma", label: "Bring in a Figma design", run: closeThen(() => setBringing({})) });
   plusItems.push({
-    id: "context",
-    label: "Add context from the project",
+    id: "mention",
+    label: "Mention something in the project",
     key: "@",
     run: openMention,
   });
-  if (contextPicker.pick)
-    plusItems.push({
-      id: "add-context",
-      label: "Add a file to the project's context",
-      run: closeThen(contextPicker.pick),
-    });
+  if (commands.context && !reviewer) plusItems.push({ id: "context", label: "Context: calls, references, briefs", run: closeThen(openContext) });
   if (commands.pasteReference)
     plusItems.push({
       id: "paste",
@@ -1263,8 +1262,7 @@ export function Composer({
                   </button>
                 </span>
               )}
-              {!s.goTo && <ContextChips />}
-              {contextPicker.input}
+              {!s.goTo && commands.context && <ContextChip onOpen={openContext} />}
               {!s.goTo && s.skill && (
                 <span className="v-chip2" data-testid="composer-skill">
                   /{s.skill}
@@ -1356,7 +1354,7 @@ export function Composer({
               <input
                 ref={fileRef}
                 type="file"
-                accept="image/png,image/jpeg,image/webp"
+                accept={commands.context ? undefined : "image/png,image/jpeg,image/webp"}
                 multiple
                 hidden
                 data-testid="composer-file"

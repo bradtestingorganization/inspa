@@ -31,9 +31,7 @@ beforeEach(async () => {
   dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), "inspa-home-recents-")));
   recentsFile = path.join(dir, "cfg", "recents.json");
   server = createServer((req, res) => {
-    void handleHomeApi(req, res, { root: path.join(dir, "open"), recentsFile }).then((handled) => {
-      if (!handled) res.writeHead(404).end();
-    });
+    if (!handleHomeApi(req, res, { recentsFile })) res.writeHead(404).end();
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

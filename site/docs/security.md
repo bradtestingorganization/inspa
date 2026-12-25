@@ -6,7 +6,7 @@ description: What inspa can touch, and what leaves your computer.
 
 | What | When | Where it goes |
 | --- | --- | --- |
-| Your message, and the parts of your code and pictures of pages the AI reads | You ask in the chat, or make a change that needs the AI | The AI you set up |
+| Your message, and the parts of your code and pictures of pages the AI reads, with the [context](chat.html#context) you saved | You ask in the chat, or make a change that needs the AI | The AI you set up |
 | What the AI sends to an [MCP server](mcp-servers.html), which can include parts of your project | You added that server, and the AI uses it | That server |
 | The address of a Figma frame, with your Figma token | You bring in a Figma design | Figma |
 | A build of the pages you pick, with sample data. Data recorded from a real API is never in it | You press **Share** and make a link | inspa Cloud |
@@ -24,6 +24,7 @@ Your app itself does what it always does. If it calls your servers, it still cal
 
 - inspa's server answers to your own computer only. Nobody else on your network can reach it.
 - It checks where each request comes from, so a website you have open can't use it.
+- [Context](chat.html#context) you save, like a call transcript, is kept with the project on this computer, and git leaves it out.
 - Keys you paste are kept in your own settings folder, outside your projects, in a file only your user can read.
 
 ## What the AI can do

@@ -31,7 +31,7 @@ import { resolve } from "node:path";
 import { formatSourceLabel, type Effort } from "@inspa/protocol";
 import { StartMarks } from "./claude-marks.js";
 import { followUpContext } from "./follow-up.js";
-import { DISALLOWED_TOOLS, EditGuard, claudeUserMessage, describeTool, preToolUseHooks, toolOptionsFor, type ToolDecision } from "./claude-tools.js";
+import { DISALLOWED_TOOLS, EditGuard, claudeUserMessage, describeTool, preToolUseHooks, toolScope, toolOptionsFor, type ToolDecision } from "./claude-tools.js";
 import type { SdkMessage, SdkUserMessage } from "./claude-sdk.js";
 import { claudeExtraServers, extraKey, type ExtraServer } from "./extra-servers.js";
 import { claudeLookServer, type LookServer } from "./look-tools.js";
@@ -323,7 +323,7 @@ export class WarmClaudeSession {
     this.state = "busy";
     if (this.idleTimer) clearTimeout(this.idleTimer);
     const emit = opts.onEvent ?? (() => {});
-    const scope = attempt.mode === "scoped" && attempt.files ? { tools: SCOPED_TOOLS, files: attempt.files } : undefined;
+    const scope = attempt.mode === "scoped" && attempt.files ? toolScope(task, SCOPED_TOOLS, attempt.files) : undefined;
     let over = false;
     const guard = new EditGuard({
       cwd: opts.cwd,
