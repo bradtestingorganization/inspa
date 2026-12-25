@@ -10,12 +10,13 @@ jobs:
   walk:
     strategy: { fail-fast: false, matrix: { include: [
       { n: saas, repo: nextjs/saas-starter, script: backend }, { n: clerk, repo: Kiranism/next-shadcn-dashboard-starter, script: backend },
-      { n: shadcn, repo: satnaing/shadcn-admin, script: installed } ] } }
+      { n: shadcn, repo: satnaing/shadcn-admin, script: installed },
+      { n: shadcn2, repo: satnaing/shadcn-admin, script: installed } ] } }
     runs-on: windows-latest
     timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
-      RUN: "51737422839"
+      RUN: "51743656902"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,7 +24,7 @@ jobs:
       - name: Install Inspa and get the project
         shell: powershell
         run: |
-          foreach ($i in 1..60) { gh run download $env:RUN -n inspa-x86_64-pc-windows-msvc -D new; if (Test-Path new\*.exe) { break }; Start-Sleep 20 }
+          foreach ($i in 1..90) { gh run download $env:RUN -n inspa-x86_64-pc-windows-msvc -D new; if (Test-Path new\*.exe) { break }; Start-Sleep 20 }
           Start-Process (Get-ChildItem new\*.exe).FullName -ArgumentList '/S' -Wait
           git config --global user.name "Tester"; git config --global user.email "tester@example.com"
           git clone -q https://github.com/${{ matrix.repo }} C:\work\app
