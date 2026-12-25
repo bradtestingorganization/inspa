@@ -276,6 +276,9 @@ function Saved({ cmd, onClose, closing }: { cmd: ContextCommands; onClose: () =>
   );
 }
 
+/** A saved chat without the title and the mark its file starts with. */
+const chatWords = (text: string) => text.replace(/^# .*\s*(<!--.*-->\s*)?/, "");
+
 function Shown({ item, url }: { item: ContextItem; url: string }) {
   const [text, setText] = useState<string | null>(null);
   const picture = item.kind === "picture";
@@ -296,7 +299,7 @@ function Shown({ item, url }: { item: ContextItem; url: string }) {
   if (picture) return <img className="cx-big" src={url} alt={item.title} />;
   return (
     <pre className="cx-read" tabIndex={0}>
-      {text ?? "Opening…"}
+      {text === null ? "Opening…" : item.kind === "chat" ? chatWords(text) : text}
     </pre>
   );
 }

@@ -281,6 +281,6 @@ it("a chat is saved as what was said, and saved again it takes the place of the 
   expect((await store.list()).entries).toEqual([expect.objectContaining({ kind: "chat", title: "Calmer header" })]);
   const text = read(root, `.inspa/context/${e.name}`);
   expect(text).toContain('A chat with Inspa in the design "Winter", last active 2026-12-25.');
-  expect(text).toContain("Designer: Make the header calmer\n\nInspa: Calmer header. Less color");
+  expect(text).toContain("Designer: Make the header calmer\n\nInspa: Calmer header\nLess color");
   expect(text).not.toContain(key);
 });

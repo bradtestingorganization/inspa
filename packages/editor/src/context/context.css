@@ -24,6 +24,6 @@ textarea.ds-in.cx-text { height: 180px; resize: vertical; }
 .cx-big { display: block; max-width: 100%; margin: 0 auto; border-radius: var(--r-3); }
 .cx-read { margin: 0; font: var(--fw-regular) var(--fs-ui) / 19px var(--sans); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .cx-read:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-button.v-chip2.cx-chip { border: 0; font: inherit; font-size: var(--fs-small); cursor: default; }
+button.v-chip2.cx-chip { border: 0; box-shadow: none; font: inherit; font-size: var(--fs-small); cursor: default; }
 button.v-chip2.cx-chip:hover { background: var(--fill-hover); }
 button.v-chip2.cx-chip:focus-visible { outline: none; box-shadow: var(--focus-ring); }

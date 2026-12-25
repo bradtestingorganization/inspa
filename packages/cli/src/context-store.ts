@@ -224,7 +224,7 @@ export function createContextStore(root: string) {
       const said = chat.messages.flatMap((m) => [
         `Designer: ${saidWords(m.prompt)}${m.images?.length ? " [with a picture]" : ""}`,
         ...(m.questions ?? []).flatMap((q) => [`Inspa asked: ${q.text}`, ...(q.answer ? [`Designer: ${q.answer}`] : [])]),
-        ...(m.headline || m.summary ? [`Inspa: ${[m.headline, m.summary].filter(Boolean).join(". ")}`] : []),
+        ...(m.headline || m.summary ? [`Inspa: ${[m.headline, m.summary].filter(Boolean).join("\n")}`] : []),
         ...(m.kept ? [`The designer kept version ${m.kept.toUpperCase()}.`] : []),
       ]);
       const mark = `<!-- chat ${chat.id} of ${chat.session ?? "the project"} -->`;
