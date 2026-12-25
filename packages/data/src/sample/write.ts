@@ -43,8 +43,7 @@ export function unknownRequests(m: SampleModel, asked: readonly string[] = []): 
   }
   for (const s of read) {
     const { parsed } = s;
-    if (s.shape.type === "any" && !m.learned?.[s.key] && !(parsed.kind === "rest" && seen.some((at) => matchEnd(parsed.path, at))))
-      out.add(s.key);
+    if (s.shape.type === "any" && !m.learned?.[s.key] && !(parsed.kind === "rest" && seen.some((at) => matchEnd(parsed.path, at)))) out.add(s.key);
   }
   return [...out];
 }
