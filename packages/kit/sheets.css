@@ -32,9 +32,11 @@
 .v-sb:is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
 
 /* ================= Home, its dialogs, Settings and Agents (docs/revamp/design: Home, NewProject, Opening, ...) ================= */
+/* On the grey ground (Home, a dialog, a whole page) the controls are white or ghost; see --ground in tokens.css. */
+.st-ground, .st-dlg { --fill: var(--ctl); --fill-hover: var(--ctl-hover); --fill-on: var(--ctl-on); --st-track: var(--ctl-track); --st-sh: var(--ctl-sh); }
 .st-dlg {
   box-sizing: border-box; position: fixed; inset: 0; margin: 0 auto; max-width: calc(100vw - 32px); max-height: calc(100vh - 48px);
-  overflow: auto; padding: 24px; border: 0; border-radius: var(--r-5); background: var(--float); color: var(--ink); box-shadow: var(--sh-3);
+  overflow: auto; padding: 24px; border: 0; border-radius: var(--r-5); background: var(--raised); color: var(--ink); box-shadow: var(--sh-3);
   font: var(--fw-regular) var(--fs-ui) / 19px var(--sans);
 }
 .st-dlg[open] { display: flex; flex-direction: column; gap: 16px; height: max-content; }
@@ -61,13 +63,13 @@
 .st-btn {
   box-sizing: border-box; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px;
   border: 0; border-radius: var(--r-3); background: var(--fill); color: var(--ink); font: var(--fw-medium) var(--fs-ui) / 1 var(--sans);
-  text-decoration: none; white-space: nowrap; cursor: pointer;
+  box-shadow: var(--st-sh, none); text-decoration: none; white-space: nowrap; cursor: pointer;
 }
 .st-btn:hover { background: var(--fill-hover); }
 .st-btn:active { background: var(--fill-on); }
 .st-btn--primary { background: var(--ink); color: var(--on-ink); font-weight: var(--fw-semibold); }
 .st-btn--primary:is(:hover, :active) { background: color-mix(in srgb, var(--ink) 86%, var(--paper)); }
-.st-btn--ghost { background: transparent; }
+.st-btn--ghost { background: transparent; box-shadow: none; }
 .st-btn--sm { height: 26px; padding: 0 9px; border-radius: var(--r-2); font-size: var(--fs-small); }
 .st-btn:disabled { opacity: 0.55; cursor: default; }
 :is(.st-btn, .st-ib, .st-seg button, .st-pick, .st-in, .st-tab, .st-card):focus-visible { outline: 0; box-shadow: var(--focus-ring); }
@@ -80,14 +82,14 @@
 
 .st-lab { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: var(--fs-small); font-weight: var(--fw-semibold); }
 .st-in {
-  box-sizing: border-box; width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: var(--r-3); background: var(--fill); color: var(--ink);
+  box-sizing: border-box; width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: var(--r-3); background: var(--fill); color: var(--ink); box-shadow: var(--st-sh, none);
   font: var(--fw-regular) var(--fs-ui) / 1.4 var(--sans);
 }
 select.st-in {
   appearance: none; padding-right: 30px; background: var(--fill) var(--chevron) no-repeat right 10px center / 12px;
 }
 .st-in::placeholder { color: var(--muted); }
-.st-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 3px; border-radius: var(--r-3); background: var(--fill); }
+.st-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 3px; border-radius: var(--r-3); background: var(--st-track, var(--fill)); }
 .st-seg button {
   height: 26px; padding: 0 6px; border: 0; border-radius: var(--r-2); background: transparent; color: var(--muted); font: var(--fw-medium) var(--fs-small) / 1 var(--sans);
   white-space: nowrap; cursor: pointer;

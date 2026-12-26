@@ -313,6 +313,8 @@ export function Composer({
   const wrapRef = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(0);
   const [caret, setCaret] = useState(0);
+  /** Sent here from elsewhere: the box lights up until something is typed or it is left. */
+  const [asked, setAsked] = useState(false);
   // Esc on the @ list closes it for that @word (its start); typing another @ opens it again.
   const [dismissed, setDismissed] = useState(-1);
 
@@ -483,7 +485,10 @@ export function Composer({
         if (r.where) st.setWhere(r.where);
         panelLink(view)?.getState().setOpen("chat");
         st.setOpen(true);
-        requestAnimationFrame(() => inputRef.current?.focus());
+        requestAnimationFrame(() => {
+          inputRef.current?.focus();
+          if (Object.keys(r).length) setAsked(true);
+        });
       }),
     [store, view],
   );
@@ -928,6 +933,7 @@ export function Composer({
   const onBlur = (e: React.FocusEvent) => {
     // Blur collapses it and keeps the text as a draft; a click inside (a control, a row) keeps it open.
     if (wrapRef.current?.contains(e.relatedTarget as Node | null)) return;
+    setAsked(false);
     store.getState().setOpen(false);
     store.getState().setGoTo(false);
     store.getState().setMenu(null);
@@ -1180,6 +1186,7 @@ export function Composer({
           data-state={s.shape}
           data-motion="glide"
           data-open={open ? "" : undefined}
+          data-asked={asked ? "" : undefined}
           data-offline={commands.offline ? "" : undefined}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) e.preventDefault();
@@ -1322,6 +1329,7 @@ export function Composer({
                   setCaret(at);
                   // A freshly typed @ opens the list again, even where Esc closed it.
                   if (mentionQuery(e.target.value, at)?.query === "") setDismissed(-1);
+                  setAsked(false);
                   store.getState().setText(e.target.value);
                   // V3-08: typing at rest (focus stayed in the input after a send) rises into the card again.
                   store.getState().shapeEvent("type");
