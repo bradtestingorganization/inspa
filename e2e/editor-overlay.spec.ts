@@ -1041,7 +1041,7 @@ async function spread(page: Page, r: Rect): Promise<number> {
   }, png.toString("base64"));
 }
 
-test("OV-10: ↵ enters a StatusPill: purple edge, the frame outside dims to ~35%, chip 'inside', hover stays in; Esc leaves", async ({ page }) => {
+test("OV-10: ↵ enters a StatusPill: purple edge, the frame outside dims to ~35%, chip 'inside'; Esc or a press outside leaves", async ({ page }) => {
   await open(page);
   await zoomTo(page, 0.75);
   await selectPill(page);
@@ -1074,14 +1074,6 @@ test("OV-10: ↵ enters a StatusPill: purple edge, the frame outside dims to ~35
   expect(ratio, `contrast ratio ${ratio}`).toBeLessThan(0.45);
   await page.screenshot({ path: test.info().outputPath("boundary-inside.png") });
 
-  // Hover is confined inside: the other pill doesn't outline, and a press there keeps the selection inside.
-  await page.mouse.move(center(other).x, center(other).y);
-  await page.waitForTimeout(150);
-  await expect(page.getByTestId("editor-hover")).toBeHidden();
-  await page.mouse.down();
-  await page.mouse.up();
-  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("StatusPill · inside");
-
   // Esc leaves the boundary only: the selection stays, and the whole frame hovers again.
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("editor-boundary")).toHaveCount(0);
@@ -1089,6 +1081,57 @@ test("OV-10: ↵ enters a StatusPill: purple edge, the frame outside dims to ~35
   await expect(page.getByTestId("editor-overlay-live")).toHaveText("Left StatusPill");
   await page.mouse.move(center(other).x, center(other).y + 1);
   await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
+
+  // Inside again, a press on another pill leaves and picks that one, as in Figma.
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("editor-boundary")).toBeVisible();
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-boundary")).toHaveCount(0);
+  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("StatusPill");
+  near(await rectOf(page, "editor-sel"), (await inApp(page, ".pill", 3)).screen);
+});
+
+test("a click on the selected component goes into it on release, with no key held", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  const at = await selectHeader(page);
+  const sel = page.getByTestId("editor-sel");
+  // The button inside the header, straight away, on release of the click.
+  const button = center((await inApp(page, ".page-header__actions button, .page-header__actions a")).screen);
+  await page.mouse.move(button.x, button.y);
+  await page.mouse.down();
+  await expect(sel).toHaveAttribute("data-name", "PageHeader");
+  await page.mouse.up();
+  await expect(sel).not.toHaveAttribute("data-name", "PageHeader");
+  const inner = await rectOf(page, "editor-sel");
+  const header = (await inApp(page, ".page-header")).screen;
+  expect(inner.width).toBeLessThan(header.width / 2);
+  // Back on the header's empty space: the header.
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(sel).toHaveAttribute("data-name", "PageHeader");
+  // Beside a pill in its cell: the table first, then with the table selected the cell, then in the cell the pill.
+  await page.keyboard.press("Escape");
+  await bringToMiddle(page, ".pill");
+  const click = async (where: () => Promise<{ x: number; y: number }>) => {
+    await page.waitForTimeout(600); // the camera has settled, and it is a click of its own, not a double-click's second
+    const p = await where();
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down();
+    await page.mouse.up();
+  };
+  const beside = async () => {
+    const r = await pillRect(page, 0);
+    return { x: r.x + r.width / 2, y: r.y - 4 };
+  };
+  await click(beside);
+  await expect(sel).toHaveAttribute("data-name", "InvoiceTable");
+  await click(beside);
+  await expect(sel).toHaveAttribute("data-name", "td");
+  await click(async () => center(await pillRect(page, 0)));
+  await expect(sel).toHaveAttribute("data-name", "StatusPill");
 });
 
 /** Selects the PageHeader instance by the empty space between its title and its buttons; returns that point once the camera settles. */

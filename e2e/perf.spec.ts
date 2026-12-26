@@ -1573,7 +1573,7 @@ test("T-MO-08: opening and closing the side panel and the inspector five times r
 // T-MO-08, the ring's half (#1089 P0 part 2b-iv-B): no long task over 50 ms while the selection ring glides across 20
 // elements (liquid.glide on snap). The walk is the overlay's keyboard (Tab, ⇧↵), 80 ms apart, so glides retarget
 // mid-flight as they do when a person walks quickly; one click on the frame picks the first element.
-test("T-MO-08: the selection ring gliding across 20 elements runs no main-thread task over 50 ms", async ({ browser }) => {
+test("T-MO-08: the selection ring stepping across 20 elements runs no main-thread task over 50 ms", async ({ browser }) => {
   // Up to `rounds` rounds of each reading (#1131).
   test.setTimeout(120_000 * rules.rounds);
   const context = await browser.newContext({
@@ -1586,8 +1586,8 @@ test("T-MO-08: the selection ring gliding across 20 elements runs no main-thread
     const pill = page.frameLocator("iframe.ed-app").first().locator(".pill").first();
     await expect(pill).toBeVisible({ timeout: 30_000 });
     await takeTool(page, "edit");
-    const ring = page.locator('[data-glide="sel-ring"]');
-    const result = await motionLongTask("the selection ring gliding across 20 elements", async () => {
+    const ring = page.getByTestId("editor-sel");
+    const result = await motionLongTask("the selection ring stepping across 20 elements", async () => {
       // Each round walks from the same pill (#1131): a round that went on from where the last one ended walked off the
       // frame's elements by the third round, and the ring stayed put.
       const b = (await pill.boundingBox())!;
@@ -1607,7 +1607,7 @@ test("T-MO-08: the selection ring gliding across 20 elements runs no main-thread
       }
       await page.waitForTimeout(500);
       const worst = await motionTasksStop(page);
-      console.log(`T-MO-08 longest owned task while the ring glides (ms): ${worst}; places seen: ${places.size}`);
+      console.log(`T-MO-08 longest owned task while the ring steps (ms): ${worst}; places seen: ${places.size}`);
       expect(places.size, "the ring moved between elements").toBeGreaterThanOrEqual(10);
       await expect(ring).toHaveCount(1);
       return worst;

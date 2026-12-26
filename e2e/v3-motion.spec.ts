@@ -536,7 +536,6 @@ test.describe("reduced motion", () => {
 
 type RingSample = {
   transform: string;
-  motion: string | null;
   props: string[];
   rings: number;
 };
@@ -605,7 +604,7 @@ async function selectPill(page: Page) {
   await rectSettled(page, '[data-testid="editor-sel"]');
 }
 
-/** Samples the ring on every animation frame for `ms`: its inline transform, data-motion and CSS animations. */
+/** Samples the ring on every animation frame for `ms`: its inline transform and its animations. */
 function sampleRing(page: Page, ms: number): Promise<RingSample[]> {
   return page.evaluate(
     (ms) =>
@@ -613,7 +612,7 @@ function sampleRing(page: Page, ms: number): Promise<RingSample[]> {
         const out: RingSample[] = [];
         const t0 = performance.now();
         const tick = () => {
-          const el = document.querySelector<HTMLElement>('[data-glide="sel-ring"]');
+          const el = document.querySelector<HTMLElement>('[data-testid="editor-sel"]');
           if (el) {
             const props = new Set<string>();
             for (const a of el.getAnimations({ subtree: true })) {
@@ -624,9 +623,8 @@ function sampleRing(page: Page, ms: number): Promise<RingSample[]> {
             }
             out.push({
               transform: el.style.transform,
-              motion: el.dataset.motion ?? null,
               props: [...props],
-              rings: document.querySelectorAll('[data-glide="sel-ring"]').length,
+              rings: document.querySelectorAll('[data-testid="editor-sel"]').length,
             });
           }
           if (performance.now() - t0 > ms) return resolve(out);
@@ -638,10 +636,10 @@ function sampleRing(page: Page, ms: number): Promise<RingSample[]> {
   );
 }
 
-test.describe("selection ring glide, motion on (2b-iv-B)", () => {
+test.describe("selection ring, motion on", () => {
   test.use({ reducedMotion: "no-preference" });
 
-  test("T-MO-05: one sel-ring marker glides to the parent on snap, transform only, through the frames between", async ({ page }) => {
+  test("T-MO-05: the ring is round the parent at once and fades in there; it never slides", async ({ page }) => {
     await open(page);
     await selectPill(page);
     const before = await page.getByTestId("editor-sel").evaluate((el) => el.style.transform);
@@ -651,18 +649,14 @@ test.describe("selection ring glide, motion on (2b-iv-B)", () => {
     const after = samples.at(-1)!.transform;
     expect(after, "the ring moved to the parent").not.toBe(before);
     for (const s of samples) {
-      expect(s.rings, "exactly one sel-ring marker").toBe(1);
-      expect(s.motion).toBe("snap");
-      for (const p of s.props) expect(COMPOSITOR.has(p), `ring animates ${p}`).toBe(true);
-      expect(s.transform, "translate and scale 1 only").toMatch(/^translate\([^)]*\)( scale\(1, 1\))?$/);
+      expect(s.rings, "exactly one ring").toBe(1);
+      expect([before, after], "never between the two").toContain(s.transform);
+      for (const p of s.props) expect(p).toBe("opacity");
     }
-    // It travelled: positions between the old place and the new one, not one jump.
-    const between = new Set(samples.map((s) => s.transform).filter((t) => t !== before && t !== after));
-    expect(between.size, "in-between frames of the glide").toBeGreaterThanOrEqual(4);
   });
 });
 
-test.describe("selection ring glide, reduced motion (2b-iv-B)", () => {
+test.describe("selection ring, reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
 
   test("T-MO-07: the ring moves to the parent at once, with no animation", async ({ page }) => {
