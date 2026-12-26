@@ -1,0 +1,52 @@
+# Temporary, never for main: installs Inspa on Windows and opens a real project in it.
+name: tmp-installed-walk
+on:
+  push:
+    branches: ["claude/project-thread-y77iy9"]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  walk:
+    strategy: { fail-fast: false, matrix: { include: [{ n: shadcn, repo: satnaing/shadcn-admin, script: installed }] } }
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: "51915767180"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26 }
+      - name: Install Inspa and get the project
+        shell: powershell
+        run: |
+          foreach ($i in 1..90) { gh run download $env:RUN -n inspa-x86_64-pc-windows-msvc -D new; if (Test-Path new\*.exe) { break }; Start-Sleep 20 }
+          Start-Process (Get-ChildItem new\*.exe).FullName -ArgumentList '/S' -Wait
+          git config --global user.name "Tester"; git config --global user.email "tester@example.com"
+          git clone -q https://github.com/${{ matrix.repo }} C:\work\app
+          git -C C:\work\app log -1 --oneline
+          mkdir C:\pw | Out-Null; Set-Location C:\pw; npm init -y | Out-Null; npm install --no-audit --no-fund playwright-core@1.63.0
+      - name: pnpm 8.15.4, as on the computer that failed
+        shell: powershell
+        run: |
+          mkdir "$env:LOCALAPPDATA\pnpm" | Out-Null
+          Invoke-WebRequest https://github.com/pnpm/pnpm/releases/download/v8.15.4/pnpm-win-x64.exe -OutFile "$env:LOCALAPPDATA\pnpm\pnpm.exe"
+          "$env:LOCALAPPDATA\pnpm" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          & "$env:LOCALAPPDATA\pnpm\pnpm.exe" --version
+      - name: Walk
+        shell: powershell
+        run: |
+          $env:INSPA_AGENT = 'fake'
+          Start-Process "$env:LOCALAPPDATA\Inspa\Inspa.exe" -RedirectStandardError shell-err.log -RedirectStandardOutput shell-out.log
+          node .github/tmp-walk-${{ matrix.script }}.mjs C:\work\app pics C:\pw
+          $code = $LASTEXITCODE
+          pnpm --version; (Get-Command pnpm).Source; Get-ChildItem -Recurse -Depth 1 "$env:APPDATA\inspa\tools","$env:USERPROFILE\.config\inspa\tools" -ErrorAction SilentlyContinue | Select-Object FullName; git -C C:\work\app status --short
+          .\.github\tmp-own-window.ps1 C:\work\app
+          Get-Content C:\work\app\.inspa\stand-in\tables.log -ErrorAction SilentlyContinue | Select-Object -Last 30
+          Get-Content shell-err.log, shell-out.log -ErrorAction SilentlyContinue | Select-Object -Last 60
+          Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '*\Inspa\*' -or $_.CommandLine -like '*work\app*' } | ForEach-Object { "$($_.Name) $([int]($_.WorkingSetSize/1MB)) MB $($_.CommandLine)".Substring(0, [Math]::Min(220, "$($_.Name) $([int]($_.WorkingSetSize/1MB)) MB $($_.CommandLine)".Length)) }
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "walk-${{ matrix.n }}", path: pics/* }
