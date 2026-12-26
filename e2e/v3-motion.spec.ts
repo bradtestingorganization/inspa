@@ -350,7 +350,7 @@ test.describe("motion on", () => {
       mo.observe(document.body, { childList: true, subtree: true });
     });
     const sampling = sampleOpening(page, '[data-testid="editor-side"]');
-    await page.getByTestId("rail-screens").click();
+    await page.getByTestId("rail-chat").click();
     const samples = await sampling;
     expect(samples.length, "the panel was sampled").toBeGreaterThan(0);
     expect(samples.at(-1)?.state).toBe("open");
@@ -371,7 +371,7 @@ test.describe("motion on", () => {
     await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
   });
 
-  test("T-LS-14: opening Screens animates clip-path on editor-side with --spring-glide, never width", async ({ page }) => {
+  test("T-LS-14: opening Chat animates clip-path on editor-side with --spring-glide, never width", async ({ page }) => {
     await open(page);
     const seen = page.evaluate(
       () =>
@@ -398,7 +398,7 @@ test.describe("motion on", () => {
           requestAnimationFrame(tick);
         }),
     );
-    await page.getByTestId("rail-screens").click();
+    await page.getByTestId("rail-chat").click();
     const { props, easings, widths } = await seen;
     expect(props).toContain("clipPath");
     expect(props).not.toContain("width");
@@ -462,7 +462,7 @@ test.describe("motion on", () => {
           const xs: number[] = [];
           let last: string | null = null;
           let closedAt = -1;
-          const key = () => document.querySelector<HTMLElement>('[data-testid="rail-screens"]');
+          const key = () => document.querySelector<HTMLElement>('[data-testid="rail-chat"]');
           const t0 = performance.now();
           key()?.click();
           // A timer, not a frame count: the close lands 100 ms after the open click whatever the frame rate.
@@ -503,7 +503,7 @@ test.describe("reduced motion", () => {
     await open(page);
     // V3-06 (T-LS-14 reduced): the island reaches open with only an opacity animation of at most 120 ms.
     const sampling = sampleOpening(page, '[data-testid="editor-side"]');
-    await page.getByTestId("rail-screens").click();
+    await page.getByTestId("rail-chat").click();
     const samples = await sampling;
     expect(samples.at(-1)?.state).toBe("open");
     for (const s of samples) {

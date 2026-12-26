@@ -65,9 +65,12 @@ export function Compare({ onClose }: { onClose: () => void }) {
     if (!panels) return;
     const was = panels.getState().open;
     panels.getState().setOpen(null);
-    const off = panels.subscribe((s) => s.open && close.current());
+    view.getState().setCanvas("frames");
+    const offPanels = panels.subscribe((s) => s.open && close.current());
+    const offCanvas = view.subscribe((s) => s.canvas !== "frames" && close.current());
     return () => {
-      off();
+      offPanels();
+      offCanvas();
       if (!panels.getState().open) panels.getState().setOpen(was);
     };
   }, [view]);

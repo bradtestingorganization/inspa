@@ -128,7 +128,6 @@ test("T-TH-06: at 1024 the inspector folds the rail panel (and says so); clearin
   test.setTimeout(120_000);
   await open(page, { width: 1024, height: 700 });
   await focusInvoices(page);
-  await page.getByTestId("rail-screens").click();
   const panel = page.getByTestId("rail-panel");
   await expect(panel).toHaveAttribute("data-state", "open");
   await expect(page.getByTestId("editor-panel")).toBeVisible();
@@ -137,9 +136,9 @@ test("T-TH-06: at 1024 the inspector folds the rail panel (and says so); clearin
   await expect(page.getByTestId("editor-inspector")).toBeVisible();
   await expect(panel).toHaveAttribute("data-state", "closed");
   await expect(panel).toHaveAttribute("data-folded-by", "inspector");
-  await expect(page.getByTestId("rail-fold-note")).toHaveText("Pages panel hidden to make room. Close the inspector to bring it back.");
+  await expect(page.getByTestId("rail-fold-note")).toHaveText("Chat panel hidden to make room. Close the inspector to bring it back.");
   // The rail button no longer reads as open: the panel is folded, not just covered.
-  await expect(page.getByTestId("rail-screens")).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByTestId("rail-chat")).toHaveAttribute("aria-expanded", "false");
 
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("editor-sel")).toHaveCount(0);
@@ -153,7 +152,6 @@ test("T-TH-06: at 1440 both stay open", async ({ page }) => {
   test.setTimeout(120_000);
   await open(page);
   await focusInvoices(page);
-  await page.getByTestId("rail-screens").click();
   await selectStatusHeader(page);
   await expect(page.getByTestId("editor-inspector")).toBeVisible();
   await expect(page.getByTestId("rail-panel")).toHaveAttribute("data-state", "open");
@@ -307,14 +305,13 @@ test("T-TH-05 & MO-TH-2/4/6: no island overlap across sizes, minimap clears insp
   expect(tokens.radius).toBe("14px");
   expect(tokens.shIsl.length).toBeGreaterThan(0);
 
-  // At 1440: open Screens, select table header (opens Inspector) and the minimap is open from the start -> it must clear the inspector.
+  // At 1440: with Chat open, select table header (opens Inspector) and the minimap is open from the start -> it must clear the inspector.
   await focusInvoices(page);
-  await page.getByTestId("rail-screens").click();
   await selectStatusHeader(page);
   await expect(page.getByTestId("editor-minimap")).toBeVisible();
 
   const checkNoOverlaps = async (tag: string) => {
-    const names = ["project-island", "people-island", "editor-side", "editor-inspector", "composer", "editor-minimap"];
+    const names = ["project-island", "people-island", "editor-side", "editor-inspector", "editor-tools", "editor-minimap"];
     const boxes: Array<[string, { x: number; y: number; width: number; height: number }]> = [];
     for (const id of names) {
       const b = await boxOf(page, `[data-testid="${id}"]:not([data-hidden]):not([hidden])`);
@@ -379,7 +376,6 @@ for (const scheme of ["light", "dark"] as const) {
     for (const width of [1440, 1024]) {
       await open(page, { width, height: 900 });
       await focusInvoices(page);
-      if (width === 1440) await page.getByTestId("rail-screens").click();
       await selectStatusHeader(page);
       await page.getByTestId("composer").locator("textarea").focus();
       await page.getByTestId("editor-project").click();

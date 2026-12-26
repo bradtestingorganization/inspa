@@ -1,5 +1,5 @@
 /**
- * Pages, a part of the left panel: every page on the canvas in the canvas's order, with its picture and its address, and
+ * Pages, the list the tool bar opens (PagesMenu.tsx): every page on the canvas in the canvas's order, with its picture and its address, and
  * a blue dot on the ones the open design changes. A click picks a page and flies to it (⇧ or ⌘-click adds it to the picked
  * ones); Focus, a double-click or F opens it alone. Under them are the app's pages that are not on the canvas: a click
  * adds one.

@@ -9,6 +9,7 @@ import { bytesOf, hexOf, useLibrary, useLibraryApi, useLivePages, useStyles } fr
 import { useLiveTokenPreview } from "./livePreview.js";
 import { contrast, editTarget, modesOf, pxOf, words } from "./model.js";
 import { Aside, Seg } from "./LibraryStage.js";
+import { LibraryBack } from "./StageBar.js";
 
 export function StylePanel({ name }: { name: string }) {
   const { go } = useLibraryApi().getState();
@@ -114,6 +115,7 @@ export function StylePanel({ name }: { name: string }) {
       testId="library-style"
     >
       <div className="ed-la-sec ed-la-name">
+        <LibraryBack />
         <h3>{label}</h3>
         {tab === "Code" && (
           <code>

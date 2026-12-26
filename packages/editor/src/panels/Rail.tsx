@@ -1,7 +1,8 @@
 /**
  * The left panel: one island on the left edge, 12 px in and from under the top bar to 12 px from the bottom. A 44 px
- * column of buttons (Chat, Pages, History, Your library, and Settings at the bottom) and, beside it, the open part, one
- * at a time. ⌘1 to ⌘4 toggle each one and `\` closes it (panelKeys.ts). Its edge drags; the width is remembered.
+ * column of buttons and, beside it, the open part, one at a time. Frames and Library say what the canvas shows; under
+ * the line, Chat and History open here, and Settings is at the bottom. ⌘1 to ⌘4 press them and
+ * `\` closes the panel (panelKeys.ts). Its edge drags; the width is remembered.
  *
  * Opening grows the island out of the buttons by clip-path on the glide spring and closing pulls it back
  * (useSideMorph); switching keeps the shape, the content rises in again and one marker glides between the buttons. Each
@@ -29,7 +30,7 @@ import "@inspa/kit/shell.css";
 import "@inspa/kit/menu.css";
 import "@inspa/kit/rail.css";
 import "./rail.css";
-import { EditorContext, useView, useViewApi } from "../stores.js";
+import { EditorContext, useCommands, useView, useViewApi } from "../stores.js";
 import { glideTo } from "../surfaces/useGlidePill.js";
 import { tip } from "../surfaces/tips.js";
 import { opensComposer } from "../composer/attach.js";
@@ -43,15 +44,13 @@ import { PanelGlyph, SettingsGlyph } from "./icons.js";
 import { canvasSize, PanelHeader } from "./PanelHeader.js";
 import { usePanelKeys } from "./panelKeys.js";
 import { linkPanels } from "./panelLink.js";
-import { PrototypePanel } from "../drafts/PrototypePanel.js";
-import { usePrototypes } from "../drafts/prototypes.js";
-import { ScreensPanel } from "./ScreensPanel.js";
-import { LibraryPanel } from "./LibraryPanel.js";
+import { InsertPanel } from "./InsertPanel.js";
 import { ChatPanel } from "./ChatPanel.js";
 import { HistoryPanel } from "../history/HistoryPanel.js";
 import type { RunsHost } from "../runs/cards.js";
 import type { SnapshotSource } from "../snapshots.js";
-import { createPanelStore, PANEL_MAX, PANEL_MIN, PANEL_WIDTH, PANELS, panelDef, snapWidth, type PanelId, type PanelStore } from "./store.js";
+import { useLibraryApi } from "../system/libraryView.js";
+import { CANVASES, createPanelStore, PANEL_MAX, PANEL_MIN, PANEL_WIDTH, PANELS, panelDef, snapWidth, type PanelId, type PanelStore } from "./store.js";
 
 /** The panel's element id, for the rail buttons' aria-controls. */
 export const PANEL_ELEMENT_ID = "ed-panel";
@@ -76,7 +75,9 @@ export function Rail({ runs, snapshots }: { runs?: RunsHost; snapshots?: Snapsho
   const open = useStore(store, (s) => s.open);
   const folded = useStore(store, (s) => (s.open ? null : s.folded));
   const width = useStore(store, (s) => s.width);
-  const proto = usePrototypes((s) => s.list.find((p) => p.slug === s.open));
+  const canvas = useView((s) => s.canvas);
+  const library = useLibraryApi();
+  const hasLibrary = !!useCommands().library;
   const hidden = useView((s) => s.chromeHidden);
   const { shown, closing } = usePanelPresence(open);
 
@@ -150,6 +151,26 @@ export function Rail({ runs, snapshots }: { runs?: RunsHost; snapshots?: Snapsho
       >
         {/* M7: one marker carries the open panel's fill between the buttons (V3-06 › Rail). */}
         <span ref={marker} className="ed-rail-hl" data-glide="rail-active" aria-hidden="true" />
+        {CANVASES.filter((c) => c.id === "frames" || hasLibrary).map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            className="v-ib ed-rail-canvas"
+            aria-label={c.label}
+            {...tip(c.label, `⌘${c.key}`, "right")}
+            aria-keyshortcuts={`Meta+${c.key} Control+${c.key}`}
+            aria-pressed={canvas === c.id}
+            data-testid={`rail-${c.id}`}
+            onClick={() => {
+              // Pressed again, the library goes back to all of it.
+              if (c.id === "library" && canvas === "library") library.getState().go({ at: "everything" });
+              view.getState().setCanvas(c.id);
+            }}
+          >
+            <PanelGlyph id={c.id} />
+          </button>
+        ))}
+        <i className="ed-rail-line" aria-hidden="true" />
         {PANELS.map((p) => {
           const on = open === p.id;
           return (
@@ -166,7 +187,7 @@ export function Rail({ runs, snapshots }: { runs?: RunsHost; snapshots?: Snapsho
               data-testid={`rail-${p.id}`}
               onClick={() => store.getState().toggle(p.id)}
             >
-              <PanelGlyph id={p.id} />
+              <PanelGlyph id={p.id as "chat" | "history"} />
             </button>
           );
         })}
@@ -195,17 +216,7 @@ export function Rail({ runs, snapshots }: { runs?: RunsHost; snapshots?: Snapsho
         </PanelFrame>
         {shown && shown !== "chat" && (
           <PanelFrame key={shown} id={shown} closing={closing} width={width} store={store}>
-            {shown === "screens" ? (
-              proto ? (
-                <PrototypePanel proto={proto} />
-              ) : (
-                <ScreensPanel camera={camera} {...(snapshots ? { snapshots } : {})} />
-              )
-            ) : shown === "history" ? (
-              <HistoryPanel />
-            ) : (
-              <LibraryPanel />
-            )}
+            {shown === "history" ? <HistoryPanel /> : <InsertPanel />}
           </PanelFrame>
         )}
       </div>

@@ -40,6 +40,7 @@ import { flyDrop } from "./flight.js";
 import { chipsFor } from "./chip.js";
 import { splitReferences } from "../surfaces/drop.js";
 import { onComposerAttach, onComposerFiles, withAttached } from "./attach.js";
+import { useLibraryTopic } from "../system/libraryView.js";
 import { agentName, dropQuery, mentionables, mentionQuery, mentionRows, type Mention } from "./mentions.js";
 import { SignIn } from "../settings/Accounts.js";
 import { BringFigma } from "../settings/Figma.js";
@@ -368,14 +369,23 @@ export function Composer({
   // In draw mode the composer shows only the drawn layers' chips: no screen or element targets.
   const drawing = useView((v) => v.draw !== null);
   const [composeTarget, setComposeTarget] = useState<PromptTarget | null>(null);
+  // The library in place of the pages: messages are about the part of it that is open, not a page picked before.
+  const topic = useLibraryTopic();
+  const [offTopic, setOffTopic] = useState<Mention | null>(null);
+  const openPart = topic?.mention && topic.mention !== offTopic ? topic.mention : null;
+  const mentions = useMemo(
+    () => (openPart && !s.mentions.some((m) => m.kind === openPart.kind && m.id === openPart.id) ? [openPart, ...s.mentions] : s.mentions),
+    [openPart, s.mentions],
+  );
+  const inLibrary = !!topic && topic.mention?.kind !== "token";
   const targets = useMemo(
     () =>
-      drawing || (s.targetCleared && !elements.length)
+      inLibrary || drawing || (s.targetCleared && !elements.length)
         ? []
         : elements.length || selection.length || !composeTarget
           ? targetsFor(selection, frames, elements, s.targetCleared)
           : [composeTarget],
-    [selection, frames, elements, s.targetCleared, drawing, composeTarget],
+    [selection, frames, elements, s.targetCleared, drawing, composeTarget, inLibrary],
   );
   // CM-6 (#1515): the marks drawn over the target's screen (nothing selected: over the live screens) go with the prompt;
   // their chip counts them, and follows the drawing.
@@ -634,7 +644,7 @@ export function Composer({
         mode: st.mode,
         x3: x3 || asksForVersions(typed),
         agent: promptAgent(st),
-        mentions: st.mentions,
+        mentions,
         ...(st.where === "prototype" && !draftFile ? { prototype: true } : {}),
         ...(st.where === "background" && !draftFile ? { background: true } : {}),
         ...withView(runView(frames, target.frameId, target.element?.src, overlay?.getState().srcs)),
@@ -663,7 +673,7 @@ export function Composer({
       launch(words, to[0]!);
       await run(ps);
     },
-    [store, commands, targets, run, overlay, frames, reviewer, comment, viewingAt, launch, draftFile, readFigma],
+    [store, commands, targets, mentions, run, overlay, frames, reviewer, comment, viewingAt, launch, draftFile, readFigma],
   );
 
   // Signed in: the message that was waiting for it goes.
@@ -922,6 +932,9 @@ export function Composer({
         } else if (st.mentions.length) {
           e.preventDefault();
           st.removeMention(st.mentions[st.mentions.length - 1]!);
+        } else if (openPart) {
+          e.preventDefault();
+          setOffTopic(openPart);
         } else if (targets.length && !st.targetCleared) {
           e.preventDefault();
           st.setTargetCleared(true);
@@ -1266,7 +1279,7 @@ export function Composer({
                   /{s.skill}
                 </span>
               )}
-              {!s.goTo && s.mentions.map((m) => <MentionChip key={`${m.kind}:${m.id}`} m={m} />)}
+              {!s.goTo && mentions.map((m) => <MentionChip key={`${m.kind}:${m.id}`} m={m} />)}
               {!s.goTo &&
                 s.attachments.map((a) => (
                   <span key={a.id} className="v-mention" data-testid="composer-attachment" data-status={a.status} title={a.error ?? a.figma?.left ?? a.name}>

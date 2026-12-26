@@ -1,7 +1,7 @@
 /** The draw tools over the tool bar: a shape to draw, a component from the library, a note, the colour, and Done. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NOTE_COLORS, type Layer, type SceneOp } from "@inspa/protocol";
-import { panelLink } from "../panels/panelLink.js";
+import { libraryStore } from "../system/libraryView.js";
 import { useView, useViewApi } from "../stores.js";
 import { tip } from "../surfaces/tips.js";
 import { CANVAS_ORIGIN, canvasScene } from "./canvasScene.js";
@@ -132,7 +132,7 @@ export function DrawStrip() {
         aria-label="Component"
         {...tip("Component, from the library")}
         data-testid="composer-draw-component"
-        onClick={() => panelLink(view)?.getState().setOpen("library")}
+        onClick={() => libraryStore(view).getState().go({ at: "insert" })}
       >
         <DrawIcon tool="component" />
       </button>

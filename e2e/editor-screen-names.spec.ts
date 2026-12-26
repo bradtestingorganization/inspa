@@ -102,13 +102,13 @@ test.describe("a fresh Ledgerly (no saved canvas)", () => {
     expect(fonts.route.toLowerCase()).toContain("mono");
 
     // Screens panel: rows say the name.
-    await page.getByTestId("rail-screens").click();
+    await page.getByTestId("pages-open").click();
     const rows = page.getByTestId("screens-row");
     await expect(rows.filter({ hasText: "Invoices" }).first()).toBeVisible();
     const rowNames = await rows.evaluateAll((els) => els.map((e) => e.querySelector(".pl-name")!.textContent ?? ""));
     expect(rowNames.some((t) => t.startsWith("Invoices"))).toBe(true);
     expect(rowNames.every((t) => !t.trim().startsWith("/"))).toBe(true);
-    await page.getByTestId("rail-screens").click();
+    await page.getByTestId("pages-open").click();
 
     // ⌘P (go to a screen) lists it by its name.
     const id = inv.id!;

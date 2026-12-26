@@ -1,6 +1,7 @@
-/* The Pages list and History's list, in the left panel (prefix pl-). */
-.ed-side .v-ph .n { min-width: 18px; box-sizing: border-box; padding: 0 5px; border-radius: var(--r-1); background: var(--fill); line-height: 18px; text-align: center; }
-.ed-side .v-search { height: 30px; margin: 0 10px 8px; }
+/* The Pages list, over the tool bar (PagesMenu.tsx), and History's list, in the left panel (prefix pl-). */
+.ed-pop.ed-pages { box-sizing: border-box; display: flex; flex-direction: column; z-index: 45; width: 348px; max-height: min(600px, calc(100vh - 170px)); padding: 0; }
+:is(.ed-side, .ed-pages) .v-ph .n { min-width: 18px; box-sizing: border-box; padding: 0 5px; border-radius: var(--r-1); background: var(--fill); line-height: 18px; text-align: center; }
+:is(.ed-side, .ed-pages) .v-search { height: 30px; margin: 0 10px 8px; }
 .pl-list { flex: 1; min-height: 0; margin: 0; padding: 2px 6px; overflow-y: auto; list-style: none; font-size: var(--fs-ui); }
 .pl-list > li { position: relative; display: flex; align-items: center; gap: 8px; border-radius: var(--r-3); }
 .pl-list > li:hover { background: var(--fill); }

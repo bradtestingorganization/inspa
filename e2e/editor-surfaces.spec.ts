@@ -98,8 +98,8 @@ test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then 
     return (w.__shown ?? 0) - (w.__over ?? 0);
   });
   expect(waited).toBeGreaterThanOrEqual(290);
-  await expect(tip).toHaveText(/^Your library(⌘|Ctrl\+)4$/);
-  await expect(tip.locator("kbd")).toHaveText(/^(⌘|Ctrl\+)4$/);
+  await expect(tip).toHaveText(/^Library(⌘|Ctrl\+)2$/);
+  await expect(tip.locator("kbd")).toHaveText(/^(⌘|Ctrl\+)2$/);
   // To the right of the vertical rail.
   const t = await box(tip);
   expect(t.x).toBeGreaterThanOrEqual(s.x + s.width + 6);

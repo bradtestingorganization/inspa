@@ -44,7 +44,6 @@ test.afterAll(async () => {
 });
 
 const stage = (page: Page) => page.getByTestId("library-stage");
-const row = (page: Page, name: string) => page.locator(`[data-testid="library-row"][data-name="${name}"]`);
 const undo = (page: Page) =>
   page.evaluate(() => fetch("/api/session/undo", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) => r.status));
 
@@ -52,7 +51,7 @@ async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(baseUrl);
   await expect(page.getByTestId("editor-frame")).toHaveCount(1, { timeout: 30_000 });
-  await page.keyboard.press("ControlOrMeta+4");
+  await page.keyboard.press("ControlOrMeta+2");
   await expect(stage(page)).toBeVisible({ timeout: 30_000 });
 }
 
@@ -82,6 +81,28 @@ test("shows the project's real parts, and one with every kind it comes in", asyn
   expect(errors).toEqual([]);
 });
 
+test("the library stays beside the chat: a message is about the open component, and Frames brings the pages back", async ({ page }) => {
+  await open(page);
+  await expect(page.getByTestId("rail-library")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "chat");
+  await page.locator('[data-testid="library-part"][data-name="Button"]').click();
+  await expect(page.getByTestId("composer-chip-component-Button")).toBeVisible();
+  const sent = page.waitForRequest((r) => r.method() === "POST" && (r.postData() ?? "").includes("Make it rounder"));
+  await page.getByTestId("composer-input").fill("Make it rounder");
+  await page.keyboard.press("Enter");
+  expect((await sent).postData()).toContain("component Button");
+  await expect(page.getByTestId("chat-entry").last()).toHaveAttribute("data-status", /landed|done/, { timeout: 60_000 });
+  await expect(page.getByTestId("library-component")).toBeVisible();
+  // History opens in the panel, over nothing.
+  await page.getByTestId("rail-history").click();
+  await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "history");
+  await expect(page.getByTestId("library-component")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+1");
+  await expect(stage(page)).toHaveCount(0);
+  await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "history");
+  await expect.poll(() => undo(page)).toBe(200);
+});
+
 test("a component goes on a page the way it was set, by clicking the place, and undo takes it off", async ({ page }) => {
   await open(page);
   const button = page.locator('[data-testid="library-part"][data-name="Button"]');
@@ -102,7 +123,7 @@ test("a component goes on a page the way it was set, by clicking the place, and 
   await page.mouse.click(to.x, to.y);
   await expect(page.getByTestId("library-note")).toContainText("Button is on the page", { timeout: 60_000 });
   await expect(page.getByTestId("library-placing")).toHaveCount(0);
-  const shown = page.frameLocator('[data-testid="editor-frame"] iframe').getByText("Set in the library");
+  const shown = page.frameLocator('[data-testid="editor-frame"] iframe.ed-app').getByText("Set in the library");
   await expect(shown.first()).toBeVisible({ timeout: 60_000 });
   expect(await undo(page)).toBe(200);
   await expect(shown).toHaveCount(0, { timeout: 60_000 });
@@ -110,8 +131,7 @@ test("a component goes on a page the way it was set, by clicking the place, and 
 
 test("a color changes on the page before it is saved, saving writes one line, and undo puts it back", async ({ page }) => {
   await open(page);
-  await page.getByTestId("library-colors").first().click();
-  await row(page, "accent").click();
+  await page.locator('[data-testid="library-color"][data-name="--color-accent"]').click();
   const link = page.locator('[data-frame="s1"] iframe').first().contentFrame().locator(".sidebar__link--active").first();
   await expect(link).toHaveCSS("background-color", "rgb(43, 89, 255)", { timeout: 60_000 });
 
@@ -149,7 +169,7 @@ test("a color changes on the page before it is saved, saving writes one line, an
 test("what is repeated by hand becomes one component in every place, and undo puts the page back", async ({ page }) => {
   test.setTimeout(120_000);
   await open(page);
-  await page.getByTestId("library-repeats").getByRole("button", { name: "See" }).click();
+  await page.getByTestId("library-repeats").click();
   await expect(page.getByTestId("library-repeat")).toBeVisible();
   await page.getByTestId("library-repeat-aside").getByRole("textbox", { name: "Name" }).fill("Summary label");
   await page.getByRole("button", { name: "Make component" }).click();
@@ -175,7 +195,7 @@ test("a component asked for shows beside the chat once it is written", async ({ 
   test.setTimeout(120_000);
   await open(page);
   await page.getByTestId("library-new").click();
-  // The menu reaches past the panel's edge: all of it can be seen and pressed.
+  // All of it can be seen and pressed.
   const whole = (el: Element) => {
     const r = el.getBoundingClientRect();
     return !!document.elementFromPoint(r.right - 12, r.top + r.height / 2)?.closest(".ed-lib-pop");
@@ -204,7 +224,8 @@ test("a component asked for shows beside the chat once it is written", async ({ 
 
 test("adding a library says what it does first, and what can't be added says why", async ({ page }) => {
   await open(page);
-  await page.getByTestId("library-add").click();
+  await page.getByTestId("library-new").click();
+  await page.getByRole("menuitem", { name: /Add a library/ }).click();
   const dialog = page.getByTestId("library-add-dialog");
   await expect(dialog.locator('[data-testid^="library-add-"][aria-pressed]')).toHaveCount(8, { timeout: 30_000 });
   await dialog.getByTestId("library-add-mantine").click();

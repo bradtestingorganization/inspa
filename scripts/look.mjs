@@ -202,7 +202,6 @@ try {
     await page.locator('[data-testid="comments-tab"]').waitFor({ timeout: 3000 });
   });
   for (const [label, id] of [
-    ["pages", "screens"],
     ["history", "history"],
     ["library", "library"],
   ]) {
@@ -211,6 +210,12 @@ try {
       await sleep(700);
     });
   }
+  await step("pages", async () => {
+    await rail("frames");
+    await page.locator('[data-testid="pages-open"]').click();
+    await sleep(700);
+    await page.keyboard.press("Escape");
+  });
   await step("draw", async () => {
     await rail("chat");
     await page.keyboard.press("d");

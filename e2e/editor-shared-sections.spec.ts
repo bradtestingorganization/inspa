@@ -78,8 +78,7 @@ async function openScreens(page: Page, url: string, scheme: "light" | "dark" = "
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/?editor=2", url).toString());
   await expect(page.locator("[data-testid=editor-frame]").first()).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId("rail-screens").click();
-  await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "screens");
+  await page.getByTestId("pages-open").click();
   await expect(page.getByTestId("screens-list")).toBeVisible();
 }
 
@@ -95,7 +94,7 @@ test("an HTML/CSS site lists its pages, then its shared sections with C07's coun
   expect(card?.label).toMatch(/^\d+ uses$/);
 
   await openScreens(page, siteUrl);
-  const panel = page.getByTestId("editor-panel");
+  const panel = page.getByTestId("pages-list");
   await expect(panel.getByTestId("screens-row")).toHaveCount(2);
   const group = panel.getByTestId("screens-sections");
   await expect(group).toBeVisible();
@@ -122,7 +121,7 @@ test("an HTML/CSS site lists its pages, then its shared sections with C07's coun
 
 test("a section row selects the first page that has it", async ({ page }) => {
   await openScreens(page, siteUrl);
-  const panel = page.getByTestId("editor-panel");
+  const panel = page.getByTestId("pages-list");
   const footerOnly = served.find((s) => s.name === "site-footer")!;
   const row = panel.getByTestId("screens-section").filter({ hasText: "site-footer" });
   const target = await row.getAttribute("data-frame-id");
@@ -176,7 +175,7 @@ async function headerLinkRect(page: Page, frameId: string) {
 
 test("a press inside the header on pricing.html selects the section: the chip reads <site-header>", async ({ page }) => {
   await openScreens(page, siteUrl);
-  const panel = page.getByTestId("editor-panel");
+  const panel = page.getByTestId("pages-list");
   const pricing = panel.getByTestId("screens-row").filter({ hasText: "Pricing" });
   const id = (await pricing.getAttribute("data-frame-id"))!;
   await pricing.click();
@@ -251,7 +250,7 @@ test("a press inside the header on pricing.html selects the section: the chip re
 
 test("dark: the group reads the same", async ({ page }) => {
   await openScreens(page, siteUrl, "dark");
-  const panel = page.getByTestId("editor-panel");
+  const panel = page.getByTestId("pages-list");
   await expect(panel.getByTestId("screens-sections")).toBeVisible();
   mkdirSync(SHOTS, { recursive: true });
   await panel.screenshot({ path: path.join(SHOTS, "screens-shared-sections-dark.png") });
@@ -308,7 +307,7 @@ async function selectHeader(page: Page, id: string): Promise<void> {
 
 test("edit once, everywhere: an inspector edit writes the partial once, both pages show it, one undo reverts it", async ({ page }) => {
   await openScreens(page, siteUrl);
-  const panel = page.getByTestId("editor-panel");
+  const panel = page.getByTestId("pages-list");
   const pricing = panel.getByTestId("screens-row").filter({ hasText: "Pricing" });
   test.setTimeout(150_000);
   const id = (await pricing.getAttribute("data-frame-id"))!;
@@ -335,6 +334,7 @@ test("edit once, everywhere: an inspector edit writes the partial once, both pag
   // Both page frames show it: each page pulls the partial in, so the one write reaches every frame (Home is
   // brought on screen from Screens, so it is a live frame).
   await expect(page.frameLocator(`[data-frame="${id}"] iframe.ed-app`).locator(".site-header[data-inspa-edit]")).toHaveCount(1, { timeout: 20_000 });
+  await page.getByTestId("pages-open").click();
   await panel.locator(`[data-testid=screens-row][data-frame-id="${homeId}"]`).click();
   await expect(page.frameLocator(`[data-frame="${homeId}"] iframe.ed-app`).locator(".site-header[data-inspa-edit]")).toHaveCount(1, { timeout: 30_000 });
   // One step, one undo: ⌘Z puts the partial back, and nothing else ever changed. The step exists once the edit job is
@@ -348,7 +348,7 @@ test("edit once, everywhere: an inspector edit writes the partial once, both pag
 test("a run with the section selected edits only the partial", async ({ page }) => {
   test.setTimeout(120_000);
   await openScreens(page, siteUrl);
-  const panel = page.getByTestId("editor-panel");
+  const panel = page.getByTestId("pages-list");
   const pricing = panel.getByTestId("screens-row").filter({ hasText: "Pricing" });
   const id = (await pricing.getAttribute("data-frame-id"))!;
   await pricing.click();
@@ -356,7 +356,6 @@ test("a run with the section selected edits only the partial", async ({ page }) 
   await selectHeader(page, id);
   const before = siteFiles();
   await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change to every page");
-  await page.getByTestId("rail-chat").click();
   await page.getByTestId("composer-input").fill("Make the header calmer");
   await page.keyboard.press("Enter");
   await expect.poll(() => changedFiles(before, siteFiles()), { timeout: 45_000 }).toEqual(["components/site-header.html"]);

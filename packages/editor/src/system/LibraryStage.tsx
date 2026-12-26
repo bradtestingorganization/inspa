@@ -1,6 +1,6 @@
 /**
- * The Library's screens, beside its panel. The library at a glance, one component, a repeat and a new component cover
- * the canvas; a color (StylePanel.tsx) and Insert leave the pages in view. Mounted once in the editor: it also reads
+ * The Library's screens, in place of the pages and beside whatever the left panel shows. The library at a glance, one
+ * component, a repeat and a new component cover the canvas; a color (StylePanel.tsx) and Insert leave the pages in view. Mounted once in the editor: it also reads
  * the library when it is first opened and again after every step.
  */
 import { componentJsx } from "@inspa/protocol";
@@ -14,7 +14,6 @@ import { VariantForm } from "../inspector/VariantForm.js";
 import { overlayLink } from "../layers/overlayLink.js";
 import { panelLink } from "../panels/panelLink.js";
 import { cardProps } from "../panels/libraryInsert.js";
-import { Diamond } from "../panels/LibraryPanel.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
 import { AddLibrary } from "./AddLibrary.js";
@@ -23,7 +22,8 @@ import { LibraryLogo } from "./LibraryLogo.js";
 import { bytesOf, hexOf, useLibrary, useLibraryApi, type ChosenLook, usePart, useStyles } from "./libraryView.js";
 import { MakeComponent } from "./MakeComponent.js";
 import { kindTitle, kindWord, setProps, textName, usual, words, type LibraryStyle } from "./model.js";
-import { LibraryScreen, PartTiles, usesLine } from "./PartTiles.js";
+import { RepeatList, StageBar } from "./StageBar.js";
+import { Diamond, LibraryScreen, PartTiles, usesLine } from "./PartTiles.js";
 import { Previews, Tile, type PreviewCell, type PreviewLook } from "./Previews.js";
 import { RepeatScreen } from "./RepeatScreen.js";
 import { StylePanel } from "./StylePanel.js";
@@ -32,7 +32,8 @@ export function LibraryStage() {
   const api = useLibraryApi();
   const view = useViewApi();
   const { library, panels } = useCommands();
-  const open = useLibrary((s) => s.open);
+  const open = useView((s) => s.canvas === "library");
+  const inserting = useLibrary((s) => s.at.at === "insert");
   const at = useLibrary((s) => s.at);
   const group = useLibrary((s) => (s.at.at === "library" ? s.data?.groups.find((g) => g.id === (s.at as { id: string }).id) : undefined));
   const making = useLibrary((s) => s.making);
@@ -41,7 +42,7 @@ export function LibraryStage() {
   const error = useLibrary((s) => s.error);
   const step = useSession((s) => `${s.steps.length}:${s.cur}`);
   const home = useView((s) => s.sheet === "home");
-  const wanted = open || at.at === "new";
+  const wanted = open || inserting;
   useEffect(() => {
     if (!wanted || !library || error) return;
     let live = true;
@@ -59,17 +60,25 @@ export function LibraryStage() {
     };
   }, [api, library, panels, wanted, step, error]);
 
-  // Beside the chat a new component stays; another panel puts it away.
+  const covers = open && !making && at.at !== "style" && !inserting;
+  // A page picked from the chat, History or a search is on the frames.
   useEffect(() => {
-    if (at.at !== "new" && !making) return;
-    return panelLink(view)?.subscribe((s) => {
-      if (!s.open || s.open === "library") return;
-      api.setState({ making: false, ...(at.at === "new" && s.open !== "chat" ? { at: { at: "everything" } as const } : {}) });
+    if (!covers) return;
+    return view.subscribe((s, prev) => {
+      if (
+        (s.selected && s.selected !== prev.selected) ||
+        (s.focusedFrame && s.focusedFrame !== prev.focusedFrame) ||
+        (s.historyViewing && s.historyViewing !== prev.historyViewing)
+      )
+        s.setCanvas("frames");
     });
-  }, [api, view, at.at, making]);
+  }, [view, covers]);
+  // Going back to the frames ends picking part of one.
+  useEffect(() => {
+    if (!open) api.setState({ making: false });
+  }, [api, open]);
 
   if (!library || home) return null;
-  const covers = !making && at.at !== "style" && at.at !== "insert" && wanted;
   return (
     <>
       {covers && ready && (
@@ -79,6 +88,8 @@ export function LibraryStage() {
           data-testid="library-stage"
           data-screen={at.at}
         >
+          <StageBar />
+          {at.at === "repeats" && <RepeatList open={at.id} />}
           {at.at === "everything" || (at.at === "library" && !group) ? (
             <Glance section={at.at === "everything" ? at.section : undefined} />
           ) : at.at === "library" ? (
@@ -129,9 +140,21 @@ function Card({
 function Glance({ section }: { section?: string }) {
   const { go } = useLibraryApi().getState();
   const data = useLibrary((s) => s.data!);
+  const query = useLibrary((s) => s.query.trim());
   const tokens = useLibrary((s) => s.tokens);
-  const { colors, text, spacing, corners } = useStyles();
-  const own = data.parts.filter((p) => !p.library);
+  const styles = useStyles();
+  const hit = (...names: string[]) => !query || names.some((n) => n.toLowerCase().includes(query.toLowerCase()));
+  const like = (list: readonly LibraryStyle[]) => list.filter((s) => hit(s.label, textName(s.label)));
+  const [colors, text, spacing, corners] = [styles.colors, styles.text, styles.spacing, styles.corners].map(like) as [
+    LibraryStyle[],
+    LibraryStyle[],
+    LibraryStyle[],
+    LibraryStyle[],
+  ];
+  const found = data.parts.filter((p) => hit(p.name, words(p.name)));
+  const own = found.filter((p) => !p.library);
+  const groups = data.groups.filter((g) => hit(g.name) || found.some((p) => p.library === g.id));
+  const none = !!query && !own.length && !groups.length && !(colors.length + text.length + spacing.length + corners.length);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (section) box.current?.querySelector(`[data-section="${section}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -140,7 +163,8 @@ function Glance({ section }: { section?: string }) {
   const family = tokens.find((t) => /^--font-(sans|body|family)$/.test(t.name) && t.file !== "tailwind")?.value;
   return (
     <div className="ed-stage-in" ref={box}>
-      {(!!own.length || !data.groups.length) && (
+      {none && <p className="ed-lc-none">Nothing in your library matches "{query}".</p>}
+      {(!!own.length || (!query && !groups.length)) && (
         <Card title="Components" line="The real ones from your code. Click one to try it" testId="library-parts" id="components">
           {own.length ? (
             <PartTiles parts={own} />
@@ -149,8 +173,8 @@ function Glance({ section }: { section?: string }) {
           )}
         </Card>
       )}
-      {data.groups.map((g) => {
-        const parts = data.parts.filter((p) => p.library === g.id);
+      {groups.map((g) => {
+        const parts = (hit(g.name) ? data.parts : found).filter((p) => p.library === g.id);
         return (
           <section key={g.id} className="ed-lc" aria-label={g.name} data-testid="library-group-card" data-id={g.id}>
             <header className="ed-lc-lib">
@@ -276,9 +300,9 @@ function useOpenPage() {
   const view = useViewApi();
   const api = useLibraryApi();
   return (frame: Frame, places: readonly string[]) => {
-    panelLink(view)?.getState().setOpen("screens");
-    api.setState({ at: { at: "everything" } });
     const v = view.getState();
+    v.setCanvas("frames");
+    api.setState({ at: { at: "everything" } });
     v.setTool("edit");
     v.focusFrame(frame.id);
     const pick = (tries: number) => {

@@ -1,30 +1,35 @@
 /**
- * The panel store: which of the left panel's four parts is open and how wide it is. Per person and per window, never
+ * The panel store: which part of the left panel is open and how wide it is. Per person and per window, never
  * synced; the width and the open part are remembered in this browser's storage, best effort. History is also the view
  * store's `historyOpen` (runs, toasts and ⇧H open it on a step), so the two are kept the same here.
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
-import type { ViewStore } from "../view.js";
+import type { CanvasId, ViewStore } from "../view.js";
 
-export type PanelId = "chat" | "screens" | "history" | "library";
+/** `insert`: the components to put on a page. It has no button in the rail: the library and Draw open it. */
+export type PanelId = "chat" | "history" | "insert";
 
 export interface PanelDef {
   id: PanelId;
   label: string;
-  /** ⌘1 to ⌘4. */
-  key: 1 | 2 | 3 | 4;
+  /** ⌘ and this number. */
+  key?: number;
 }
 
-/** In rail order. */
+/** What shows in the canvas area, above the line in the rail: one is always on. */
+export const CANVASES: ReadonlyArray<{ id: CanvasId; label: string; key: number }> = Object.freeze([
+  { id: "frames", label: "Frames", key: 1 },
+  { id: "library", label: "Library", key: 2 },
+]);
+
+/** What opens in the left panel, below the line in the rail. */
 export const PANELS: readonly PanelDef[] = Object.freeze([
-  { id: "chat", label: "Chat", key: 1 },
-  { id: "screens", label: "Pages", key: 2 },
-  { id: "history", label: "History", key: 3 },
-  { id: "library", label: "Your library", key: 4 },
+  { id: "chat", label: "Chat", key: 3 },
+  { id: "history", label: "History", key: 4 },
 ]);
 
 export function panelDef(id: PanelId): PanelDef {
-  return PANELS.find((p) => p.id === id)!;
+  return PANELS.find((p) => p.id === id) ?? { id, label: "Put on a page" };
 }
 
 /** 340 px, 280 to 440 by dragging the edge. */
@@ -80,11 +85,11 @@ export function saveWidth(w: number, storage?: Storage2 | null): void {
 
 const OPEN_KEY = "inspa:open-panel";
 
-/** The part this person left open; Chat the first time, and after History (which moves the camera when it opens). */
+/** The part this person left open; Chat unless they closed the panel. */
 function loadOpen(storage?: Storage2 | null): PanelId | null {
   try {
     const raw = storageOr(storage)?.getItem(OPEN_KEY);
-    return raw === "none" ? null : raw === "screens" || raw === "library" ? raw : "chat";
+    return raw === "none" ? null : "chat";
   } catch {
     return "chat";
   }
@@ -117,6 +122,8 @@ export interface PanelState extends PanelData {
   setOpen: (id: PanelId | null) => void;
   /** `\`: closes whichever is open. */
   close: () => void;
+  /** Leaves History or the components to put on a page, for the part they covered. */
+  back: () => void;
   /** Sets the width (clamped) and remembers it. */
   setWidth: (w: number) => void;
   /** The fold order (layout/foldOrder.ts) sets what shows and what it folded; the person's own toggles clear the fold. */
@@ -132,6 +139,8 @@ export interface PanelStoreOptions {
 
 /** The panel store of one editor window, joined to its view store. */
 export function createPanelStore(view: ViewStore, opts: PanelStoreOptions = {}): PanelStore {
+  /** What History, or the components to put on a page, covered. */
+  let before: PanelId | null = "chat";
   const store = createStore<PanelState>((set) => ({
     open: loadOpen(opts.storage),
     width: loadWidth(opts.storage),
@@ -139,6 +148,7 @@ export function createPanelStore(view: ViewStore, opts: PanelStoreOptions = {}):
     toggle: (id) => set((s) => ({ open: s.open === id ? null : id, folded: null })),
     setOpen: (id) => set((s) => (s.open === id ? s : { open: id, folded: null })),
     close: () => set((s) => (s.open === null && s.folded === null ? s : { open: null, folded: null })),
+    back: () => set({ open: before, folded: null }),
     setFold: (open, folded) => set((s) => (s.open === open && s.folded === folded ? s : { open, folded })),
     setWidth: (w) => {
       const width = clampWidth(w);
@@ -146,17 +156,15 @@ export function createPanelStore(view: ViewStore, opts: PanelStoreOptions = {}):
       saveWidth(width, opts.storage);
     },
   }));
-  // Closing History (Esc) goes back to the part it covered.
-  let before: PanelId | null = "chat";
   view.subscribe((v, prev) => {
     if (v.historyOpen === prev.historyOpen) return;
-    const { open, setOpen } = store.getState();
+    const { open, setOpen, back } = store.getState();
     if (v.historyOpen) setOpen("history");
-    else if (open === "history") setOpen(before);
+    else if (open === "history") back();
   });
   store.subscribe((s, prev) => {
     if (s.open === prev.open) return;
-    if (prev.open !== "history" && s.open === "history") before = prev.open;
+    if ((s.open === "history" || s.open === "insert") && (prev.open === "chat" || prev.open === null)) before = prev.open;
     // A part the fold order put away is still the person's open one.
     if (!s.folded) saveOpen(s.open, opts.storage);
     const v = view.getState();

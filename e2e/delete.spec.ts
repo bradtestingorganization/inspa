@@ -47,7 +47,7 @@ async function say(page: Page, text: string) {
 }
 
 test("a page goes from a new design, not from the app, and Undo brings it back where it stood", async ({ page }) => {
-  await page.getByTestId("rail-screens").click();
+  await page.getByTestId("pages-open").click();
   const row = page.locator('[data-testid="screens-row"][title$="/reports"]');
   await row.hover();
   await row.locator("xpath=..").getByTestId("screens-more").click();
@@ -72,7 +72,7 @@ test("a prototype goes from the Pages list with no question, and Undo brings it 
   await say(page, "A page for refunds");
   const steps = page.locator('[data-frame^="proto:"]');
   await expect(steps.first()).toBeVisible({ timeout: 90_000 });
-  await page.getByTestId("rail-screens").click();
+  await page.getByTestId("pages-open").click();
   await more(page, "prototype-row", "prototype-more", "Delete prototype");
   await expect(steps).toHaveCount(0, { timeout: 30_000 });
   const drafts = join(designDir(app), "inspa/drafts");

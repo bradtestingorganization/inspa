@@ -264,13 +264,13 @@ export async function visitStates(page: Page, errors: PageErrors, ids: readonly 
 }
 
 /**
- * Open the Library (⌘4) and bring every component's live drawing into view until it has settled: drawn, or said to show
+ * Open the Library (⌘2) and bring every component's live drawing into view until it has settled: drawn, or said to show
  * only inside a page. Returns how many were drawn.
  */
 export async function visitLibrary(page: Page, errors: PageErrors): Promise<number> {
   errors.step = "Library";
   await page.mouse.click(720, 880);
-  await page.keyboard.press("ControlOrMeta+4");
+  await page.keyboard.press("ControlOrMeta+2");
   await expect(page.getByTestId("library-parts")).toBeVisible({ timeout: 30_000 });
   const parts = page.getByTestId("library-part");
   // The parts come after their section. A project may have none.

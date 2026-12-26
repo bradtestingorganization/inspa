@@ -27,7 +27,7 @@ export function RepeatScreen({ id }: { id?: string }) {
   if (!repeat)
     return (
       <div className="ed-stage-in">
-        <p className="ed-lc-none">Pick something from the list to see every place it is.</p>
+        <p className="ed-lc-none">Pick something from the list above to see every place it is.</p>
         <button type="button" className="ed-lib-btn" onClick={() => go({ at: "everything" })}>
           Back to your library
         </button>

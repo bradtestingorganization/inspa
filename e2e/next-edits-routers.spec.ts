@@ -58,8 +58,7 @@ test("server and client components are edited one change after another", async (
   await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
   const openHome = async () => {
     await page.goto(baseUrl);
-    // The Pages panel stays open over a reload, and its button would close it.
-    if ((await page.getByTestId("rail-screens").getAttribute("aria-expanded")) !== "true") await page.getByTestId("rail-screens").click();
+    await page.getByTestId("pages-open").click();
     await page.locator('[data-testid="screens-row"]').first().dblclick();
   };
   const heading = doc(page).getByRole("heading", { level: 1 });

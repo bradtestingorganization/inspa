@@ -328,7 +328,7 @@ test("New prototype in Pages asks what to try and makes it in a chat of its own,
   await say(page, "A page for credit notes");
   await expect(entry(page, "A page for credit notes")).toHaveAttribute("data-status", /landed|done/, { timeout: 90_000 });
   await page.getByTestId("chat-list-open").click();
-  await page.getByTestId("rail-screens").click();
+  await page.getByTestId("pages-open").click();
   await page.getByTestId("prototype-new").click();
   const sheet = page.getByTestId("make-prototype");
   await expect(sheet.getByTestId("make-prototype-go")).toBeDisabled();
@@ -338,7 +338,7 @@ test("New prototype in Pages asks what to try and makes it in a chat of its own,
   await expect(page.getByTestId("composer-where")).toHaveText("Prototype");
   await expect(entry(page, "A page for payouts")).toHaveAttribute("data-status", /landed|done/, { timeout: 90_000 });
   await expect(entry(page, "A page for credit notes")).toHaveCount(0);
-  await page.getByTestId("rail-screens").click();
+  await page.getByTestId("pages-open").click();
   await expect(page.getByTestId("prototype-row").filter({ hasText: "A page for payouts" })).toBeVisible({ timeout: 30_000 });
   // Its steps are not pages a new design can have.
   await page.getByTestId("editor-session").click();

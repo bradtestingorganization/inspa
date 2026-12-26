@@ -32,7 +32,7 @@
 .ed-rail .ed-chat-s:hover { background: var(--fill-hover); }
 .ed-rail .ed-chat-s:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
-.ed-side .ed-chat-ph { gap: 4px; padding: 0 6px; }
+:is(.ed-side, .ed-pages) .ed-chat-ph { gap: 4px; padding: 0 6px; }
 .ed-chat-ph .ed-ph-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-rail :is(.ed-chat-back, .ed-chat-add) {
   display: inline-flex;

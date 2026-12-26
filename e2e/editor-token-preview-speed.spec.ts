@@ -127,9 +127,8 @@ test("picking a token colour shows on every live Ledgerly frame within 100 ms, b
   const git = (...args: string[]) => execFileSync("git", args, { cwd: app, stdio: "pipe" }).toString();
   const docs = await openCanvas(page);
 
-  await page.keyboard.press("ControlOrMeta+4");
-  await page.getByTestId("library-colors").first().click();
-  await page.locator('[data-testid="library-row"][data-name="accent"]').click();
+  await page.keyboard.press("ControlOrMeta+2");
+  await page.locator('[data-testid="library-color"][data-name="--color-accent"]').click();
   const sheet = page.getByTestId("library-style");
   const picker = sheet.getByLabel("Pick accent");
   await expect(picker).toBeEnabled();
