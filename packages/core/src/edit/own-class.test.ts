@@ -14,8 +14,18 @@ afterEach(async () => {
 const page = (jsx: string, imports = `import "./app.css";`) => `${imports}\n\nexport const App = () => (\n  <main>\n${jsx}\n  </main>\n);\n`;
 const CSS = `.roll {\n  padding: 16px;\n}\n\n.foot {\n  margin: 0;\n}\n`;
 
+type Theme = "light" | "dark";
+
 /** Edits the element that starts with `open`, and says what the two files are then. */
-async function edit(jsx: string, css: string, open: string, prop: string, value: string, from: string, o: { sheet?: string; imports?: string } = {}) {
+async function edit(
+  jsx: string,
+  css: string,
+  open: string,
+  prop: string,
+  value: string,
+  from: string,
+  o: { sheet?: string; imports?: string; themes?: Theme[] } = {},
+) {
   const root = await mkdtemp(join(tmpdir(), "inspa-own-class-"));
   dirs.push(root);
   await mkdir(join(root, "src"), { recursive: true });
@@ -23,10 +33,10 @@ async function edit(jsx: string, css: string, open: string, prop: string, value:
   const file = join(root, "src", "App.tsx");
   await writeFile(file, page(jsx, o.imports));
   await writeFile(sheet, css);
-  const run = async (to: string, was: string, p = prop) => {
+  const run = async (to: string, was: string, p = prop, themes = o.themes) => {
     const code = await readFile(file, "utf8");
     const before = code.slice(0, code.indexOf(open)).split("\n");
-    await editStyleRule(root, { src: `src/App.tsx:${before.length}:${before.at(-1)!.length + 1}`, changes: [{ prop: p, value: to, from: was }] }, []);
+    await editStyleRule(root, { src: `src/App.tsx:${before.length}:${before.at(-1)!.length + 1}`, changes: [{ prop: p, value: to, from: was }], themes }, []);
     return { jsx: (await readFile(file, "utf8")).split("<main>\n")[1]!.split("\n  </main>")[0]!, css: await readFile(sheet, "utf8") };
   };
   return { ...(await run(value, from)), again: run };
@@ -115,5 +125,63 @@ describe("CSS modules", () => {
     const css = `${CSS}.bun {\n  composes: roll;\n}\n`;
     const r = await edit(`    <p className={styles.roll}>Hi</p>`, css, "<p", "padding", "30px", "16px", MODULE);
     expect(r.css).toContain(".roll.rollHi {");
+  });
+});
+
+describe("in the dark theme only", () => {
+  const MEDIA = `${CSS}\n@media (prefers-color-scheme: dark) {\n  :root {\n    color: #eeeeee;\n  }\n}\n`;
+  const CLASS = `${CSS}\n.dark .foot {\n  color: #eeeeee;\n}\n`;
+  const BUNS = `    <p className="roll">Rolls</p>\n    <p className="roll roll-buns">Buns</p>`;
+
+  it("one of several gets its own class with a dark rule, and later changes find it", async () => {
+    const r = await edit(TWO, MEDIA, `<p className="roll">Buns`, "color", "#ff0000", "rgb(238, 238, 238)", { themes: ["dark"] });
+    expect(r.jsx).toBe(BUNS);
+    const dark = (decls: string) => `\n@media (prefers-color-scheme: dark) {\n  .roll.roll-buns {\n${decls}  }\n}\n`;
+    expect(r.css).toBe(MEDIA.replace("16px;\n}\n", `16px;\n}\n${dark("    color: #ff0000;\n")}`));
+  });
+
+  it("changes the dark rule again, and a light change goes to a rule before it", async () => {
+    const dark = (decls: string) => `\n@media (prefers-color-scheme: dark) {\n  .roll.roll-buns {\n${decls}  }\n}\n`;
+    const at = (between: string) => MEDIA.replace("16px;\n}\n", `16px;\n}\n${between}`);
+    const r = await edit(BUNS, at(dark("    color: #ff0000;\n")), `<p className="roll roll-buns">`, "color", "#00ff00", "rgb(255, 0, 0)", { themes: ["dark"] });
+    expect(r.jsx).toBe(BUNS);
+    expect(r.css).toBe(at(dark("    color: #00ff00;\n")));
+    const more = await r.again("#111111", "rgba(0, 0, 0, 0)", "background-color");
+    expect(more.css).toBe(at(dark("    color: #00ff00;\n    background-color: #111111;\n")));
+    const light = await r.again("#0000ff", "rgb(0, 0, 0)", "color", ["light"]);
+    expect(light.jsx).toBe(BUNS);
+    expect(light.css).toBe(at(`\n.roll.roll-buns {\n  color: #0000ff;\n}\n${dark("    color: #00ff00;\n    background-color: #111111;\n")}`));
+  });
+
+  it("writes the way the project does: a .dark class", async () => {
+    const r = await edit(TWO, CLASS, `<p className="roll">Buns`, "color", "#ff0000", "rgb(238, 238, 238)", { themes: ["dark"] });
+    expect(r.css).toContain(".dark .roll.roll-buns {\n  color: #ff0000;\n}");
+    const next = await edit(BUNS, r.css, `<p className="roll roll-buns">`, "color", "#00ff00", "rgb(255, 0, 0)", { themes: ["dark"] });
+    expect(next.css).toBe(r.css.replace("#ff0000", "#00ff00"));
+  });
+
+  it("wins over a dark rule all of them share", async () => {
+    for (const shared of [
+      `${CSS}\n.dark .roll {\n  color: #eeeeee;\n}\n`,
+      `${CSS}\n@media (prefers-color-scheme: dark) {\n  .roll {\n    color: #eeeeee;\n  }\n}\n`,
+    ]) {
+      const r = await edit(TWO, shared, `<p className="roll">Buns`, "color", "#ff0000", "rgb(238, 238, 238)", { themes: ["dark"] });
+      expect(r.jsx).toBe(BUNS);
+      expect(r.css).toContain("color: #eeeeee;");
+      expect(r.css).toContain(".roll.roll-buns {");
+    }
+  });
+
+  it("an element with no class: the light rule goes before its dark one", async () => {
+    const r = await edit(`    <h2>Hello</h2>`, MEDIA, "<h2>", "color", "#ff0000", "rgb(238, 238, 238)", { themes: ["dark"] });
+    expect(r.jsx).toBe(`    <h2 className="heading-hello">Hello</h2>`);
+    const light = await edit(r.jsx, r.css, "<h2", "color", "#0000ff", "rgb(0, 0, 0)", { themes: ["light"] });
+    expect(light.jsx).toBe(r.jsx);
+    expect(light.css.indexOf(".heading-hello {\n  color: #0000ff;")).toBeGreaterThan(0);
+    expect(light.css.indexOf("#0000ff")).toBeLessThan(light.css.indexOf("#ff0000"));
+  });
+
+  it("stays with the agent when the project has no dark theme", async () => {
+    expect(await refused(edit(TWO, CSS, `<p className="roll">Buns`, "color", "#ff0000", "rgb(0, 0, 0)", { themes: ["dark"] }))).toBe("no-dark");
   });
 });

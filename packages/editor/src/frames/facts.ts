@@ -7,14 +7,16 @@
  * The host passes both through the editor's `frames` prop; `FramesProvider` puts them in context, and
  * `useFrameFacts(id)`, `useAppViewports()` and `useFrameCommands()` read them.
  */
-import { createContext, createElement, useContext, type ReactNode } from "react";
+import { createContext, createElement, useContext, useSyncExternalStore, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { FrameCommands } from "./commands.js";
 
 export type { FrameCommands } from "./commands.js";
 
+/** A page's own choice; `system`: it follows the canvas. */
 export type FrameTheme = "light" | "dark" | "system";
+export type ShownTheme = "light" | "dark";
 export type FrameKind = "route" | "draft" | "explore" | "pinned";
 
 /** One state a frame can show (FR-3): from a fixture, or pinned (FR-10). */
@@ -156,6 +158,10 @@ export interface FramesData {
    * no git words, e.g. when the frames show a deployed preview that must be deployed again. Null on a normal dev server.
    */
   updates: string | null;
+  /** The theme the person looks at their app in, on every page; null until they pick one: each page as the app shows it. */
+  appTheme: ShownTheme | null;
+  /** The theme each live page says it shows, by frame id; a page of an app with one look says none. */
+  shown: Readonly<Record<string, ShownTheme>>;
 }
 
 export interface FramesState extends FramesData {
@@ -165,7 +171,7 @@ export interface FramesState extends FramesData {
 
 export type FramesStore = StoreApi<FramesState>;
 
-export const FRAMES_EMPTY: FramesData = { frames: {}, viewports: DEFAULT_VIEWPORTS, build: { ok: true }, updates: null };
+export const FRAMES_EMPTY: FramesData = { frames: {}, viewports: DEFAULT_VIEWPORTS, build: { ok: true }, updates: null, appTheme: null, shown: {} };
 
 export function createFramesStore(init: Partial<FramesData> = {}): FramesStore {
   return createStore<FramesState>((set) => ({
@@ -177,6 +183,8 @@ export function createFramesStore(init: Partial<FramesData> = {}): FramesStore {
         if (next.viewports !== undefined && !same(next.viewports, s.viewports)) changed.viewports = next.viewports;
         if (next.build !== undefined && !same(next.build, s.build)) changed.build = next.build;
         if (next.updates !== undefined && next.updates !== s.updates) changed.updates = next.updates;
+        if (next.appTheme !== undefined && next.appTheme !== s.appTheme) changed.appTheme = next.appTheme;
+        if (next.shown !== undefined && !same(next.shown, s.shown)) changed.shown = next.shown;
         if (next.frames !== undefined && !same(next.frames, s.frames)) {
           // Keep each unchanged frame's object, so that frame's selector sees no change.
           const frames: Record<string, FrameFacts> = {};
@@ -200,6 +208,18 @@ function same(a: unknown, b: unknown): boolean {
 /** A frame's facts, or null when the host has said nothing about it. */
 export const selectFrame = (s: FramesData, id: string): FrameFacts | null => s.frames[id] ?? null;
 
+/** The theme a page is put into: its own choice, else the one picked for the whole app. Null: the app decides. */
+export function themeAsked(s: FramesData, id: string): ShownTheme | null {
+  const own = s.frames[id]?.theme ?? "system";
+  return own === "system" ? s.appTheme : own;
+}
+
+/** The theme a page shows; null when nothing said (it isn't live, or its app has one look). */
+export const themeShown = (s: FramesData, id: string): ShownTheme | null => themeAsked(s, id) ?? s.shown[id] ?? null;
+
+/** The app can be seen in light and in dark. */
+export const hasThemes = (s: FramesData): boolean => s.viewports.darkMode.has || Object.values(s.shown).includes("dark");
+
 /** What the host passes as the editor's `frames` prop. */
 export interface FramesProp {
   store: FramesStore;
@@ -216,6 +236,46 @@ export function FramesProvider({ value, children }: { value?: FramesProp | undef
 
 export function useFrameFacts(id: string): FrameFacts | null {
   return useStore(useContext(FramesContext).store, (s) => selectFrame(s, id));
+}
+
+export function useThemeAsked(id: string): ShownTheme | null {
+  return useStore(useContext(FramesContext).store, (s) => themeAsked(s, id));
+}
+
+export function useHasThemes(): boolean {
+  return useStore(useContext(FramesContext).store, hasThemes);
+}
+
+export function useThemeShown(id: string): ShownTheme | null {
+  return useStore(useContext(FramesContext).store, (s) => themeShown(s, id));
+}
+
+const osDark = () => globalThis.matchMedia?.("(prefers-color-scheme: dark)");
+const onOsScheme = (cb: () => void) => {
+  const q = osDark();
+  q?.addEventListener?.("change", cb);
+  return () => q?.removeEventListener?.("change", cb);
+};
+const readOsScheme = (): ShownTheme => (osDark()?.matches ? "dark" : "light");
+
+/** The theme the canvas shows the app in: the picked one, else what the page at hand says, else any page. */
+export function useCanvasTheme(at: string | null): ShownTheme {
+  const os = useSyncExternalStore(onOsScheme, readOsScheme, readOsScheme);
+  return useStore(useContext(FramesContext).store, (s) => {
+    const said = (at ? themeShown(s, at) : null) ?? s.appTheme ?? Object.values(s.shown)[0];
+    return said ?? (s.viewports.darkMode.mechanism === "media" ? os : "light");
+  });
+}
+
+/**
+ * What an <iframe> of the app needs to come up in the theme its page is put into: the window name the overlay reads
+ * (overlay force-theme.ts), and the scheme its media queries see. Without one that is the computer's, never the
+ * editor's own, which a frame would otherwise take over from the page round it while its picture does not.
+ */
+export function useAppLook(id: string): { name?: string; colorScheme: ShownTheme } {
+  const os = useSyncExternalStore(onOsScheme, readOsScheme, readOsScheme);
+  const asked = useThemeAsked(id);
+  return asked ? { name: `inspa-theme:${asked}`, colorScheme: asked } : { colorScheme: os };
 }
 
 /** The facts store itself, for a reader that needs the latest facts outside a render (SY-2's announcement). */

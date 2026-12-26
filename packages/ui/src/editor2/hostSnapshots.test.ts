@@ -1,4 +1,4 @@
-import { createDocStore } from "@inspa/editor";
+import { createDocStore, createFramesStore } from "@inspa/editor";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceDoc } from "../canvasModel.js";
 import { ignoreFrameWindow } from "../api/source-rev.js";
@@ -21,7 +21,7 @@ const createDaemonSnapshots: typeof create = (...args) => {
 const flush = () => vi.advanceTimersByTimeAsync(0);
 
 /** The daemon, answering each shot only when told to. */
-let asked: { q: URLSearchParams; answer: (status?: number, note?: string) => void; signal?: AbortSignal }[] = [];
+let asked: { q: URLSearchParams; answer: (status?: number, note?: string, theme?: string) => void; signal?: AbortSignal }[] = [];
 const routes = () => asked.map((a) => a.q.get("route"));
 
 /** An app frame's window: what `MessageEvent.source` is for a message from it. */
@@ -48,7 +48,8 @@ beforeEach(() => {
           if (!url.includes("/api/canvas/shot")) return;
           asked.push({
             q: new URL(url, "http://x").searchParams,
-            answer: (status = 200, note) => resolve(new Response("png", { status, headers: note ? { "x-inspa-picture": note } : {} })),
+            answer: (status = 200, note, theme) =>
+              resolve(new Response("png", { status, headers: { ...(note ? { "x-inspa-picture": note } : {}), ...(theme ? { "x-inspa-theme": theme } : {}) } })),
             ...(init?.signal ? { signal: init.signal } : {}),
           });
         }),
@@ -274,5 +275,48 @@ describe("what asks for the pictures again (#1925, E03 SH-6)", () => {
       }),
     ).toBe(1);
     undo();
+  });
+});
+
+describe("the theme of the pictures", () => {
+  const start = () => {
+    const doc = createDocStore(layout("/a", "/b"));
+    const frames = createFramesStore();
+    const snaps = createDaemonSnapshots(doc, frames);
+    snaps.subscribe(() => undefined);
+    return frames;
+  };
+  const themes = () => asked.map((a) => [a.q.get("route"), a.q.get("theme")]);
+
+  it("is the one picked for the whole app, for every page without its own", async () => {
+    const frames = start();
+    for (const a of asked) a.answer(200, undefined, "light");
+    await flush();
+    asked = [];
+    frames.getState().mirror({ appTheme: "dark" });
+    expect(themes()).toEqual([
+      ["/a", "dark"],
+      ["/b", "dark"],
+    ]);
+  });
+  it("is the one a live page shows here, where the app comes up in another for the picture", async () => {
+    const frames = start();
+    for (const a of asked) a.answer(200, undefined, "light");
+    await flush();
+    asked = [];
+    frames.getState().mirror({ shown: { f0: "dark" } });
+    expect(themes()).toEqual([
+      ["/a", "dark"],
+      ["/b", "dark"],
+    ]);
+  });
+  it("asks for nothing again while the live page and its picture agree, or the app has one look", async () => {
+    const frames = start();
+    asked[0]!.answer(200, undefined, "dark");
+    asked[1]!.answer();
+    await flush();
+    asked = [];
+    frames.getState().mirror({ shown: { f0: "dark" } });
+    expect(themes()).toEqual([]);
   });
 });

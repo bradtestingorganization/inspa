@@ -8,7 +8,7 @@
  * `inspa:ready` is its first load, not a reload (#1925). The hidden page-scan frame's messages (`ignoreFrameWindow`)
  * are not a tile's frame at all.
  */
-import type { DocStore, FramesStore, SnapshotSource } from "@inspa/editor";
+import { themeAsked, type DocStore, type FramesStore, type ShownTheme, type SnapshotSource } from "@inspa/editor";
 import { isIgnoredFrameWindow } from "../api/source-rev.js";
 import { canvasShotPath, SHOT_BOOT } from "../CanvasShot.js";
 import { HOT_UPDATE_MESSAGE } from "../protocol.js";
@@ -22,6 +22,8 @@ export const RETRY_MS = 2000;
 export const MAX_TRIES = 5;
 /** The daemon's word on a picture that isn't the page as it should be (cli canvas-shot-api.ts `ShotNote`). */
 const NOTE = "x-inspa-picture";
+/** The theme the page of a picture was in, when it was not put into one. */
+const THEME = "x-inspa-theme";
 
 export function createDaemonSnapshots(
   doc: DocStore,
@@ -42,23 +44,43 @@ export function createDaemonSnapshots(
   const sound = new Set<string>();
   /** By frame id: its last picture that was sound (often the one it shows). */
   const good = new Map<string, string>();
+  /** By frame id: the theme its page comes up in by itself where the pictures are taken; null for a page with one look. */
+  const plain = new Map<string, string | null>();
   let gone = false;
   let reloads = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+
+  /**
+   * The theme to ask for a picture in. With none picked, a page is shown as the app shows it here, and the app may keep
+   * its theme in this browser (a switch pressed once), which the browser the pictures are taken in knows nothing of:
+   * where the two differ on a page that is live, the pictures are asked for in the theme seen here.
+   */
+  const themeOf = (id: string): ShownTheme | null => {
+    const s = frames?.getState();
+    if (!s) return null;
+    const asked = themeAsked(s, id);
+    if (asked) return asked;
+    const here = (x: string) => (plain.get(x) && s.shown[x] && plain.get(x) !== s.shown[x] ? s.shown[x] : null);
+    if (s.shown[id] && plain.has(id)) return here(id);
+    for (const x of Object.keys(s.shown)) {
+      const t = here(x);
+      if (t && t !== plain.get(id)) return t;
+    }
+    return null;
+  };
 
   /** Where frame `id`'s picture is now, or null for a frame with no page (a draft, a route that needs an example). */
   const pathOf = (id: string): string | null => {
     const f = doc.getState().frames.find((x) => x.id === id);
     if (!f || f.draft || !f.src) return null;
     const u = new URL(f.src, globalThis.location?.href);
-    const t = frames?.getState().frames[id]?.theme;
     const option = id === "option-now" ? undefined : /^option-([^~]+)/.exec(id)?.[1];
     return canvasShotPath(base, {
       route: u.pathname + u.search,
       ...(option ? { option } : {}),
       w: f.w,
       h: f.h,
-      theme: t === "light" || t === "dark" ? t : null,
+      theme: themeOf(id),
       v: `${SHOT_BOOT}-${reloads}`,
     });
   };
@@ -82,6 +104,7 @@ export function createDaemonSnapshots(
       const r = await fetch(path, { signal: stop.signal });
       if (r.status !== 200) throw new Error(`${r.status}`);
       const note = r.headers.get(NOTE);
+      if (!new URLSearchParams(path.split("?")[1]).has("theme")) plain.set(id, r.headers.get(THEME));
       if (note === "blank") {
         // Empty to the end: an older picture would no longer be true.
         const old = shown.get(id);
@@ -197,7 +220,9 @@ export function createDaemonSnapshots(
       listeners.add(l);
       if (!stops) {
         globalThis.addEventListener?.("message", onMessage);
-        stops = [doc.subscribe(next), frames?.subscribe(next)];
+        const os = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
+        os?.addEventListener?.("change", next);
+        stops = [doc.subscribe(next), frames?.subscribe(next), () => os?.removeEventListener?.("change", next)];
         next();
       }
       return () => void listeners.delete(l);

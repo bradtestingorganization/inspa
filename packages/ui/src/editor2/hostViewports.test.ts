@@ -38,14 +38,14 @@ describe("hostViewports", () => {
     expect(withSized(WS, "nope", 640, 800)).toBeNull();
   });
 
-  it("posts inspa:force-theme to the frame's own window: a name, or null for System", () => {
+  it("posts inspa:force-theme to the frame's own window: a name, or null for the app's own", () => {
     const root = document.createElement("div");
     root.innerHTML = '<div data-frame="s1"><iframe></iframe></div>';
     document.body.append(root);
     const win = root.querySelector("iframe")!.contentWindow!;
     const post = vi.spyOn(win, "postMessage");
     expect(postTheme(root, "s1", "dark")).toBe(true);
-    expect(postTheme(root, "s1", "system")).toBe(true);
+    expect(postTheme(root, "s1", null)).toBe(true);
     expect(post.mock.calls.map((c) => c[0])).toEqual([
       { type: "inspa:force-theme", version: PROTOCOL_VERSION, theme: "dark" },
       { type: "inspa:force-theme", version: PROTOCOL_VERSION, theme: null },
@@ -90,7 +90,7 @@ describe("hostViewports", () => {
     expect(store.getState().frames[added.id]!.viewport).toBe(640);
   });
 
-  it("offers nothing when the host cannot write the layout", () => {
-    expect(viewportCommands({} as InspaApi, createDocStore(), { store: createFramesStore() }, document)).toEqual({});
+  it("offers only the look at the app when the host cannot write the layout", () => {
+    expect(viewportCommands({} as InspaApi, createDocStore(), { store: createFramesStore() }, document)).toEqual({ setAppTheme: expect.any(Function) });
   });
 });

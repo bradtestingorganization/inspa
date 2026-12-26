@@ -348,7 +348,9 @@ export function appendDeclaration(body: string, prop: string, value: string): st
   const indent = /\n([ \t]+)\S/.exec(body)?.[1] ?? "  ";
   const head = body.replace(/\s*$/, "");
   const sep = head.trim() && !/;$|\*\/$/.test(head) ? ";" : "";
-  return body.includes("\n") || !head.trim() ? `${head}${sep}\n${indent}${prop}: ${value};\n` : `${head}${sep} ${prop}: ${value}; `;
+  return body.includes("\n") || !head.trim()
+    ? `${head}${sep}\n${indent}${prop}: ${value};\n${/\n([ \t]*)$/.exec(body)?.[1] ?? ""}`
+    : `${head}${sep} ${prop}: ${value}; `;
 }
 
 const VAR = /var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*(?:\([^()]*\)[^()]*)*))?\)/g;
@@ -602,12 +604,14 @@ export function scopeOf(root: string, file: string, el: Pick<ClassSource, "tag" 
 /**
  * The element's own rules: every top-level `.class { … }` rule of its static classes, in the project's plain
  * stylesheets or the module they come from, and one of several of them (`.card.card-new`). Throws the refusals that hold
- * whatever property is asked for (`not-found`, `no-class`, inline styles, `no-rule`, a nested or repeated rule).
+ * whatever property is asked for (`not-found`, `no-class`, inline styles, `no-rule`, a nested or repeated rule). With
+ * `bare`, no rule at all is an answer too: a class can have one for the dark theme only.
  */
 async function ownRules(
   root: string,
   src: string,
   own: readonly string[] = [],
+  bare = false,
 ): Promise<{ tag: string; classes: string[]; candidates: Candidate[]; lists: boolean; scope: ClassScope }> {
   const at = await readAt(root, src);
   const el = readClasses(at.code, at.file, at.line, at.column);
@@ -632,12 +636,16 @@ async function ownRules(
   }
   // `.card.is-wide` beside a rule for `.is-wide` alone: that one is the class's own.
   if (!own.length) candidates = candidates.filter((c) => !c.wins || !candidates.some((o) => o !== c && o.cls === c.cls && !o.wins));
-  if (!candidates.length) {
-    throw new StyleRuleError("no-rule", `No stylesheet rule styles <${tag}> by one of its classes alone (${classes.map((c) => `.${c}`).join(", ")}).`);
+  if (!candidates.length && !bare) {
+    throw noRuleError(tag, classes);
   }
   const dup = candidates.find((c, i) => candidates.findIndex((o) => o.cls === c.cls) !== i);
   if (dup) throw new StyleRuleError("ambiguous", `.${dup.cls} has more than one rule, so which one to change isn't certain.`);
   return { tag, classes, candidates, lists, scope };
+}
+
+function noRuleError(tag: string, classes: string[]): StyleRuleError {
+  return new StyleRuleError("no-rule", `No stylesheet rule styles <${tag}> by one of its classes alone (${classes.map((c) => `.${c}`).join(", ")}).`);
 }
 
 function sharedError(cls: string): StyleRuleError {
@@ -824,6 +832,53 @@ function darkConventions(sheets: Sheet[]): Map<DarkKind, string> {
   return out;
 }
 
+/** The one way the project writes its dark theme: a selector in front, or its `@media`. Throws when it has none, or several. */
+export function darkForm(sheets: Sheet[]): { media: string } | { prefix: string } {
+  const forms = darkConventions(sheets);
+  if (!forms.size) {
+    throw new StyleRuleError(
+      "no-dark",
+      `This project has no dark theme rule (.dark, [data-theme=dark] or @media (prefers-color-scheme: dark)), so there is nowhere to write a dark-only change.`,
+    );
+  }
+  if (forms.size > 1) {
+    throw new StyleRuleError(
+      "ambiguous",
+      `This project writes its dark theme more than one way (${[...forms.values()].join(", ")}), so the agent will make this change.`,
+    );
+  }
+  const [kind, prefix] = [...forms][0]!;
+  return kind === "media" ? { media: DARK_MEDIA } : { prefix };
+}
+
+/** A new rule's text, for every theme or (`dark`) the way the project writes its dark one, with what the result says of it. */
+export function newRule(sheets: Sheet[], selector: string, decls: string[], ind: string, dark: boolean): { text: string; selector: string; media?: string } {
+  const block = (sel: string, pad: string) => `${pad}${sel} {\n${decls.map((d) => `${pad}${ind}${d}`).join("\n")}\n${pad}}`;
+  if (!dark) return { text: block(selector, ""), selector };
+  const form = darkForm(sheets);
+  if ("media" in form) return { text: `@media ${form.media} {\n${block(selector, ind)}\n}`, selector, media: form.media };
+  return { text: block(`${form.prefix} ${selector}`, ""), selector: `${form.prefix} ${selector}` };
+}
+
+/** The last class of a selector made of classes alone (`.btn.btn-new`), when it is one of `classes` and the others are the element's too. */
+function ownClassOf(selector: string, classes: readonly string[], own: readonly string[]): string | undefined {
+  if (!/^(?:\.[\w-]+)+$/.test(selector)) return undefined;
+  const parts = selector.slice(1).split(".");
+  const last = parts.at(-1)!;
+  return classes.includes(last) && parts.every((c) => classes.includes(c) || own.includes(c)) ? last : undefined;
+}
+
+/** The class of `classes` that has a rule for the dark theme and none for every theme, and where in its sheet that starts. */
+export function darkOnlyClass(sheets: Sheet[], classes: string[], own: readonly string[] = []): { cls: string; sheet: Sheet; at: number } | null {
+  const plain = (cls: string) => sheets.some((s) => topLevelRules(s.text).some((r) => ownClassOf(r.selector, [cls], [...classes, ...own])));
+  const rule = scopedRules(sheets, classes, "dark", own).find((t) => !plain(t.cls));
+  if (!rule) return null;
+  const sheet = sheets.find((s) => s.rel === rule.file)!;
+  const head = rule.media ? "@media" : rule.selector;
+  const at = sheet.text.lastIndexOf(head, rule.rule!.bodyStart);
+  return { cls: rule.cls, sheet, at: at < 0 ? sheet.text.length : at };
+}
+
 /** A rule a write can go into, or a new one it adds. */
 interface Target {
   key: string;
@@ -865,15 +920,18 @@ export function indentOf(css: string, rule: TopRule): string {
   return /\n([ \t]+)\S/.exec(css.slice(rule.bodyStart, rule.close))?.[1] ?? "  ";
 }
 
-/** Rules for one of `classes` at the scope: inside `@media <condition>`, or the dark theme's (any form). */
-function scopedRules(sheets: Sheet[], classes: string[], scope: { media: string } | "dark"): Target[] {
+/**
+ * Rules for one of `classes` at the scope: inside `@media <condition>`, or the dark theme's (any form). One of several of
+ * them (`.card.card-new`) counts for the last; `own` are classes the element has besides (a component's).
+ */
+function scopedRules(sheets: Sheet[], classes: string[], scope: { media: string } | "dark", own: readonly string[] = []): Target[] {
   const out: Target[] = [];
   for (const s of sheets) {
     if (!classes.some((c) => s.text.includes(`.${c}`))) continue;
     if (scope === "dark") {
       for (const r of topLevelRules(s.text)) {
         const parts = r.selector.split(" ");
-        const cls = parts.length === 2 && DARK_PREFIX.test(parts[0]!) ? classes.find((c) => parts[1] === `.${c}`) : undefined;
+        const cls = parts.length === 2 && DARK_PREFIX.test(parts[0]!) ? ownClassOf(parts[1]!, classes, own) : undefined;
         if (cls) out.push(ruleTarget(s, cls, r, r.selector));
       }
     }
@@ -881,7 +939,7 @@ function scopedRules(sheets: Sheet[], classes: string[], scope: { media: string 
     for (const b of mediaBlocks(s.text)) {
       if (b.condition !== condition) continue;
       for (const r of b.rules) {
-        const cls = classes.find((c) => r.selector === `.${c}`);
+        const cls = ownClassOf(r.selector, classes, own);
         if (cls) out.push(ruleTarget(s, cls, r, r.selector, b.raw));
       }
     }
@@ -893,7 +951,8 @@ function scopedRules(sheets: Sheet[], classes: string[], scope: { media: string 
 function newScopedTarget(base: Target, scope: { media: string } | { prefix: string }): Target {
   const ind = base.rule ? indentOf(base.css, base.rule) : "  ";
   const decl = (d: string[], pad: string) => d.map((x) => `${pad}${x}`).join("\n");
-  const sel = `.${base.cls}`;
+  // `.card.card-new` again, or its own rule would win over the new one.
+  const sel = base.selector;
   const common = { cls: base.cls, file: base.file, abs: base.abs, css: base.css, rule: null, decls: [] };
   const after = base.rule!.close + 1;
   if ("prefix" in scope) {
@@ -983,7 +1042,8 @@ export async function editOwnRule(root: string, req: StyleRuleEditRequest, token
     const done = await instanceEdit(root, req, usage, tokens);
     if (done) return done;
   }
-  const { tag, classes, candidates, lists, scope: from } = await ownRules(root, req.src, own);
+  const darkOnly = !req.media?.trim() && req.themes?.length === 1 && req.themes[0] === "dark";
+  const { tag, classes, candidates, lists, scope: from } = await ownRules(root, req.src, own, darkOnly);
   if (from.around.length) tokens = withLocalVars(from.sheets, tokens);
   const media = req.media?.trim() || undefined;
   const dark = req.themes?.includes("dark") ?? false;
@@ -993,10 +1053,15 @@ export async function editOwnRule(root: string, req: StyleRuleEditRequest, token
   }
   const scope: { media: string } | "dark" | null = media ? { media } : dark && !light ? "dark" : null;
   const sheets = scope || dark ? from.sheets : [];
-  const scoped = scope ? scopedRules(sheets, classes, scope) : [];
+  const atScope = scope ? scopedRules(sheets, classes, scope, own) : [];
+  // The rule of a class only this element has wins over its shared one.
+  const joined = (t: Target) => t.selector.split(" ").at(-1)!.lastIndexOf(".") > 0;
+  const alone = atScope.filter((t) => joined(t) && from.uses(t.cls) <= 1);
+  const scoped = alone.length ? alone : atScope.filter((t) => !joined(t));
+  if (!candidates.length && !scoped.length) throw noRuleError(tag, classes);
   const scopeName = scope === "dark" ? "the dark theme" : media ? `@media ${media}` : "";
   if (scoped.length > 1) throw new StyleRuleError("ambiguous", `<${tag}> has more than one rule for ${scopeName}, so which one to change isn't certain.`);
-  const darkRules = dark && light ? scopedRules(sheets, classes, "dark") : [];
+  const darkRules = dark && light ? scopedRules(sheets, classes, "dark", own) : [];
   // `from` is read on the frame in the theme it shows: a dark-only write checks it with the tokens' dark values,
   // a both-themes write (the frame may show either) with either theme's.
   const darkTokens = dark ? tokens.map((t) => ({ name: t.name, value: t.themes?.dark ?? t.value })) : tokens;
@@ -1111,10 +1176,18 @@ export async function editOwnRule(root: string, req: StyleRuleEditRequest, token
     let target: Target;
     let decl: Declaration | null;
     const existing = scoped[0];
-    const own = existing ? scopedDecl(existing, change, true) : null;
-    if (existing && own) {
+    const set = existing ? scopedDecl(existing, change, true) : null;
+    if (existing && set) {
       target = existing;
-      decl = own;
+      decl = set;
+    } else if (existing && atScope.some((t) => t !== existing && scopedDecl(t, change, true))) {
+      target = existing;
+      decl = null;
+    } else if (existing && !candidates.length) {
+      const other = otherSetter(from.sheets, tag, classes, names) ?? otherSetter(from.around, tag, [], names);
+      if (other) throw new StyleRuleError("no-rule", `${other} sets ${change.prop} for <${tag}>, so the agent will make this change.`);
+      target = existing;
+      decl = null;
     } else {
       const b = base(change);
       if (!scope) {
@@ -1131,21 +1204,7 @@ export async function editOwnRule(root: string, req: StyleRuleEditRequest, token
         target = existing;
         decl = null;
       } else if (scope === "dark") {
-        const forms = darkConventions(sheets);
-        if (!forms.size) {
-          throw new StyleRuleError(
-            "no-dark",
-            `This project has no dark theme rule (.dark, [data-theme=dark] or @media (prefers-color-scheme: dark)), so there is nowhere to write a dark-only change.`,
-          );
-        }
-        if (forms.size > 1) {
-          throw new StyleRuleError(
-            "ambiguous",
-            `This project writes its dark theme more than one way (${[...forms.values()].join(", ")}), so the agent will make this change.`,
-          );
-        }
-        const [kind, prefix] = [...forms][0]!;
-        target = newScopedTarget(b.target, kind === "media" ? { media: DARK_MEDIA } : { prefix });
+        target = newScopedTarget(b.target, darkForm(sheets));
         decl = null;
       } else {
         target = newScopedTarget(b.target, { media: media! });
@@ -1441,17 +1500,24 @@ async function instanceEdit(root: string, req: StyleRuleEditRequest, usage: stri
   if (!fwd) throw refusal;
   const site = await readAt(root, usage);
   const call = callSite(site.code, site.file, site.line, site.column);
-  if (call.className === "static") return editOwnRule(root, { ...req, src: usage, usage: undefined }, tokens, req.only ? fwd.classes : []);
+  const dark = !!req.themes?.includes("dark");
+  const sheets = plainSheets(root);
+  // Its class has a rule for the dark theme only: a change for the light one adds the other.
+  let kept: ReturnType<typeof darkOnlyClass> = null;
+  if (call.className === "static") {
+    const { classes } = readClasses(site.code, site.file, site.line, site.column);
+    if (!dark && !req.media) kept = darkOnlyClass(sheets, classes, fwd.classes);
+    if (!kept || classUses(root, kept.cls) > 1) return editOwnRule(root, { ...req, src: usage, usage: undefined }, tokens, req.only ? fwd.classes : []);
+  }
   if (call.className === "dynamic")
     throw new StyleRuleError("no-class", `The className of <${call.name}> here isn't a plain string, so its rule can't be found for certain.`);
-  if (req.media || req.themes?.includes("dark")) {
+  if (req.media || (dark && req.themes!.length > 1)) {
     throw new StyleRuleError(
       "ambiguous",
       `A change to one <${call.name}> for one size or theme isn't written directly yet, so the agent will make this change.`,
     );
   }
 
-  const sheets = plainSheets(root);
   // `.btn.button-new-invoice` wins over any rule with one class, wherever the two sheets load.
   const over = req.only ? fwd.classes[0] : undefined;
   for (const change of req.changes) {
@@ -1473,7 +1539,7 @@ async function instanceEdit(root: string, req: StyleRuleEditRequest, usage: stri
   }
 
   const own = (s: Sheet) => topLevelRules(s.text).some((r) => fwd.classes.some((c) => r.selector === `.${c}`));
-  const sheet = importedSheet(site.code, site.file, sheets) ?? sheets.find(own);
+  const sheet = kept?.sheet ?? importedSheet(site.code, site.file, sheets) ?? sheets.find(own);
   if (!sheet) {
     throw new StyleRuleError("no-rule", `No stylesheet holds the rules of <${call.name}>, so there is nowhere certain to add one for this instance.`);
   }
@@ -1482,19 +1548,19 @@ async function instanceEdit(root: string, req: StyleRuleEditRequest, usage: stri
   const words = kebab(call.text).split("-").filter(Boolean).slice(0, 3).join("-");
   const stem = [kebab(call.name), words || kebab(path.posix.basename(site.file).replace(/\.[^.]+$/, ""))].filter(Boolean).join("-") || "instance";
   const taken = (c: string) => classUses(root, c) > 0 || sheets.some((s) => new RegExp(`\\.${tokenNamePattern(c).source}`).test(s.text));
-  let cls = stem;
-  for (let i = 2; taken(cls); i++) cls = `${stem}-${i}`;
+  let cls = kept?.cls ?? stem;
+  for (let i = 2; !kept && taken(cls); i++) cls = `${stem}-${i}`;
 
   const firstRule = topLevelRules(sheet.text)[0];
   const ind = firstRule ? indentOf(sheet.text, firstRule) : "  ";
-  const body = req.changes.map((c) => `${ind}${c.prop}: ${c.value.trim()};`).join("\n");
+  const decls = req.changes.map((c) => `${c.prop}: ${c.value.trim()};`);
+  const { text, ...rule } = newRule(sheets, `${over ? `.${over}` : ""}.${cls}`, decls, ind, dark);
   const trimmed = sheet.text.replace(/\s*$/, "");
-  const selector = `${over ? `.${over}` : ""}.${cls}`;
-  const cssAfter = `${trimmed}${trimmed ? "\n\n" : ""}${selector} {\n${body}\n}\n`;
+  const cssAfter = kept ? `${sheet.text.slice(0, kept.at)}${text}\n\n${sheet.text.slice(kept.at)}` : `${trimmed}${trimmed ? "\n\n" : ""}${text}\n`;
   const jsxAfter = `${site.code.slice(0, call.insertAt)} className="${cls}"${site.code.slice(call.insertAt)}`;
 
   const writes = [
-    { file: site.file, abs: site.abs, before: site.code, after: jsxAfter },
+    ...(kept ? [] : [{ file: site.file, abs: site.abs, before: site.code, after: jsxAfter }]),
     { file: sheet.rel, abs: sheet.abs, before: sheet.text, after: cssAfter },
   ];
   assertInDesignerScope(
@@ -1507,7 +1573,7 @@ async function instanceEdit(root: string, req: StyleRuleEditRequest, usage: stri
     files: writes.map((w) => w.file),
     diffs,
     tag: call.name,
-    changes: req.changes.map((c) => ({ prop: c.prop, file: sheet.rel, selector, before: null, after: c.value.trim() })),
+    changes: req.changes.map((c) => ({ prop: c.prop, file: sheet.rel, ...rule, before: null, after: c.value.trim() })),
   };
 }
 

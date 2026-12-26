@@ -161,13 +161,10 @@ export function parseCustomWidth(text: string): number | null {
 export const THEMES: readonly { id: FrameTheme; label: string }[] = [
   { id: "light", label: "Light" },
   { id: "dark", label: "Dark" },
-  { id: "system", label: "System" },
+  { id: "system", label: "Same as canvas" },
 ];
 
-export const themeLabel = (t: FrameTheme) => THEMES.find((x) => x.id === t)?.label ?? "System";
+export const themeLabel = (t: FrameTheme) => THEMES.find((x) => x.id === t)?.label ?? "Same as canvas";
 
 /** Whether the theme chip shows: only when the app has a dark mode. */
 export const hasThemeChip = (v: AppViewports) => v.darkMode.has === true;
-
-/** What the host sends the frame's overlay (`inspa:force-theme`): a theme name, or null for the system's. */
-export const forcedTheme = (t: FrameTheme): string | null => (t === "system" ? null : t);

@@ -25,7 +25,7 @@ import { HISTORY_MOVED_EVENT } from "./overlay/useDirectEdit.js";
 import { FrameStatus, useFrameStatusClass, useShowsSnapshot } from "./frames/FrameStatus.js";
 import { SampleOffer } from "./frames/SampleChip.js";
 import { COMING_SOON } from "./frames/commands.js";
-import { useFrameCommands, useFrameFacts } from "./frames/facts.js";
+import { useAppLook, useFrameCommands, useFrameFacts } from "./frames/facts.js";
 import { useFrameAura, useFrameHolding, useFrameRipples, useFrameSkeletons } from "./runs/editingFrames.js";
 
 interface LodContextValue {
@@ -539,6 +539,7 @@ function LiveApp({
   // Re-record: select this frame and open it, so the designer opens the state again in it; the host's next
   // ⌘⇧S on this frame then replaces the pin's recipe (FR-10), never adding a pin.
   const rerecord = useFrameCommands().rerecordState;
+  const look = useAppLook(f.id);
   const view = useViewApi();
   const startRerecord = () => {
     if (!rerecord) return;
@@ -553,6 +554,8 @@ function LiveApp({
       <iframe
         key={again}
         ref={ref}
+        name={look.name}
+        style={{ colorScheme: look.colorScheme }}
         className={held ? "ed-held" : "ed-app"}
         aria-hidden={held || undefined}
         src={src}
