@@ -12,7 +12,7 @@ import { matchRoute, needsExample } from "../flow/routes.js";
 import { isUndone } from "../history/restore.js";
 import { OverlayContext } from "../overlay/selection.js";
 import { drawnIn } from "../scene/message.js";
-import { keepPicture } from "../context/context.js";
+import { keepPicture } from "../context/editorContext.js";
 import { useCommands, useDoc, useSession } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
 
@@ -20,7 +20,8 @@ const EYE = "M1.800 8S4 3.800 8 3.800 14.200 8 14.200 8 12 12.200 8 12.200 1.800
 const PENCIL = "M2.5 13.5l2.5-.6 8-8L11.1 3l-8 8z";
 const CHECK = "M3 8.500l3.300 3.300L13 4.500";
 const PLUG = "M6 2v3.500M10 2v3.500M4 5.500h8v2a4 4 0 0 1-8 0zM8 11.500V14";
-const ICON = { look: EYE, change: PENCIL, check: CHECK, use: PLUG } as const;
+const PAGE = "M9.500 2.500H4a.8.8 0 0 0-.8.8v9.400a.8.8 0 0 0 .8.800h8a.8.8 0 0 0 .8-.800V5.800zM9.500 2.500v3.300h3.300M5.800 8.600h4.400M5.800 11h2.800";
+const ICON = { look: EYE, change: PENCIL, check: CHECK, use: PLUG, read: PAGE } as const;
 
 function Step({ line }: { line: StepLine }) {
   return (

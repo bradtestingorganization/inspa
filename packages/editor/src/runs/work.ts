@@ -30,6 +30,7 @@ const MORE: Record<Work["kind"], readonly string[]> = {
   look: ["Thinking it through", "Working out the details"],
   change: ["Working out the details", "Still on it"],
   check: ["Waiting for the result", "Still on it"],
+  read: ["Thinking it through", "Working out the details"],
   use: ["Waiting for an answer", "Still on it"],
   versions: ["Trying different directions", "This takes a few minutes"],
   land: ["Putting it in place", "Nearly there"],

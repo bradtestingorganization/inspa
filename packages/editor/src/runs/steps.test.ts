@@ -32,3 +32,13 @@ it("says a run of steps in a few lines with no file, tool or command names", () 
   const servers = ["mcp__my_our_notes__search_pages", "my_linear: list_issues"].map((activity) => ({ at: "", activity }));
   expect(stepLines(servers)).toEqual([{ kind: "use", text: "Used Our notes and Linear" }]);
 });
+
+it("names the saved context it read, whether from its own folder or by its full path", () => {
+  const steps = [
+    "Read .inspa/context/Kickoff call.transcript.md",
+    "Read /work/shop/.inspa/context/this-design/Tour.mp4.frames.jpg",
+    "Edited src/ui/Pill.tsx",
+  ].map((activity) => ({ at: "", activity }));
+  expect(stepLines(steps).map((l) => l.text)).toEqual(["Read Kickoff call and Tour from your context", "Changed the pill"]);
+  expect(stepLines(steps.slice(0, 1), true)).toEqual([{ kind: "read", text: "Reading Kickoff call from your context" }]);
+});

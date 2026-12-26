@@ -8,6 +8,9 @@ export type { AgentAccount } from "./setupApi.js";
 // Home's too, though they are not of Settings: the one ⋯ menu, question and toasts.
 export { confirm, ConfirmDialog } from "../surfaces/Confirm.js";
 export { deleteWords } from "../designs/model.js";
+export type { ContextCommands, ContextItem } from "../context/context.js";
+export { useContextOf } from "../context/context.js";
+export { ContextPiece, ContextView } from "../context/ContextView.js";
 export { RowMenu, type RowMenuItem } from "../surfaces/RowMenu.js";
 export { toast, toasts } from "../surfaces/toasts.js";
 export { LibraryLogo } from "../system/LibraryLogo.js";

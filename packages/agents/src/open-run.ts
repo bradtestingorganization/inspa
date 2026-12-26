@@ -16,7 +16,7 @@
  */
 import { type DrawingAnswer, DrawingAnswerSchema, DRAWN_HEAD } from "@inspa/protocol";
 import type { EditTask } from "./adapter.js";
-import { ONE_OPTION } from "./prompt-parts.js";
+import { contextLines, ONE_OPTION } from "./prompt-parts.js";
 import { describeSkill } from "./skills.js";
 
 /** One screen of the project, as route discovery found it. */
@@ -227,6 +227,9 @@ export function openRunUnsupported(agent: string): string {
   return `The ${agent} agent can't find what to change on its own, so it needs something selected. Select what to change first.`;
 }
 
+/** How far the plan step may read, in turns, when there is saved context to look at besides the code. */
+export const planTurns = (task: Pick<EditTask, "contextFiles">): { turns?: number } => (task.contextFiles?.length ? { turns: 20 } : {});
+
 /** How the answer starts when the request was about the drawing and not the app. */
 export const DRAWING_MARKER = "DRAWING";
 
@@ -269,7 +272,10 @@ export function parseDrawing(reply: string): DrawingAnswer | undefined {
 }
 
 /** The prompt that asks an open run's agent for its plan (no file is changed by it). `drawing`: it may answer with one. */
-export function buildOpenPlanPrompt(task: Pick<EditTask, "prompt" | "openRun" | "variant" | "variantCount" | "skill">, drawing = false): string {
+export function buildOpenPlanPrompt(
+  task: Pick<EditTask, "prompt" | "openRun" | "variant" | "variantCount" | "skill" | "contextFiles">,
+  drawing = false,
+): string {
   return [
     "You are planning a change to an app on behalf of a designer using Inspa.",
     "",
@@ -277,6 +283,13 @@ export function buildOpenPlanPrompt(task: Pick<EditTask, "prompt" | "openRun" | 
     "",
     ...(task.variant === undefined ? [] : [`This is option ${task.variant + 1} of ${task.variantCount ?? task.variant + 1}. ${ONE_OPTION}`, ""]),
     ...(task.skill ? [...describeSkill(task.skill).slice(1), ""] : []),
+    ...(task.contextFiles?.length
+      ? [
+          "The designer saved context for this project. Read here only what you need to name the files; you can read it all when you edit:",
+          ...contextLines(task.contextFiles),
+          "",
+        ]
+      : []),
     ...(drawing ? DRAWING_INSTRUCTIONS : []),
     ...openPlanInstructions(task.openRun ?? { screens: [] }),
   ].join("\n");

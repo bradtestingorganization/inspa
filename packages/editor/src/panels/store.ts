@@ -7,7 +7,7 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import type { CanvasId, ViewStore } from "../view.js";
 
 /** `insert`: the components to put on a page. It has no button in the rail: the library and Draw open it. */
-export type PanelId = "chat" | "history" | "insert";
+export type PanelId = "chat" | "history" | "context" | "insert";
 
 export interface PanelDef {
   id: PanelId;
@@ -26,6 +26,7 @@ export const CANVASES: ReadonlyArray<{ id: CanvasId; label: string; key: number 
 export const PANELS: readonly PanelDef[] = Object.freeze([
   { id: "chat", label: "Chat", key: 3 },
   { id: "history", label: "History", key: 4 },
+  { id: "context", label: "Context", key: 5 },
 ]);
 
 export function panelDef(id: PanelId): PanelDef {
@@ -164,7 +165,7 @@ export function createPanelStore(view: ViewStore, opts: PanelStoreOptions = {}):
   });
   store.subscribe((s, prev) => {
     if (s.open === prev.open) return;
-    if ((s.open === "history" || s.open === "insert") && (prev.open === "chat" || prev.open === null)) before = prev.open;
+    if ((s.open === "history" || s.open === "insert") && prev.open !== "history" && prev.open !== "insert") before = prev.open;
     // A part the fold order put away is still the person's open one.
     if (!s.folded) saveOpen(s.open, opts.storage);
     const v = view.getState();

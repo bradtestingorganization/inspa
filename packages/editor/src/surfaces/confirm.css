@@ -5,7 +5,11 @@
   z-index: 70;
   display: grid;
   place-items: center;
-  background: color-mix(in srgb, var(--ink) 20%, transparent);
+  background: var(--scrim);
+}
+/* Asked from a dialog, which scrolls. */
+dialog > .ed-confirm-scrim {
+  position: fixed;
 }
 @media (prefers-reduced-motion: no-preference) {
   .ed-confirm-scrim {

@@ -1,5 +1,5 @@
 /**
- * The rail's keys: ⌘1 and ⌘2 show the frames or the library, ⌘3 and ⌘4 open and close Chat and History, from
+ * The rail's keys: ⌘1 and ⌘2 show the frames or the library, ⌘3 to ⌘5 open and close Chat, History and Context, from
  * anywhere, and `\` closes whichever is open (not in a text field: there it types). ⌘ is Ctrl on Windows and Linux. Matched on `code`, so a keyboard layout
  * doesn't change them. With the chrome hidden (⌘\), they bring it back with that part open.
  */
@@ -17,10 +17,12 @@ const DIGITS: Record<string, number> = {
   Digit2: 2,
   Digit3: 3,
   Digit4: 4,
+  Digit5: 5,
   Numpad1: 1,
   Numpad2: 2,
   Numpad3: 3,
   Numpad4: 4,
+  Numpad5: 5,
 };
 
 /** What a key does to the left panel, with `open` the part open now. */

@@ -10,12 +10,13 @@ function memory() {
 }
 
 describe("the rail's panels (PN-1)", () => {
-  it("the canvas's two on ⌘1 and ⌘2, then the panel's two on ⌘3 and ⌘4", () => {
+  it("the canvas's two on ⌘1 and ⌘2, then the panel's three on ⌘3 to ⌘5", () => {
     expect([...CANVASES, ...PANELS].map((p) => [p.id, p.label, p.key])).toEqual([
       ["frames", "Frames", 1],
       ["library", "Library", 2],
       ["chat", "Chat", 3],
       ["history", "History", 4],
+      ["context", "Context", 5],
     ]);
   });
 
@@ -109,12 +110,12 @@ describe("the rail's keys (SY-1)", () => {
     ({ code, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, target: null, ...init }) as KeyboardEvent;
   const field = { closest: () => null, tagName: "INPUT", type: "text", isContentEditable: false } as unknown as EventTarget;
 
-  it("⌘1 and ⌘2 show the frames or the library, ⌘3 and ⌘4 toggle a part (Ctrl on Windows and Linux), also from a text field", () => {
-    for (const [i, to] of [{ canvas: "frames" }, { canvas: "library" }, { toggle: "chat" }, { toggle: "history" }].entries()) {
+  it("⌘1 and ⌘2 show the frames or the library, ⌘3 to ⌘5 toggle a part (Ctrl on Windows and Linux), also from a text field", () => {
+    for (const [i, to] of [{ canvas: "frames" }, { canvas: "library" }, { toggle: "chat" }, { toggle: "history" }, { toggle: "context" }].entries()) {
       expect(panelKeyAction(ev(`Digit${i + 1}`, { metaKey: true }), null)).toEqual(to);
       expect(panelKeyAction(ev(`Numpad${i + 1}`, { ctrlKey: true, target: field }), "chat")).toEqual(to);
     }
-    expect(panelKeyAction(ev("Digit5", { metaKey: true }), null)).toBeNull();
+    expect(panelKeyAction(ev("Digit6", { metaKey: true }), null)).toBeNull();
     expect(panelKeyAction(ev("Digit1", { metaKey: true, shiftKey: true }), null)).toBeNull();
     expect(panelKeyAction(ev("Digit1"), null)).toBeNull();
   });

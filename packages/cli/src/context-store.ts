@@ -7,15 +7,17 @@
  *   ({@link addLink}). A page that can't be read keeps the address and {@link LINK_UNREAD}.
  * - `<title>.transcript.md` and `<title>.md`: pasted text, or a Word document's.
  * - `<title>.chat.md`: a chat with Inspa, as it was when it was saved.
- * - `<title>.<ext>`: any other file as it is.
+ * - `<title>.<ext>`: any other file as it is. A video has its stills beside it (core `STILLS`).
  *
  * A link or a chat that is saved again takes the place of the one before; any other name already taken gets a number.
  * Text a person adds is checked with core's credential scan: a hit is refused and nothing is written. Words from a web
  * page or a chat have credentials taken out instead.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync } from "node:fs";
 import path from "node:path";
 import {
+  AUDIO_FILE,
   contextDirs,
   contextKind,
   contextNames,
@@ -25,16 +27,23 @@ import {
   projectOf,
   readHead,
   redactString,
+  SCRATCH_DIR,
+  STILLS,
+  VIDEO_FILE,
   writeFileAtomicSync,
 } from "@inspa/core";
-import { type ContextEntrySchema, saidWords } from "@inspa/protocol";
+import { type ContextEntrySchema, MAX_CONTEXT_FILE_MB, MAX_CONTEXT_MEDIA_MB, saidWords } from "@inspa/protocol";
 import type { z } from "zod";
 import { docxText } from "./docx.js";
 import type { PublicChat } from "./thread.js";
 import { fetchLinkPage, type LinkFetchOptions } from "./link-fetch.js";
 
-/** Largest file. */
-export const MAX_CONTEXT_FILE_BYTES = 10 * 1024 * 1024;
+const MB = 1024 * 1024;
+/** Largest file, and largest video or recording. */
+export const MAX_CONTEXT_FILE_BYTES = MAX_CONTEXT_FILE_MB * MB;
+export const MAX_CONTEXT_MEDIA_BYTES = MAX_CONTEXT_MEDIA_MB * MB;
+/** A big file whose parts stopped coming is thrown away after this long. */
+const UPLOAD_MS = 86_400_000;
 /** Longest text, in characters. */
 export const MAX_CONTEXT_TEXT = 2 * 1024 * 1024;
 const MAX_NAME = 80;
@@ -44,6 +53,8 @@ export type ContextEntry = z.infer<typeof ContextEntrySchema>;
 export type ContextPlace = "design" | "project";
 
 export const LINK_UNREAD = "Couldn't read this page, so your agent gets only its address.";
+export const VIDEO_UNSEEN = "Your agent can't see what is in this video. Add a picture or a note about it.";
+export const AUDIO_UNHEARD = "Your agent can't hear this. Add what was said as text.";
 const SECRET_REFUSAL = "This looks like it contains a password, key or token, so it wasn't saved. Take that out and try again.";
 
 export class ContextError extends Error {
@@ -79,6 +90,9 @@ function freeName(dir: string, title: string, suffix: string): string {
     if (!existsSync(path.join(dir, name))) return name;
   }
 }
+
+/** The end of a name that says its kind. */
+const suffixOf = (name: string) => /(\.(link|chat|transcript)\.md|\.[a-z0-9]{1,10})$/i.exec(name)?.[0] ?? "";
 
 /** The file in `dir` ending in `suffix` with `line` near its top. */
 function fileWith(dir: string, suffix: string, line: string): string | undefined {
@@ -123,6 +137,14 @@ export function createContextStore(root: string) {
   const entry = (dir: string, name: string, at: ContextEntry["in"]): ContextEntry => {
     const kind = contextKind(name);
     const head = kind === "link" ? readHead(path.join(dir, name), 8192).split("\n", 6) : [];
+    const note =
+      kind === "audio"
+        ? AUDIO_UNHEARD
+        : kind === "video" && !existsSync(path.join(dir, name + STILLS))
+          ? VIDEO_UNSEEN
+          : head.includes(LINK_UNREAD)
+            ? LINK_UNREAD
+            : "";
     const url = head.map((l) => /^<(https?:\/\/.+)>$/.exec(l)?.[1]).find(Boolean);
     return {
       name,
@@ -131,19 +153,32 @@ export function createContextStore(root: string) {
       in: at,
       size: statSync(path.join(dir, name)).size,
       ...(url ? { url } : {}),
-      ...(head.includes(LINK_UNREAD) ? { note: LINK_UNREAD } : {}),
+      ...(note ? { note } : {}),
     };
   };
 
-  async function write(place: ContextPlace, pick: (dir: string) => string, data: string | Uint8Array): Promise<ContextEntry> {
+  async function folderFor(place: ContextPlace): Promise<string> {
     const dir = await dirOf(place);
     // `.inspa/` ignores itself in git: nothing here is ever committed.
     await ensureScratchDir(project);
     mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  async function write(place: ContextPlace, pick: (dir: string) => string, data: string | Uint8Array): Promise<ContextEntry> {
+    const dir = await folderFor(place);
     const name = pick(dir);
     writeFileAtomicSync(path.join(dir, name), data);
     return entry(dir, name, place);
   }
+
+  const uploads = path.join(project, SCRATCH_DIR, "uploads");
+  const uploaded = (upload: string) => {
+    const file = path.join(uploads, upload);
+    if (!/^[0-9a-f]{32}$/.test(upload) || !existsSync(file)) throw new ContextError("That file didn't arrive whole. Add it again.", "invalid");
+    return file;
+  };
+  const tooBig = (max: number, what: string) => new ContextError(`That ${what} is too big. The most is ${max / MB} MB.`, "too-large");
 
   /** A piece of context by its name; a name is never a path. */
   async function find(place: ContextEntry["in"], name: string): Promise<{ dir: string; file: string }> {
@@ -152,13 +187,53 @@ export function createContextStore(root: string) {
     return { dir, file: path.join(dir, name) };
   }
 
-  async function addText(place: ContextPlace, title: string, text: string): Promise<ContextEntry> {
+  /** `replace`: the note or transcript this is the new text, and maybe the new name, of. */
+  async function addText(place: ContextPlace, title: string, text: string, replace?: string): Promise<ContextEntry> {
     if (!text.trim()) throw new ContextError("There is no text to save.", "invalid");
     if (text.length > MAX_CONTEXT_TEXT) throw new ContextError("That text is too long. The most is about 2 million letters.", "too-large");
     if (hasSecret(text) || hasSecret(title)) throw new ContextError(SECRET_REFUSAL, "secret");
     const said = looksSpoken(text);
+    if (replace !== undefined) {
+      const { dir } = await find(place, replace);
+      if (!["doc", "transcript"].includes(contextKind(replace))) throw new ContextError("Only notes and transcripts can be changed here.", "invalid");
+      const suffix = suffixOf(replace);
+      const was = replace.slice(0, -suffix.length);
+      const now = title.trim() ? contextFileName(title) : was;
+      const saved = await write(place, () => (now === was ? replace : freeName(dir, now, suffix)), text);
+      if (saved.name !== replace) rmSync(path.join(dir, replace));
+      return saved;
+    }
     const name = contextFileName(title.trim() || (said ? "Call transcript" : oneLine(text.trim().split("\n", 1)[0]!).slice(0, 50)));
     return write(place, (dir) => freeName(dir, name, said ? ".transcript.md" : ".md"), text);
+  }
+
+  async function saveFile(place: ContextPlace, called: string, from: Uint8Array | string, stills?: Uint8Array): Promise<ContextEntry> {
+    const size = typeof from === "string" ? statSync(from).size : from.byteLength;
+    if (!size) throw new ContextError("That file is empty.", "invalid");
+    const file = baseName(called);
+    const ext = /\.[a-z0-9]{1,10}$/i.exec(file)?.[0].toLowerCase() ?? "";
+    const title = ext ? file.slice(0, -ext.length) : file;
+    const media = VIDEO_FILE.test(ext) || AUDIO_FILE.test(ext);
+    if (size > (media ? MAX_CONTEXT_MEDIA_BYTES : MAX_CONTEXT_FILE_BYTES))
+      throw media ? tooBig(MAX_CONTEXT_MEDIA_BYTES, VIDEO_FILE.test(ext) ? "video" : "recording") : tooBig(MAX_CONTEXT_FILE_BYTES, "file");
+    if (media) {
+      if (hasSecret(file)) throw new ContextError(SECRET_REFUSAL, "secret");
+      const dir = await folderFor(place);
+      const name = freeName(dir, contextFileName(title), ext);
+      if (stills?.byteLength && VIDEO_FILE.test(ext)) writeFileAtomicSync(path.join(dir, name + STILLS), stills);
+      if (typeof from === "string") renameSync(from, path.join(dir, name));
+      else writeFileAtomicSync(path.join(dir, name), from);
+      return entry(dir, name, place);
+    }
+    const bytes = typeof from === "string" ? readFileSync(from) : from;
+    const doc = ext === ".docx" ? docxText(bytes) : undefined;
+    if (doc) return addText(place, title, doc);
+    // Text is checked like pasted text; anything else is kept as it is.
+    const text = Buffer.from(bytes).toString("utf8");
+    const isText = !text.includes("\u0000") && !text.includes("\uFFFD");
+    if (isText && [".md", ".txt", ""].includes(ext)) return addText(place, title, text);
+    if (hasSecret(file) || (isText && hasSecret(text))) throw new ContextError(SECRET_REFUSAL, "secret");
+    return write(place, (dir) => freeName(dir, contextFileName(title), ext || ".bin"), bytes);
   }
 
   return {
@@ -201,21 +276,34 @@ export function createContextStore(root: string) {
       );
     },
 
-    async addFile(place: ContextPlace, given: string, bytes: Uint8Array): Promise<ContextEntry> {
-      if (!bytes.byteLength) throw new ContextError("That file is empty.", "invalid");
-      if (bytes.byteLength > MAX_CONTEXT_FILE_BYTES)
-        throw new ContextError(`That file is too big. The most is ${MAX_CONTEXT_FILE_BYTES / 1024 / 1024} MB.`, "too-large");
-      const file = baseName(given);
-      const ext = /\.[a-z0-9]{1,10}$/i.exec(file)?.[0].toLowerCase() ?? "";
-      const title = ext ? file.slice(0, -ext.length) : file;
-      const doc = ext === ".docx" ? docxText(bytes) : undefined;
-      if (doc) return addText(place, title, doc);
-      // Text is checked like pasted text; anything else is kept as it is.
-      const text = Buffer.from(bytes).toString("utf8");
-      const isText = !text.includes("\u0000") && !text.includes("\uFFFD");
-      if (isText && [".md", ".txt", ""].includes(ext)) return addText(place, title, text);
-      if (hasSecret(file) || (isText && hasSecret(text))) throw new ContextError(SECRET_REFUSAL, "secret");
-      return write(place, (dir) => freeName(dir, contextFileName(title), ext || ".bin"), bytes);
+    /** The next part of a file too big for one request; answers what to call it. */
+    async takePart(upload: string | undefined, part: Uint8Array): Promise<string> {
+      if (upload === undefined) {
+        await ensureScratchDir(project);
+        mkdirSync(uploads, { recursive: true });
+        for (const old of readdirSync(uploads))
+          if (Date.now() - statSync(path.join(uploads, old)).mtimeMs > UPLOAD_MS) rmSync(path.join(uploads, old), { force: true });
+        upload = randomBytes(16).toString("hex");
+        appendFileSync(path.join(uploads, upload), part);
+        return upload;
+      }
+      const file = uploaded(upload);
+      if (statSync(file).size + part.byteLength > MAX_CONTEXT_MEDIA_BYTES) {
+        rmSync(file);
+        throw tooBig(MAX_CONTEXT_MEDIA_BYTES, "file");
+      }
+      appendFileSync(file, part);
+      return upload;
+    },
+
+    /** `given`: its bytes, or the upload its parts made. */
+    async addFile(place: ContextPlace, called: string, given: Uint8Array | string, stills?: Uint8Array): Promise<ContextEntry> {
+      const from = typeof given === "string" ? uploaded(given) : undefined;
+      try {
+        return await saveFile(place, called, from ?? (given as Uint8Array), stills);
+      } finally {
+        if (from) rmSync(from, { force: true });
+      }
     },
 
     /** What was said in a chat, so other designs and later chats can build on it. */
@@ -242,18 +330,32 @@ export function createContextStore(root: string) {
       const dest = await dirOf(to);
       if (dest === dir) return entry(dir, name, from);
       mkdirSync(dest, { recursive: true });
-      const suffix = /(\.(link|chat|transcript)\.md|\.[a-z0-9]{1,10})$/i.exec(name)?.[0] ?? "";
+      const suffix = suffixOf(name);
       const now = freeName(dest, name.slice(0, name.length - suffix.length), suffix);
       renameSync(file, path.join(dest, now));
+      if (existsSync(file + STILLS)) renameSync(file + STILLS, path.join(dest, now + STILLS));
       return entry(dest, now, to);
     },
 
     async remove(place: ContextPlace, name: string): Promise<void> {
-      rmSync((await find(place, name)).file);
+      const { file } = await find(place, name);
+      rmSync(file);
+      rmSync(file + STILLS, { force: true });
     },
 
-    async read(place: ContextEntry["in"], name: string): Promise<Buffer> {
-      return readFileSync((await find(place, name)).file);
+    async fileOf(place: ContextEntry["in"], name: string): Promise<string> {
+      return (await find(place, name)).file;
+    },
+
+    /** A piece that was kept somewhere else, as it was there. Only `over` takes the place of one that is here. */
+    async bring(name: string, bytes: Uint8Array, opts: { at: number; over: boolean; stills?: Uint8Array }): Promise<void> {
+      if (!/^[^./\\:*?"<>|\p{Cc}][^/\\:*?"<>|\p{Cc}]*$/u.test(name)) throw new ContextError("That name can't be used on this computer.", "invalid");
+      const dir = await folderFor("project");
+      const file = path.join(dir, name);
+      if (existsSync(file) && !opts.over) throw new ContextError("There is one with that name here already.", "invalid");
+      if (opts.stills) writeFileAtomicSync(file + STILLS, opts.stills);
+      writeFileAtomicSync(file, bytes);
+      utimesSync(file, new Date(opts.at), new Date(opts.at));
     },
   };
 }

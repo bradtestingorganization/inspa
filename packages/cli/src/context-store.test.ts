@@ -10,7 +10,7 @@ import path from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { contextForRun, describeContextFiles } from "@inspa/core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createContextStore, LINK_UNREAD, looksSpoken, MAX_CONTEXT_FILE_BYTES } from "./context-store.js";
+import { AUDIO_UNHEARD, createContextStore, LINK_UNREAD, looksSpoken, MAX_CONTEXT_FILE_BYTES, VIDEO_UNSEEN } from "./context-store.js";
 import { docxText } from "./docx.js";
 import { capExcerpt, extractReadable, fetchLinkPage, isPrivateAddress } from "./link-fetch.js";
 
@@ -209,6 +209,49 @@ describe("text and files", () => {
     await expect(store.addFile("project", "x.png", Buffer.alloc(0))).rejects.toThrow(/empty/);
     await expect(store.addFile("project", "x.bin", Buffer.alloc(MAX_CONTEXT_FILE_BYTES + 1))).rejects.toThrow(/too big/);
     expect(readdirSync(root)).toEqual([]);
+  });
+});
+
+describe("a note", () => {
+  it("is changed in place, and keeps its kind when it is renamed", async () => {
+    const store = createContextStore(root);
+    await store.addText("project", "Kickoff", "Ana: a\nBo: b\nAna: c");
+    const e = await store.addText("project", "Kickoff call", "Only what was agreed", "Kickoff.transcript.md");
+    expect(e).toMatchObject({ name: "Kickoff call.transcript.md", kind: "transcript" });
+    await store.addText("project", "", "Once more", e.name);
+    expect((await store.list()).entries.map((x) => x.name)).toEqual([e.name]);
+    expect(read(root, `.inspa/context/${e.name}`)).toBe("Once more");
+    await expect(store.addText("project", "x", "y", "../../package.json")).rejects.toThrow(/isn't there/);
+  });
+});
+
+describe("a video", () => {
+  it("comes in parts, and what a run gets of it is its stills", async () => {
+    const at = design();
+    const store = createContextStore(at);
+    const upload = await store.takePart(undefined, Buffer.from("first "));
+    await store.takePart(upload, Buffer.from("second"));
+    const e = await store.addFile("design", "Walk through.MP4", upload, Buffer.from("stills"));
+    expect(e).toMatchObject({ name: "Walk through.mp4", kind: "video", size: 12 });
+    expect(e.note).toBeUndefined();
+    expect(readdirSync(path.join(root, ".inspa/uploads"))).toEqual([]);
+    expect((await store.list()).entries).toHaveLength(1);
+    expect(await contextForRun(at)).toEqual([{ path: ".inspa/context/this-design/Walk through.mp4.frames.jpg", kind: "video", title: "Walk through" }]);
+    expect(readdirSync(path.join(at, ".inspa/context/this-design"))).toEqual(["Walk through.mp4.frames.jpg"]);
+
+    // The stills go where it goes.
+    await store.move("design", e.name, "project");
+    expect((await contextForRun(at)).map((f) => f.path)).toEqual([".inspa/context/Walk through.mp4.frames.jpg"]);
+    await store.remove("project", e.name);
+    expect(readdirSync(path.join(root, ".inspa/context"))).toEqual([]);
+    for (const bad of ["../../x", upload]) await expect(store.addFile("project", "a.mp4", bad)).rejects.toThrow(/didn't arrive whole/);
+  });
+
+  it("says when the agent can't see or hear it, and leaves it out of the run", async () => {
+    const store = createContextStore(root);
+    expect((await store.addFile("project", "a.webm", Buffer.from("v"))).note).toBe(VIDEO_UNSEEN);
+    expect((await store.addFile("project", "b.m4a", Buffer.from("a"))).note).toBe(AUDIO_UNHEARD);
+    expect(await contextForRun(root)).toEqual([]);
   });
 });
 

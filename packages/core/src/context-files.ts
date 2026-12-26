@@ -11,6 +11,9 @@
  * An agent may only read inside the folder it works in, and a design, an option or an agent in the background each work
  * in a git worktree of their own. So {@link contextForRun} copies the context there first, as `.inspa/context/<file>`
  * and `.inspa/context/this-design/<file>`, and answers those paths.
+ *
+ * No agent can watch a video, so one is kept with a picture of its moments beside it ({@link STILLS}), made when it was
+ * added. That is what a run gets in its place; a video without it, and a recording, are for the person alone.
  */
 import { closeSync, openSync, readSync } from "node:fs";
 import { copyFile, cp, mkdir, readdir, rm, stat, utimes } from "node:fs/promises";
@@ -36,6 +39,11 @@ export const COMMITTED_CONTEXT = `${DESIGN_DIR}/context`;
 
 export const projectContextDir = (project: string): string => path.join(path.resolve(project), SCRATCH_DIR, "context");
 export const designContextDir = (project: string, session: string): string => path.join(path.resolve(project), SCRATCH_DIR, "sessions", session, "context");
+
+/** What the name of a video's stills adds to the video's own. Never listed as a piece of its own. */
+export const STILLS = ".frames.jpg";
+export const VIDEO_FILE = /\.(mp4|m4v|mov|webm)$/i;
+export const AUDIO_FILE = /\.(mp3|m4a|wav|ogg|aac|flac)$/i;
 
 const WORKTREES = `${path.sep}${SCRATCH_DIR}${path.sep}worktrees${path.sep}`;
 
@@ -84,6 +92,8 @@ export function contextKind(file: string): ContextFile["kind"] {
   if (/\.(transcript\.md|vtt|srt)$/i.test(file)) return "transcript";
   if (/\.(md|txt)$/i.test(file)) return "doc";
   if (/\.(png|jpe?g|webp|gif|avif)$/i.test(file)) return "picture";
+  if (VIDEO_FILE.test(file)) return "video";
+  if (AUDIO_FILE.test(file)) return "audio";
   return "file";
 }
 
@@ -115,8 +125,7 @@ export function contextTitle(dir: string, name: string): string {
   return name.replace(/\.(link|chat|transcript)\.md$|\.[a-z0-9]{1,10}$/i, "") || name;
 }
 
-/** The names in a context folder, sorted. A missing folder has none. */
-export async function contextNames(dir: string): Promise<string[]> {
+async function filesIn(dir: string): Promise<string[]> {
   const all = await readdir(dir, { withFileTypes: true }).catch(() => []);
   return all
     .filter((e) => e.isFile() && !e.name.startsWith(".") && !e.name.endsWith(".tmp"))
@@ -124,10 +133,27 @@ export async function contextNames(dir: string): Promise<string[]> {
     .sort();
 }
 
+/** The names in a context folder, sorted. A missing folder has none. */
+export async function contextNames(dir: string): Promise<string[]> {
+  const names = await filesIn(dir);
+  return names.filter((n) => !n.endsWith(STILLS) || !names.includes(n.slice(0, -STILLS.length)));
+}
+
+/** The files of a context folder an agent can read, each with the name of the piece it stands for. */
+async function readable(dir: string): Promise<Array<{ file: string; name: string }>> {
+  const files = await filesIn(dir);
+  return (await contextNames(dir)).flatMap((name) => {
+    const kind = contextKind(name);
+    if (kind === "audio") return [];
+    if (kind !== "video") return [{ file: name, name }];
+    return files.includes(name + STILLS) ? [{ file: name + STILLS, name }] : [];
+  });
+}
+
 /** Make `to` hold what `from` holds. A file that is the same already is left. */
 async function mirror(from: string, names: readonly string[], to: string): Promise<void> {
   if (names.length) await mkdir(to, { recursive: true });
-  for (const old of await contextNames(to)) if (!names.includes(old)) await rm(path.join(to, old), { force: true });
+  for (const old of await filesIn(to)) if (!names.includes(old)) await rm(path.join(to, old), { force: true });
   for (const name of names) {
     const [now, was] = await Promise.all([stat(path.join(from, name)), stat(path.join(to, name)).catch(() => undefined)]);
     // Whole seconds: not every disk keeps more.
@@ -142,28 +168,31 @@ export async function contextForRun(root: string): Promise<ContextFile[]> {
   const abs = path.resolve(root);
   const dirs = await contextDirs(abs);
   const here = projectContextDir(abs);
-  const own = dirs.design ? await contextNames(dirs.design) : [];
-  const shared = await contextNames(dirs.project);
+  const own = dirs.design ? await readable(dirs.design) : [];
+  const shared = await readable(dirs.project);
+  const files = (pieces: typeof own) => pieces.map((p) => p.file);
   if (here !== dirs.project) {
     if (own.length || shared.length) await ensureScratchDir(abs);
-    await mirror(dirs.project, shared, here);
-    if (dirs.design) await mirror(dirs.design, own, path.join(here, OWN));
+    await mirror(dirs.project, files(shared), here);
+    if (dirs.design) await mirror(dirs.design, files(own), path.join(here, OWN));
   }
   const committed = path.join(abs, COMMITTED_CONTEXT);
-  const file = (dir: string, at: string) => (name: string) => {
-    const kind = contextKind(name);
-    const start =
-      kind === "doc" || kind === "transcript"
-        ? readHead(path.join(dir, name), START_CHARS * 4)
-            .replace(/\s+/g, " ")
-            .trim()
-            .slice(0, START_CHARS)
-        : "";
-    return { path: `${at}/${name}`, kind, title: contextTitle(dir, name), ...(start ? { start } : {}) };
-  };
+  const piece =
+    (dir: string, at: string) =>
+    ({ file: real, name }: (typeof own)[number]) => {
+      const kind = contextKind(name);
+      const start =
+        kind === "doc" || kind === "transcript"
+          ? readHead(path.join(dir, name), START_CHARS * 4)
+              .replace(/\s+/g, " ")
+              .trim()
+              .slice(0, START_CHARS)
+          : "";
+      return { path: `${at}/${real}`, kind, title: contextTitle(dir, name), ...(start ? { start } : {}) };
+    };
   return [
-    ...own.map(file(path.join(here, OWN), `${SCRATCH_DIR}/context/${OWN}`)),
-    ...shared.map(file(here, `${SCRATCH_DIR}/context`)),
-    ...(await contextNames(committed)).map(file(committed, COMMITTED_CONTEXT)),
+    ...own.map(piece(path.join(here, OWN), `${SCRATCH_DIR}/context/${OWN}`)),
+    ...shared.map(piece(here, `${SCRATCH_DIR}/context`)),
+    ...(await readable(committed)).map(piece(committed, COMMITTED_CONTEXT)),
   ].slice(0, MAX_CONTEXT_IN_PROMPT);
 }

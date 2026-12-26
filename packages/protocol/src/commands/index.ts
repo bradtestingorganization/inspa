@@ -40,7 +40,7 @@ import { decisionsCommands } from "./decisions.js";
 import { fixturesCommands } from "./fixtures.js";
 import { dataCommands } from "./data.js";
 import { homeCommands } from "./home.js";
-import { contextCommands } from "./context.js";
+import { contextCommands, launcherContextCommands } from "./context.js";
 import { connectorsCommands } from "./connectors.js";
 import { designsCommands } from "./designs.js";
 import { libraryCommands } from "./library.js";
@@ -150,6 +150,7 @@ export const COMMANDS: readonly Command[] = [
   ...sketchDraftsCommands,
   ...homeCommands,
   ...contextCommands,
+  ...launcherContextCommands,
   ...connectorsCommands,
   ...blankDraftsCommands,
   ...prototypeDocCommands,

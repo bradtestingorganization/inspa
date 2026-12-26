@@ -12,9 +12,10 @@ import path from "node:path";
 import { variantLetter } from "./agent/fake.js";
 import { removeWorktree } from "./worktree.js";
 import type { AgentAdapter, AgentEvent, AgentUsage, EditTask } from "@inspa/agents";
-import { OPEN_RUN_GUEST_REFUSAL, openRunUnsupported, pickedSkill, planOpenRun, planScreens, sumUsage, type OpenPlan } from "@inspa/agents";
+import { OPEN_RUN_GUEST_REFUSAL, openRunUnsupported, pickedSkill, planOpenRun, planScreens, planTurns, sumUsage, type OpenPlan } from "@inspa/agents";
 import { getFreePort, npmDevServer, type DevServerStarter, type RunningDevServer } from "./devserver.js";
 import { applyHouseRules, readHouseRules, type HouseRules } from "./rules.js";
+import { contextForRun } from "./context-files.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { DEFAULT_MODEL } from "./settings.js";
 import { bringDesigns } from "./figma/bring.js";
@@ -405,8 +406,10 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
       const onEvent = (event: AgentEvent) => opts.onEvent?.(m.id, event);
       const { direction, attempt } = m.slot;
       const started = Date.now();
+      const contextFiles = await contextForRun(m.appDir);
       let task: EditTask = {
         ...opts.task,
+        ...(contextFiles.length ? { contextFiles } : {}),
         ...(houseRules && opts.task.rules === undefined ? { rules: houseRules.text } : {}),
         ...(skill ? { skill } : {}),
         variant: m.slot.index,
@@ -424,7 +427,7 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
         const planning = task;
         task = await planOpenRun(
           planning,
-          (prompt) => planOpen!(planning, prompt, { cwd: m.appDir, ...(opts.signal ? { signal: opts.signal } : {}) }),
+          (prompt) => planOpen!(planning, prompt, { cwd: m.appDir, ...planTurns(planning), ...(opts.signal ? { signal: opts.signal } : {}) }),
           (plan) => onEvent({ type: "status", message: `Plan: ${plan.items.map((i) => i.file).join(", ")}` }),
         );
       }

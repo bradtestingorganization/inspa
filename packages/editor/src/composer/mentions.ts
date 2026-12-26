@@ -1,17 +1,17 @@
 /**
  * The composer's @ list and its agents (master doc › E10 Composer, CM-3c, CM-5, CM-8). Pure, so it is tested without a
- * DOM. An @ anywhere in the text opens the list: tokens, components, screens, files, agents and MCP resources, best
+ * DOM. An @ anywhere in the text opens the list: saved context, tokens, components, screens, files, agents and MCP resources, best
  * matches first with the kind on the right; a kind prefix (@file:, @token:, @mcp:) narrows it. A pick becomes a grey
  * chip that travels with the prompt as context; @Codex (or another agent) runs the prompt with that agent.
  */
 import { isModelService, MODEL_SERVICE_NAMES } from "@inspa/protocol";
 import type { Frame } from "../doc.js";
 
-export type MentionKind = "token" | "component" | "screen" | "file" | "agent" | "mcp";
+export type MentionKind = "token" | "component" | "screen" | "file" | "agent" | "mcp" | "context";
 
 export interface Mention {
   kind: MentionKind;
-  /** Stable id: a token name, a component name, a frame id, a path, an agent id, an MCP resource URI. */
+  /** Stable id: a token name, a component name, a frame id, a path, an agent id, an MCP resource URI, the title of saved context. */
   id: string;
   /** What the chip and the row read. */
   label: string;
@@ -34,6 +34,7 @@ export const KIND_LABEL: Readonly<Record<MentionKind, string>> = Object.freeze({
   file: "file",
   agent: "agent",
   mcp: "MCP",
+  context: "saved context",
 });
 
 const PREFIX: Readonly<Record<string, MentionKind>> = Object.freeze({
@@ -43,6 +44,7 @@ const PREFIX: Readonly<Record<string, MentionKind>> = Object.freeze({
   screen: "screen",
   component: "component",
   agent: "agent",
+  context: "context",
 });
 
 export const MAX_MENTIONS = 8;

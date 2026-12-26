@@ -42,7 +42,7 @@ export async function asPerson<T>(deps: CloudDeps, method: string, at: string, b
   return r.body as T;
 }
 
-async function sendFile(deps: CloudDeps, sha: string, data: Buffer): Promise<void> {
+export async function sendFile(deps: CloudDeps, sha: string, data: Buffer): Promise<void> {
   const who = readCredentials(credentialsPath(deps.env));
   if (!who) throw new ShareError(SIGNED_OUT, 401);
   let said: string | undefined;
