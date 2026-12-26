@@ -3,7 +3,8 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as dataApi from "../../data-api.js";
 import { startLauncherServer, type LauncherServer } from "../server.js";
 import { checkInstall, dependenciesResolvable, type InstallView } from "./install.js";
 
@@ -17,6 +18,7 @@ fs.appendFileSync("fake-pids.txt", process.pid + "\\n");
     console.log(line);
     if (plan.pause) await new Promise((r) => setTimeout(r, plan.pause));
   }
+  if (plan.unless && process.argv.includes(plan.unless)) plan.exit = 0;
   if (plan.hang) {
     const kid = require("node:child_process").spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "inherit" });
     fs.appendFileSync("fake-pids.txt", kid.pid + "\\n");
@@ -59,7 +61,7 @@ describe.skipIf(process.platform === "win32")("launcher install routes", () => {
   const saved = { PATH: process.env.PATH, INSPA_CONFIG_DIR: process.env.INSPA_CONFIG_DIR };
   const sessions = { open: () => Promise.reject(new Error("unused")), list: () => [], stop: async () => false, closeAll: async () => {} };
 
-  const plan = (p: { lines?: string[]; exit?: number; pause?: number; hang?: boolean }, dir = project) =>
+  const plan = (p: { lines?: string[]; exit?: number; pause?: number; hang?: boolean; unless?: string }, dir = project) =>
     writeFileSync(path.join(dir, "fake-install.json"), JSON.stringify(p));
   const post = async <T = InstallView>(route: string, body: unknown): Promise<T> => {
     const res = await fetch(new URL(route, server.url), {
@@ -114,6 +116,7 @@ describe.skipIf(process.platform === "win32")("launcher install routes", () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await server.close();
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key];
@@ -244,6 +247,56 @@ describe.skipIf(process.platform === "win32")("launcher install routes", () => {
     await until(() => pids().length === 2);
     await server.close();
     for (const pid of pids()) expect(await gone(pid), `pid ${pid} is still running`).toBe(true);
+  });
+
+  const said = async (...answers: object[]) => {
+    const prompts: string[] = [];
+    vi.spyOn(dataApi, "editAgentOf").mockReturnValue({
+      name: "claude",
+      planOpen: async (_task: unknown, prompt: string) => {
+        prompts.push(prompt);
+        return `Here is what I found:\n${JSON.stringify(answers.shift())}`;
+      },
+    } as never);
+    plan({ lines: ["npm error code ERESOLVE-ISH", "npm error peer react"], exit: 1, unless: "--legacy-peer-deps" });
+    await post("/api/launcher/install/start", { path: project });
+    expect((await until((v) => v.status !== "running")).status).toBe("failed");
+    expect(await post("/api/launcher/install/fix", { path: project })).toMatchObject({ status: "running", text: "Working out what went wrong" });
+    return { prompts, end: await until((v) => v.status !== "running") };
+  };
+  const remembered = () => path.join(project, ".inspa", "install.json");
+
+  it("Fix with AI installs the way the AI says, tells it what didn't help, and remembers what did", async () => {
+    const { prompts, end } = await said(
+      { why: "A package is stuck.", flags: ["--force"] },
+      { why: "Two packages want different Reacts.", flags: ["--legacy-peer-deps", "--prefix=/"] },
+    );
+    expect(end).toMatchObject({ status: "done", note: "Two packages want different Reacts." });
+    expect(prompts).toHaveLength(2);
+    expect(prompts[0]).toContain("npm error peer react");
+    expect(prompts[1]).toContain('Try 2 ({"version":null,"flags":["--force"]})');
+    expect(JSON.parse(readFileSync(remembered(), "utf8"))).toEqual({ manager: "npm", version: null, flags: ["--legacy-peer-deps"] });
+    expect(readFileSync(path.join(project, "package.json"), "utf8")).toContain("^3.0.1");
+  });
+
+  it("Fix with AI says what only the person can do, and leaves nothing behind when it can't help", async () => {
+    const asked = await said({ why: "@acme/ui is private.", person: "Ask your team for a token.", flags: ["--force"] });
+    expect(asked.end).toMatchObject({ status: "failed", failure: { kind: "needs-person", what: "@acme/ui is private.", fix: "Ask your team for a token." } });
+    const force = { why: "Stuck.", flags: ["--force"] };
+    const { end, prompts } = await said(force, force, force);
+    expect(prompts).toHaveLength(3);
+    expect(end).toMatchObject({ status: "failed", failure: { what: expect.stringContaining("AI tried 3 ways") } });
+    expect(existsSync(remembered())).toBe(false);
+  });
+
+  it("Fix with AI says so when no AI is ready, and does nothing without a failed install", async () => {
+    expect(await post("/api/launcher/install/fix", { path: project })).toMatchObject({ error: "There is no failed install to fix." });
+    vi.spyOn(dataApi, "editAgentOf").mockReturnValue(null);
+    plan({ lines: ["npm error odd"], exit: 1 });
+    await post("/api/launcher/install/start", { path: project });
+    await until((v) => v.status !== "running");
+    await post("/api/launcher/install/fix", { path: project });
+    expect(await until((v) => v.status !== "running")).toMatchObject({ status: "failed", failure: { kind: "no-ai" } });
   });
 
   it("a missing package manager is fetched into Inspa's own folder, and the note says so", async () => {

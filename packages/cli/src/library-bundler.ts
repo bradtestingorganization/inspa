@@ -47,7 +47,7 @@ async function viteDir(root: string): Promise<string> {
   const vite = path.join(home, "node_modules/vite");
   if (existsSync(path.join(vite, "package.json"))) return vite;
   fetching ??= (async () => {
-    const npm = await ensurePackageManager("npm", { cwd: root });
+    const npm = await ensurePackageManager("npm");
     if (!npm.ok) throw new Error("npm isn't on this computer and couldn't be fetched.");
     mkdirSync(home, { recursive: true });
     const args = ["install", "--prefix", home, "--no-audit", "--no-fund", `vite@${VITE}`];

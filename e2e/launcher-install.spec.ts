@@ -2,7 +2,7 @@
 // "Installing what this project needs" with the current step in plain words.
 //   - progress advances (a count of packages), and the raw output is only behind Details
 //   - a successful install moves on to opening the project, and the same project then skips the step with no flash
-//   - a failing install shows the cause in plain words with Retry and Copy details for an engineer; Retry works
+//   - a failing install shows the cause in plain words with Retry and Copy details; Retry works
 //   - Cancel stops the install and leaves no process
 // No network and no real install: a fake `npm` is first on the launcher's PATH (the pattern of
 // packages/cli/src/launcher/install.test.ts) and does what the project's `fake-install.json` says.
@@ -168,7 +168,7 @@ test("a project that needs an install shows the step, progress advances, Details
   expect(pids(project).length).toBe(1); // and no second install ran
 });
 
-test("a failing install says why in plain words, with Retry and Copy details for an engineer; Retry works", async ({ page, context }) => {
+test("a failing install says why in plain words, with Retry and Copy details; Retry works", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const project = fixture("broken", { lines: OFFLINE_LINES, exit: 1 });
   await page.goto(url);
@@ -184,7 +184,7 @@ test("a failing install says why in plain words, with Retry and Copy details for
   await expect(retry).toBeFocused();
   await page.screenshot({ path: test.info().outputPath("install-failed.png") });
 
-  await page.getByRole("button", { name: "Copy details for an engineer" }).click();
+  await page.getByRole("button", { name: "Copy details" }).click();
   await expect(page.getByText("Copied.")).toBeVisible();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied).toContain(project);

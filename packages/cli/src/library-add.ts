@@ -34,10 +34,10 @@ export const runTool: Runner = async (cmd) => {
     }).done;
     return done.code === 0 ? null : (done.spawnError?.message ?? (last.slice(-2).join(" ") || "It stopped before it was done."));
   }
-  const tool = await ensurePackageManager(cmd.pm.name, { version: cmd.pm.version, cwd: cmd.pm.root });
+  const tool = await ensurePackageManager(cmd.pm.name, { project: cmd.pm });
   if (!tool.ok) return `${MANAGER_NAMES[cmd.pm.name]} isn't on this computer and couldn't be fetched.`;
   const args = [cmd.pm.name === "npm" || !cmd.packages.length ? "install" : "add", ...cmd.packages];
-  const result = await runInstall({ dir: cmd.cwd, pm: cmd.pm.name, bin: tool.bin, env: tool.env, args }).result;
+  const result = await runInstall({ dir: cmd.cwd, pm: cmd.pm.name, bin: tool.bin, env: tool.env, args, flags: cmd.pm.flags }).result;
   return result.ok ? null : `${result.cause.what} ${result.cause.fix}`;
 };
 
@@ -168,8 +168,8 @@ export async function addParts(root: string, names: readonly string[], runner: R
   // The tool stops to ask when a part it builds on was changed here, so it may write over them, and they are put back.
   const list = () => sharedFiles(root, folder);
   const had = new Map(list().map((f) => [f, readFileSync(path.join(root, f))]));
-  const npm = await ensurePackageManager("npm", { cwd: root });
-  const tool = await ensurePackageManager(pm.name, { version: pm.version, cwd: pm.root });
+  const npm = await ensurePackageManager("npm");
+  const tool = await ensurePackageManager(pm.name, { project: pm });
   const why =
     npm.ok && tool.ok
       ? await runner({

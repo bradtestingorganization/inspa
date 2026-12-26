@@ -295,6 +295,15 @@ describe.skipIf(!posix)("projectToolchain", () => {
     // The person's own pnpm still comes first.
     const theirs = pnpm(join(root, "their-pnpm"), "8.6.0");
     expect((await projectToolchain(dir, { env: { ...e, PATH: [theirs, PATH].join(delimiter) }, bundled: inspa24 })).manager.path).toBe(join(theirs, "pnpm"));
+    // Theirs can't run a project of a later pnpm: the one that installed it does.
+    const settings = project("settings", {
+      "package.json": "{}",
+      "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+      "pnpm-workspace.yaml": "allowBuilds:\n  esbuild: true\n",
+    });
+    const ten = pnpm(join(toolsDir(e), "pnpm-10", "node_modules", ".bin"), "10.34.10");
+    const chain = await projectToolchain(settings, { env: { ...e, PATH: [theirs, PATH].join(delimiter) }, bundled: inspa24 });
+    expect(chain.manager.path).toBe(join(ten, "pnpm"));
     rmSync(newest, { recursive: true });
   });
 
