@@ -308,9 +308,9 @@
 
 /* SH-16, V3-05: Share is a fill button. */
 .ed-isl .ed-tb { font-weight: var(--fw-medium); border-radius: var(--r-3); }
-.ed-isl .ed-tb:is(.ed-home, .ed-agents, .ed-project) { color: var(--ink-2); }
-.ed-agents { width: 32px; padding: 0; justify-content: center; }
-.ed-agents svg { width: 16px; height: 16px; }
+.ed-isl .ed-tb:is(.ed-home, .ed-tb-icon, .ed-project) { color: var(--ink-2); }
+.ed-tb-icon { width: 32px; padding: 0; justify-content: center; }
+.ed-tb-icon svg { width: 16px; height: 16px; }
 .ed-session b { overflow: hidden; max-width: 220px; text-overflow: ellipsis; font-weight: var(--fw-semibold); }
 .ed-fillbtn { background: var(--fill); padding: 0 12px; font-weight: var(--fw-medium); }
 
