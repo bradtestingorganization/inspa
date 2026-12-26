@@ -111,6 +111,8 @@ export interface InstallOptions {
   bin?: string;
   /** Arguments instead of `installArgs(pm)`. */
   args?: string[];
+  /** Options after them (`detectPackageManager().flags`). */
+  flags?: string[];
   /** Extra environment (`ensurePackageManager().env`). */
   env?: Record<string, string>;
   /** The whole install may take this long. Default 20 minutes. */
@@ -566,7 +568,7 @@ export function runInstall(options: InstallOptions): InstallRun {
   const timeoutMs = options.timeoutMs ?? 20 * 60_000;
   const idleTimeoutMs = options.idleTimeoutMs ?? 5 * 60_000;
   const bin = options.bin ?? pm;
-  const args = options.args ?? installArgs(pm);
+  const args = [...(options.args ?? installArgs(pm)), ...(options.flags ?? [])];
 
   // The lockfile's count only holds for a first install: later ones fetch what changed.
   const fresh = !existsSync(join(options.dir, "node_modules"));
@@ -658,7 +660,8 @@ export function runInstall(options: InstallOptions): InstallRun {
         : [];
       // Date the install: Bun and npm write the lockfile last, which would make it look newer than node_modules.
       try {
-        const at = new Date();
+        // A date has whole milliseconds: this very one would be before a lockfile just put back.
+        const at = new Date(Date.now() + 1);
         utimesSync(join(options.dir, "node_modules"), at, at);
       } catch {
         /* no node_modules (Yarn PnP, or nothing to install) */

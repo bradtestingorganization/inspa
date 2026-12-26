@@ -6,7 +6,8 @@
  * - While it runs: the current step in plain words ("Getting 412 packages"), a bar when the count is known, and,
  *   when the project's package manager first has to be fetched, a sentence saying what is fetched and where it goes.
  * - **Details** opens the raw output; it is the only place that shows it.
- * - A failure shows the cause and what to do, with **Retry** and **Copy details for an engineer**.
+ * - A failure shows the cause and what to do, with **Fix with AI** (the person's AI says how to install instead, and it is
+ *   installed that way; not where only the person can help, such as no internet), **Retry** and **Copy details**.
  * - Leaving the step (the shell's Cancel) stops the install and everything it started.
  */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -33,6 +34,8 @@ export interface InstallView {
 }
 
 export const POLL_MS = 400;
+/** Failures an AI can't do anything about. */
+const NOT_FOR_AI = ["launcher", "offline", "disk-full", "cancelled", "needs-person"];
 const NO_OUTPUT = "Nothing has been printed yet.";
 
 /** What an engineer needs to see what happened: the cause, then the whole output. */
@@ -77,10 +80,10 @@ export function InstallProgress({ path, onDone, report, pollMs = POLL_MS }: Laun
   const [view, setView] = useState<InstallView | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const [problem, setProblem] = useState<string | null>(null); // the launcher itself did not answer
-  const [attempt, setAttempt] = useState(0);
+  const [attempt, setAttempt] = useState({ n: 0, ai: false });
   const [details, setDetails] = useState(false);
   const [copied, setCopied] = useState<"yes" | "no" | null>(null);
-  const retry = useRef<HTMLButtonElement>(null);
+  const next = useRef<HTMLButtonElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const done = useRef(onDone);
   done.current = onDone;
@@ -122,7 +125,7 @@ export function InstallProgress({ path, onDone, report, pollMs = POLL_MS }: Laun
       started = true;
       setView(null);
       setLog([]);
-      api.post<InstallView>("/api/launcher/install/start", { path }).then((next) => {
+      api.post<InstallView>(`/api/launcher/install/${attempt.ai ? "fix" : "start"}`, { path }).then((next) => {
         if (live) take(next);
       }, failed);
     }, 0);
@@ -143,22 +146,23 @@ export function InstallProgress({ path, onDone, report, pollMs = POLL_MS }: Laun
         ? (view.failure ?? null)
         : null;
   const hasFailed = failure !== null;
+  const canAsk = failure !== null && !NOT_FOR_AI.includes(failure.kind);
   // The list of steps above says it too (#1484).
   useEffect(() => report?.(hasFailed ? "failed" : "running"), [hasFailed, report]);
   // The content changes under the reader: put focus on what they can do next.
   useEffect(() => {
-    if (hasFailed) retry.current?.focus();
+    if (hasFailed) next.current?.focus();
   }, [hasFailed]);
 
-  const again = useCallback(() => {
+  const again = useCallback((ai: boolean) => {
     setProblem(null);
     setCopied(null);
     setView(null);
-    setAttempt((n) => n + 1);
+    setAttempt(({ n }) => ({ n: n + 1, ai }));
   }, []);
   // Retry is gone once it is pressed: focus follows to the line that now says what is happening.
   useEffect(() => {
-    if (attempt > 0) status.current?.focus();
+    if (attempt.n > 0) status.current?.focus();
   }, [attempt]);
 
   const copy = async () => {
@@ -217,11 +221,16 @@ export function InstallProgress({ path, onDone, report, pollMs = POLL_MS }: Laun
       <div className="ipl-install-actions">
         {hasFailed ? (
           <>
-            <button type="button" className="st-btn st-btn--primary" ref={retry} onClick={again}>
+            {canAsk ? (
+              <button type="button" className="st-btn st-btn--primary" ref={next} onClick={() => again(true)}>
+                Fix with AI
+              </button>
+            ) : null}
+            <button type="button" className={canAsk ? "st-btn" : "st-btn st-btn--primary"} ref={canAsk ? undefined : next} onClick={() => again(false)}>
               Retry
             </button>
             <button type="button" className="st-btn" onClick={() => void copy()}>
-              Copy details for an engineer
+              Copy details
             </button>
           </>
         ) : null}
