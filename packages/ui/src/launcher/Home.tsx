@@ -114,6 +114,7 @@ export interface HomeProps {
   onOpen: (project: HomeProject, target: Target) => void;
   onShowOpening: () => void;
   onOpenPage: (project: HomeProject) => void;
+  onContext: (project: HomeProject) => void;
   onClose: (project: HomeProject, opener: HTMLElement | null) => void;
   onForget: (project: HomeProject) => void;
   onTrash: (project: HomeProject, opener: HTMLElement | null) => void;
@@ -136,6 +137,7 @@ export function Home({
   onOpen,
   onShowOpening,
   onOpenPage,
+  onContext,
   onClose,
   onForget,
   onTrash,
@@ -297,6 +299,15 @@ export function Home({
                 <>
                   <button type="button" className="st-btn st-btn--ghost st-btn--sm" onClick={() => onOpenPage(p)}>
                     Open a page
+                  </button>
+                  <button
+                    type="button"
+                    className="st-btn st-btn--ghost st-btn--sm"
+                    title="Calls, references, notes, pictures and videos your agent should know"
+                    data-testid="home-context"
+                    onClick={() => onContext(p)}
+                  >
+                    Context
                   </button>
                   {p.noDesigns ? null : (
                     <button type="button" className="st-btn st-btn--ghost st-btn--sm" onClick={() => onOpen(p, { design: null })}>

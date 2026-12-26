@@ -663,13 +663,13 @@ export class OpenAIAgent implements AgentAdapter {
     });
   }
 
-  /** One read-only Codex turn in `cwd` (at most 8 steps); returns its final answer. */
+  /** One read-only Codex turn in `cwd` (at most 8 steps, or `opts.turns`); returns its final answer. */
   private async ask(prompt: string, what: string, opts: RunOptions): Promise<string> {
     throwIfAborted(opts.signal);
     const emit = opts.onEvent ?? (() => {});
     const thread = await this.thread(opts.cwd, "plan");
     emit({ type: "status", message: `OpenAI Codex: ${what}` });
-    const { answer } = await runTurn(thread, prompt, opts, 8, "planning");
+    const { answer } = await runTurn(thread, prompt, opts, opts.turns ?? 8, "planning");
     return answer;
   }
 }

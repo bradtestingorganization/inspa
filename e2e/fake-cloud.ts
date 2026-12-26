@@ -1,5 +1,6 @@
-// A stand-in for Inspa Cloud (its server is the inspa-cloud repo), for share.spec.ts and the cli's share.test.ts: a sign-in
-// that waits for `allowed`, one link with one comment, and what it was sent.
+// A stand-in for Inspa Cloud (its server is the inspa-cloud repo), for the specs about sharing and context, and the
+// cli's tests of both: a sign-in that waits for `allowed`, one link with one comment, the context kept there, and what it
+// was sent.
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -15,6 +16,8 @@ export interface FakeCloud {
   published: Array<Record<string, unknown>>;
   comments: Array<Record<string, unknown>>;
   changed: Array<Record<string, unknown>>;
+  /** What is kept of a project's context, by its name. */
+  context: Map<string, Record<string, unknown> & { sha: string; size: number }>;
 }
 
 export const LINK = "abcdefgh234567abcdef";
@@ -29,6 +32,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     published: [],
     comments: [],
     changed: [],
+    context: new Map(),
   } as unknown as FakeCloud;
   const detail = () => ({
     id: LINK,
@@ -94,6 +98,23 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     if (at === `PATCH /api/shares/${LINK}`) {
       cloud.changed.push(body);
       if (typeof body.off === "boolean") cloud.off = body.off;
+    }
+    const named = new URL(req.url!, "http://cloud").searchParams.get("name") ?? "";
+    if (at === "GET /api/context/file") return res.writeHead(200).end(cloud.blobs.get(cloud.context.get(named)!.sha));
+    if (at === "DELETE /api/context") {
+      cloud.context.delete(named);
+      cloud.context.delete(`${named}.frames.jpg`);
+      return send(204);
+    }
+    if (at === "POST /api/context") {
+      const { name, sha, size, title, kind } = body as { name: string; sha: string; size: number; title: string; kind: string };
+      cloud.context.set(name, { name, sha, size, title, kind, at: Date.now() });
+      return send(201, { missing: !cloud.blobs.has(sha) });
+    }
+    if (at === "GET /api/context") {
+      const items = [...cloud.context.values()];
+      const MB = 1024 * 1024;
+      return send(200, { items, used: items.reduce((n, i) => n + i.size, 0), limits: { file: 25 * MB, project: 100 * MB, items: 200 } });
     }
     if (at === "GET /api/shares") return send(200, { shares: cloud.published.length ? [detail()] : [] });
     if (at === `POST /api/shares/${LINK}/comments`) cloud.comments.push(body);

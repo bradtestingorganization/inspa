@@ -26,6 +26,12 @@ const GLYPHS: Record<PanelId, ReactNode> = {
     </Svg>
   ),
   history: <Clock />,
+  // A page of notes with a corner to hold it by.
+  context: (
+    <Svg round>
+      <path d="M9.5 2.5H4a.8.8 0 0 0-.8.8v9.400a.8.8 0 0 0 .8.800h8a.8.8 0 0 0 .8-.800V5.800zM9.500 2.500v3.300h3.300M5.800 8.600h4.400M5.800 11h2.800" />
+    </Svg>
+  ),
   assets: (
     <Svg>
       <path d="M8 1.8l2.4 2.4L8 6.6 5.6 4.2zM8 9.4l2.4 2.4L8 14.2l-2.4-2.4zM4.2 5.6l2.4 2.4-2.4 2.4L1.8 8zM11.8 5.6L14.2 8l-2.4 2.4L9.4 8z" />

@@ -1,7 +1,7 @@
 /**
  * The left panel: one island on the left edge, 12 px in and from under the top bar to 12 px from the bottom. A 44 px
  * column of buttons and, beside it, the open part, one at a time: Chat, Assets (the library's components, to put on a
- * page) and History, with Settings at the bottom. ⌘1 to ⌘3 press them and
+ * page), History and Context, with Settings at the bottom. ⌘1 to ⌘4 press them and
  * `\` closes the panel (panelKeys.ts). Its edge drags; the width is remembered.
  *
  * Opening grows the island out of the buttons by clip-path on the glide spring and closing pulls it back
@@ -30,7 +30,7 @@ import "@inspa/kit/shell.css";
 import "@inspa/kit/menu.css";
 import "@inspa/kit/rail.css";
 import "./rail.css";
-import { EditorContext, useView, useViewApi } from "../stores.js";
+import { useCommands, EditorContext, useView, useViewApi } from "../stores.js";
 import { glideTo } from "../surfaces/useGlidePill.js";
 import { tip } from "../surfaces/tips.js";
 import { opensComposer } from "../composer/attach.js";
@@ -46,6 +46,7 @@ import { usePanelKeys } from "./panelKeys.js";
 import { linkPanels } from "./panelLink.js";
 import { AssetsPanel } from "./AssetsPanel.js";
 import { ChatPanel } from "./ChatPanel.js";
+import { ContextPanel } from "../context/ContextPanel.js";
 import { HistoryPanel } from "../history/HistoryPanel.js";
 import type { RunsHost } from "../runs/cards.js";
 import type { SnapshotSource } from "../snapshots.js";
@@ -74,7 +75,8 @@ export function Rail({ runs, snapshots }: { runs?: RunsHost; snapshots?: Snapsho
   const open = useStore(store, (s) => s.open);
   const folded = useStore(store, (s) => (s.open ? null : s.folded));
   const width = useStore(store, (s) => s.width);
-  const panels = panelsIn(useView((s) => s.library));
+  const { context: hasContext } = useCommands();
+  const panels = panelsIn(useView((s) => s.library)).filter((p) => p.id !== "context" || hasContext);
   const hidden = useView((s) => s.chromeHidden);
   const { shown, closing } = usePanelPresence(open);
 
@@ -193,7 +195,7 @@ export function Rail({ runs, snapshots }: { runs?: RunsHost; snapshots?: Snapsho
         </PanelFrame>
         {shown && shown !== "chat" && (
           <PanelFrame key={shown} id={shown} closing={closing} width={width} store={store}>
-            {shown === "history" ? <HistoryPanel /> : <AssetsPanel />}
+            {shown === "history" ? <HistoryPanel /> : shown === "context" ? <ContextPanel /> : <AssetsPanel />}
           </PanelFrame>
         )}
       </div>

@@ -3,6 +3,7 @@ import "@inspa/kit/surfaces.css";
 import "./confirm.css";
 import { liquid, originAt } from "@inspa/kit/motion";
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from "react";
+import { createPortal } from "react-dom";
 
 export interface ConfirmOptions {
   title: string;
@@ -88,7 +89,7 @@ export function ConfirmDialog() {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [p]);
   if (!p) return null;
-  return (
+  const ask = (
     <div className="ed-confirm-scrim" onPointerDown={() => settle(false)}>
       <div
         ref={box}
@@ -117,4 +118,7 @@ export function ConfirmDialog() {
       </div>
     </div>
   );
+  // Asked from a dialog, it opens in that: what is outside one can't be pressed while it is open.
+  const over = p.opener?.closest<HTMLElement>("dialog[open]");
+  return over ? createPortal(ask, over) : ask;
 }

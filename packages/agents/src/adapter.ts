@@ -285,7 +285,7 @@ export interface EditImage {
   name?: string;
 }
 
-export type ContextKind = "link" | "transcript" | "doc" | "chat" | "picture" | "file";
+export type ContextKind = "link" | "transcript" | "doc" | "chat" | "picture" | "video" | "audio" | "file";
 
 /** A piece of saved context the run may read. */
 export interface ContextFile {

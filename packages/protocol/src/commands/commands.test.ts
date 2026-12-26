@@ -141,7 +141,9 @@ describe("the CLI's route table", () => {
     const missing = [...cli.methods]
       .filter((mp) => {
         const [method, path] = mp.split(" ") as [HttpMethod, string];
-        return !NOT_YET_DESCRIBED.includes(path) && !findCommand(method, path);
+        const [route, under] = [path.replace(/\*$/, ""), path.endsWith("/*")];
+        const known = under ? COMMANDS.some((c) => c.method === method && c.path.startsWith(route)) : findCommand(method, path);
+        return !NOT_YET_DESCRIBED.includes(path) && !known;
       })
       .sort();
     expect(missing).toEqual([]);
@@ -166,7 +168,8 @@ describe("the CLI's route table", () => {
     );
     expect(stray).toEqual([]);
     const launcher = COMMANDS.filter((c) => c.group === "launcher").map((c) => `${c.method} ${c.path}`);
-    expect(launcher.filter((mp) => !cli.methods.has(mp))).toEqual([]);
+    const served = [...cli.methods];
+    expect(launcher.filter((mp) => !served.some((r) => (r.endsWith("/*") ? mp.startsWith(r.slice(0, -1)) : r === mp)))).toEqual([]);
   });
 });
 

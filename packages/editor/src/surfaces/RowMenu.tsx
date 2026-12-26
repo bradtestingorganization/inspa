@@ -127,6 +127,7 @@ function Menu({ label, items, chip, onClose }: { label: string; items: readonly 
         </div>
       ))}
     </div>,
-    chip.closest<HTMLElement>("[data-editor], .st-home") ?? document.body,
+    // In a dialog: what is outside one can't be pressed while it is open.
+    chip.closest<HTMLElement>("dialog[open], [data-editor], .st-home") ?? document.body,
   );
 }

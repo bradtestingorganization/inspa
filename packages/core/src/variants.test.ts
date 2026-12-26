@@ -95,6 +95,8 @@ describe("createVariants with planned directions (#188)", () => {
         return r;
       },
     };
+    await mkdir(path.join(repo, ".inspa/context"), { recursive: true });
+    await writeFile(path.join(repo, ".inspa/context/Brief.md"), "Keep it calm.");
     const directions = [
       { name: "Warm", changes: ["background --color-warm"] },
       { name: "Cool", changes: ["background --color-cool"] },
@@ -102,6 +104,8 @@ describe("createVariants with planned directions (#188)", () => {
     const variants = await createVariants({ root: repo, n: 2, slug: "dirs", task, agent, directions, startDevServer: dev.start });
     try {
       expect(seen.map((t) => t.direction?.name).sort()).toEqual(["Cool", "Warm"]);
+      // Each works in its own folder, and reads the project's saved context there.
+      expect(seen.map((t) => t.contextFiles?.map((f) => f.path))).toEqual([[".inspa/context/Brief.md"], [".inspa/context/Brief.md"]]);
       const [a, b] = variants;
       expect(a!.direction).toEqual(directions[0]);
       expect(a!.outsideScope).toEqual([]);

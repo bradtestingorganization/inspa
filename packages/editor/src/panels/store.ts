@@ -6,7 +6,7 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { ViewStore } from "../view.js";
 
-export type PanelId = "chat" | "assets" | "history";
+export type PanelId = "chat" | "assets" | "history" | "context";
 
 export interface PanelDef {
   id: PanelId;
@@ -20,6 +20,7 @@ export const PANELS: readonly PanelDef[] = Object.freeze([
   { id: "chat", label: "Chat", key: 1 },
   { id: "assets", label: "Assets", key: 2 },
   { id: "history", label: "History", key: 3 },
+  { id: "context", label: "Context", key: 4 },
 ]);
 
 /** The parts a window has: the library has no Assets, as it is where they come from. */

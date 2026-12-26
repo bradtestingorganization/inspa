@@ -33,22 +33,33 @@ The AI gets the frame's layers, words, colors, sizes, pictures and icons, and bu
 
 ## Context
 
-Context is what the AI should know while it builds: call transcripts, briefs, reference pictures, links. Open it from the paper clip, under **Context**. Add files, add a link, or paste text. A PDF or a transcript dropped on the message box is saved there too.
+Context is what the AI should know while it builds: call transcripts, briefs, notes, reference pictures, videos, links. Add it in either place:
 
-Choose who it is for:
+- **On Home**, press **Context** on a project.
+- **In a design**, open **Context** in the left panel, or press ⌘4.
 
-- **This design** keeps it with the open design. It goes when you delete the design.
-- **Whole project** gives it to every design.
+Add files, add a link, or write a note. A PDF or a transcript dropped on the message box is saved there too.
 
-You can move it later. The AI sees what you saved and reads what bears on your message. Or ask for it: "Use the heading Ana asked for in the call."
+In a design, choose who it is for:
+
+- **For this design** keeps it with the open design. It goes when you delete the design.
+- **For the whole project** gives it to every design.
+
+You can move it later. The AI sees the names of what you saved, reads what bears on your message, and says in its answer what it used. To point it at one, type @ and pick it, or choose **Mention in chat** from its menu.
 
 An earlier chat can be context as well: in the list of chats, open its menu and choose **Save as context**. A picture you sent has the same button.
 
-Context stays on your computer, out of your code, your pull requests and your shared links. inspa won't save text that holds a password or key.
-
-- **10 MB a file** is the most.
-- **A link is read once**, when you save it. Save it again to read it again. A page behind a sign-in can't be read, so take a picture of it.
+- **25 MB a file** is the most, and 200 MB for a video or a recording.
+- **A video is seen as pictures** of its moments. The AI doesn't hear it.
 - **Recordings aren't heard.** Save the call's transcript.
+- **A link is read once**, when you save it. Save it again to read it again. A page behind a sign-in can't be read, so take a picture of it.
+- inspa won't save text that holds a password or key.
+
+### Keep it in Inspa Cloud
+
+Context stays on your computer, out of your code, your pull requests and your shared links. To have a piece on your other computers too, open its menu and choose **Keep in Inspa Cloud**. Only that piece is copied, to your own account, and only you can see it. This works for the whole project's context, not for one design's.
+
+Inspa Cloud takes up to 25 MB a file, and 100 MB and 200 files a project. Take a piece out from the same menu, or on the **Context** page of your account.
 
 ## In my app, in the background, or a prototype
 

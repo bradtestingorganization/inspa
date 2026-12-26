@@ -10,13 +10,14 @@ function memory() {
 }
 
 describe("the rail's panels (PN-1)", () => {
-  it("Chat, Assets and History, on ⌘1 to ⌘3; the library has no Assets", () => {
+  it("Chat, Assets, History and Context, on ⌘1 to ⌘4; the library has no Assets", () => {
     expect(PANELS.map((p) => [p.id, p.label, p.key])).toEqual([
       ["chat", "Chat", 1],
       ["assets", "Assets", 2],
       ["history", "History", 3],
+      ["context", "Context", 4],
     ]);
-    expect(panelsIn(true).map((p) => p.id)).toEqual(["chat", "history"]);
+    expect(panelsIn(true).map((p) => p.id)).toEqual(["chat", "history", "context"]);
   });
 
   it("one open at a time: toggle opens, toggles shut, and switches", () => {
@@ -104,8 +105,8 @@ describe("the rail's keys (SY-1)", () => {
     ({ code, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, target: null, ...init }) as KeyboardEvent;
   const field = { closest: () => null, tagName: "INPUT", type: "text", isContentEditable: false } as unknown as EventTarget;
 
-  it("⌘1 to ⌘3 toggle a part (Ctrl on Windows and Linux), also from a text field", () => {
-    for (const [i, to] of ["chat", "assets", "history"].entries()) {
+  it("⌘1 to ⌘4 toggle a part (Ctrl on Windows and Linux), also from a text field", () => {
+    for (const [i, to] of ["chat", "assets", "history", "context"].entries()) {
       expect(panelKeyAction(ev(`Digit${i + 1}`, { metaKey: true }), null)).toEqual({ toggle: to });
       expect(panelKeyAction(ev(`Numpad${i + 1}`, { ctrlKey: true, target: field }), "chat")).toEqual({ toggle: to });
     }
