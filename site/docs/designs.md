@@ -14,7 +14,7 @@ Open the design's name at the top to:
 - start a **New design**
 - **Rename**, **Duplicate** or **Delete** one
 - **Compare** two next to each other
-- [**Put in app**](export.html#put-it-in-your-app)
+- [**Put in app**](export.html#your-app)
 
 > A project you started in inspa changes directly. It has no original to protect.
 

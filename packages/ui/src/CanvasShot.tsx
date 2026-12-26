@@ -33,7 +33,7 @@ export function canvasShotPath(base: string, q: CanvasShotQuery): string {
   return `${base}/api/canvas/shot?${p.toString()}`;
 }
 
-function viewerScheme(): "light" | "dark" {
+export function viewerScheme(): "light" | "dark" {
   try {
     return globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   } catch {

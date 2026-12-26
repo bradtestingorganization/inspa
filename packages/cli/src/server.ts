@@ -2,7 +2,7 @@ import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize, resolve, sep } from "node:path";
-import { closeWarmAgents, getAgentFor, loadWorkspace, readSettings, type DevServerStarter } from "@inspa/core";
+import { closeWarmAgents, exportInfo, getAgentFor, loadWorkspace, readSettings, type DevServerStarter } from "@inspa/core";
 import type { FrameUpdates } from "./attach/frame-updates.js";
 import { prepareEditAgent, type EditApiOptions } from "./edit-api.js";
 import { createEditRoutes } from "./edit-routes.js";
@@ -164,8 +164,15 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
   const root = resolve(opts.uiDir);
   const host = opts.host ?? "127.0.0.1";
   const editRoutes = opts.edit ? createEditRoutes(opts.edit) : undefined; // every deterministic-edit tool: see edit-routes.ts (#552)
-  const exportImageApi = opts.appUrl ? createExportImageApi({ appUrl: opts.appUrl, ...opts.exportImage }) : undefined; // Export as PNG (#471)
   const projectRoot = opts.projectRoot ?? opts.edit?.root;
+  // The images Export and the message box take (#471).
+  const exportImageApi = opts.appUrl
+    ? createExportImageApi({
+        appUrl: opts.appUrl,
+        ...(projectRoot ? { projectName: async () => (await exportInfo(projectRoot)).name } : {}),
+        ...opts.exportImage,
+      })
+    : undefined;
   // Cached screenshots of off-screen / zoomed-out canvas screens (#415).
   // Kept on disk under the project's .inspa/ (load perf): a restarted Inspa opens on its last shots.
   const canvasShots = createCanvasShotApi({

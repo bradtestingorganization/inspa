@@ -9,6 +9,7 @@ import { NewDesign } from "../designs/NewDesign.js";
 import { MakePrototype } from "../drafts/MakePrototype.js";
 import { ContextSheet } from "../context/ContextSheet.js";
 import { PutIn } from "../designs/PutIn.js";
+import { ImageSheet } from "../export/ImageSheet.js";
 import { PreviewUrlSheet, RouteSheet } from "../import/StartSheets.js";
 import { ShortcutsSheet } from "./ShortcutsSheet.js";
 import { HelpDialog } from "../help/HelpDialog.js";
@@ -95,6 +96,7 @@ export function Sheets() {
   if (shown === "new-design") return <NewDesign onClose={close} closing={closing} />;
   if (shown === "new-prototype") return <MakePrototype onClose={close} closing={closing} />;
   if (shown === "put-in") return <PutIn onClose={close} closing={closing} />;
+  if (shown === "image") return <ImageSheet onClose={close} closing={closing} />;
   if (shown === "context") return <ContextSheet onClose={close} closing={closing} />;
   if (sheet === "compare") return <Compare onClose={close} />;
   if (shown === "route") return <RouteSheet onClose={close} closing={closing} />;

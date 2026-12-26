@@ -11,15 +11,8 @@ import { pipeline } from "node:stream/promises";
 import { ExportError, exportFolder, exportInfo, exportPatch, exportZip } from "@inspa/core";
 import { exportFolderCommand, exportPatchCommand, exportZipCommand, showExportCommand } from "@inspa/protocol";
 import { downloadsFolder, remember, saveToDownloads, showSaved } from "../export-save.js";
-import { BadJsonError, BodyTooLargeError, bodyErrorStatus, readJsonBody, sendJson } from "../http.js";
+import { attachment, BadJsonError, BodyTooLargeError, bodyErrorStatus, readJsonBody, sendJson } from "../http.js";
 import { isRead, reply, type RouteFactory } from "./types.js";
-
-const attachment = (type: string, name: string, length: number) => ({
-  "content-type": type,
-  "content-length": length,
-  "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
-  "cache-control": "no-store",
-});
 
 async function answer(req: IncomingMessage, res: ServerResponse, path: string, root: string): Promise<void> {
   const body = await readJsonBody(req, { maxBytes: 10_000, empty: {} });

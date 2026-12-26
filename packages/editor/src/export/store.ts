@@ -4,8 +4,6 @@
  */
 import { createStore } from "zustand/vanilla";
 import type { ExportCommands, SavedExport } from "../stores.js";
-import type { Frame } from "../doc.js";
-import { pictureOf } from "./picture.js";
 import { toast } from "../surfaces/toasts.js";
 
 export type ExportState = { is: "choose"; error?: string } | { is: "busy"; doing: string } | { is: "done"; saved: SavedExport };
@@ -19,32 +17,37 @@ export const startOver = () => {
 
 const why = (e: unknown) => (e instanceof Error && e.message ? e.message : "The export didn't work. Try again.");
 
-/** Runs one export. `watched`: whether the menu is open, asked when it ends. A second one waits for the first to end. */
-export async function runExport(doing: string, work: () => Promise<SavedExport>, watched: () => boolean, show?: ExportCommands["show"]): Promise<void> {
+/** The pages Export › Image opens with, when it is asked for from a page's own menu. */
+export const imagePages: { current: readonly string[] | null } = { current: null };
+
+/** Runs one export; true once it is saved. `watched`: whether what shows it is open, asked when it ends. A second one waits for the first to end. */
+export async function runExport(
+  doing: string,
+  work: () => Promise<SavedExport>,
+  watched: (ended: "saved" | "failed") => boolean,
+  show?: ExportCommands["show"],
+): Promise<boolean> {
   if (exportStore.getState().is === "busy") {
     toast("One export is still being made. Try again when it's done");
-    return;
+    return false;
   }
   set({ is: "busy", doing });
   try {
     const saved = await work();
-    if (watched()) return set({ is: "done", saved });
+    if (watched("saved")) {
+      set({ is: "done", saved });
+      return true;
+    }
     set({ is: "choose" });
     const { path } = saved;
     toast(`Saved ${saved.name}`, path && show ? { action: { label: "Show in folder", run: () => void show(path).catch((e: unknown) => toast(why(e))) } } : {});
+    return true;
   } catch (e) {
     set({ is: "choose", error: why(e) });
-    if (!watched()) {
+    if (!watched("failed")) {
       toast(why(e));
       set({ is: "choose" });
     }
+    return false;
   }
-}
-
-/** The page menu's Save a picture: the sharp one, with no menu to watch it in. */
-export function savePicture(frame: Frame, commands: ExportCommands, watched: () => boolean): void {
-  const picture = pictureOf(frame);
-  if (!picture) return;
-  if (exportStore.getState().is !== "busy") toast(`Taking a picture of ${frame.name}`);
-  void runExport(`Taking a picture of ${frame.name}`, () => commands.picture({ ...picture, scale: 2 }), watched, commands.show);
 }

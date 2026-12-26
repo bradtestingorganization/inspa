@@ -1,9 +1,10 @@
 /**
- * Export (editor `export/ExportMenu.tsx`) over the daemon: `/api/export` and `/api/export-image`. A browser downloads the
+ * Export (editor `export/ExportMenu.tsx`) over the daemon: `/api/export` and `/api/export-images`. A browser downloads the
  * file. The desktop app's window can't, so there the daemon saves it to Downloads.
  */
 import type { EditorCommands, ExportCommands } from "@inspa/editor";
 import type { InspaApi } from "../api.js";
+import { viewerScheme } from "../CanvasShot.js";
 import { nativeFolderPicker } from "../shell/launcherLink.js";
 
 const base = (path: string) => path.split(/[/\\]/).pop()!;
@@ -14,9 +15,7 @@ async function post(path: string, body: object): Promise<Response> {
   });
   if (res.ok) return res;
   const { error, reason } = (await res.json().catch(() => ({}))) as { error?: string; reason?: string };
-  if (reason === "no-browser") throw new Error("Inspa's picture tool isn't ready yet. Wait a minute, then try again.");
-  if (path === "/api/export-image" && reason !== "not-found" && res.status !== 409)
-    throw new Error("The picture didn't work. Check that the page shows on the canvas, then try again.");
+  if (reason === "no-browser") throw new Error("Inspa's image tool isn't ready yet. Wait a minute, then try again.");
   throw new Error(error ?? "The export didn't work. Try again.");
 }
 
@@ -36,8 +35,8 @@ export function exportCommands(api: InspaApi): Pick<EditorCommands, "exports"> {
     const { path } = (await res.json()) as { path: string };
     return { name: base(path), path };
   };
-  const file = async (path: string) => {
-    const res = await post(path, desktop ? { save: true } : {});
+  const file = async (path: string, body: object = {}) => {
+    const res = await post(path, { ...body, ...(desktop ? { save: true } : {}) });
     if (desktop) return saved(res);
     const name = decodeURIComponent(/filename\*=UTF-8''(\S+)/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "export");
     download(await res.blob(), name);
@@ -45,13 +44,7 @@ export function exportCommands(api: InspaApi): Pick<EditorCommands, "exports"> {
   };
   const exports: ExportCommands = {
     info: async () => (await fetch("/api/export")).json(),
-    picture: async ({ name, element, ...shot }) => {
-      const as = `${name}@${shot.scale}x.png`;
-      const res = await post("/api/export-image", { ...shot, ...element, ...(desktop ? { saveAs: as } : {}) });
-      if (desktop) return saved(res);
-      download(await res.blob(), as);
-      return { name: as };
-    },
+    images: (what) => file("/api/export-images", { ...what, scheme: viewerScheme() }),
     patch: () => file("/api/export/patch"),
     zip: () => file("/api/export/zip"),
     folder: async (folder) => saved(await post("/api/export/folder", { folder })),

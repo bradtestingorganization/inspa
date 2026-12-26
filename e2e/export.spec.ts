@@ -1,5 +1,5 @@
 // Playwright project `export` (derived from this file, see e2e/projects.mjs): taking work out from the Export menu, with
-// no GitHub. The original app gives a picture and its code; a design gives its changes as a patch that applies, and the
+// no GitHub. The original app gives images and its code; a design gives its changes as a patch that applies, and the
 // code with them, without the undone change or the secrets. On Ledgerly with the fake agent.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -20,7 +20,8 @@ test.beforeAll(async () => {
   app = makeDemoCopy(".e2e-export-");
   out = mkdtempSync(join(tmpdir(), "inspa-e2e-export-"));
   writeFileSync(join(app, ".env"), "NOT_A_REAL_VALUE=1\n");
-  seedWorkspace(app);
+  const screen = (id: string, route: string, x: number) => ({ id, route, viewport: "desktop", x, y: 0, w: 1280, h: 800 });
+  seedWorkspace(app, { schemaVersion: 1, screens: [screen("s1", "/", 0), screen("s2", "/customers", 1440)] });
   const started = await startInspa(app);
   inspa = started.child;
   url = started.url;
@@ -55,10 +56,19 @@ async function save(page: Page, row: string): Promise<{ name: string; file: stri
   return { name: download.suggestedFilename(), file: await download.path() };
 }
 
-test("the original app: a picture and the code, and why there is no pull request or patch", async ({ page }) => {
+/** Exports what the open Image window has picked, and gives the files' names and first bytes. */
+async function saveImages(page: Page): Promise<{ name: string; bytes: Buffer }> {
+  const saved = page.waitForEvent("download", { timeout: 60_000 });
+  await page.getByTestId("image-save").click();
+  const download = await saved;
+  await expect(page.getByTestId("image-sheet")).toHaveCount(0);
+  return { name: download.suggestedFilename(), bytes: readFileSync(await download.path()) };
+}
+
+test("the original app: images and the code, and why there is no pull request or patch", async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto(url);
-  await expect(page.locator('[data-frame="s1"] iframe')).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  await expect(page.locator('[data-frame="s1"]')).toBeVisible({ timeout: 60_000 });
   await page.getByTestId("editor-handoff").click();
   for (const row of ["export-pr", "export-patch"]) {
     await expect(page.getByTestId(row)).toHaveAttribute("aria-disabled", "true");
@@ -67,15 +77,42 @@ test("the original app: a picture and the code, and why there is no pull request
   const axe = await new AxeBuilder({ page }).include('[data-testid="editor-export-pop"]').analyze();
   expect(axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
 
-  const width = async (row: string) => readFileSync((await save(page, row)).file).readUInt32BE(16);
-  expect(await width("export-picture-1x")).toBe(1280);
-  expect(await width("export-picture-2x")).toBe(2560);
+  // The page in the middle of the window is picked to begin with, at twice its size.
+  await page.getByTestId("export-image").click();
+  const sheet = page.getByTestId("image-sheet");
+  await expect(sheet.locator("input:checked")).toHaveCount(1);
+  const sheetAxe = await new AxeBuilder({ page }).include('[data-testid="image-sheet"]').analyze();
+  expect(sheetAxe.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+  const png = await saveImages(page);
+  expect(png.name).toMatch(/@2x\.png$/);
+  expect(png.bytes.readUInt32BE(16)).toBe(2560);
+  await expect(page.getByTestId("editor-handoff")).toBeFocused();
+
+  // Every page, as WebP: one zip with a file for each.
+  await page.getByTestId("editor-handoff").click();
+  await page.getByTestId("export-image").click();
+  await sheet.getByTestId("image-all").click();
+  await sheet.getByRole("radio", { name: "WebP" }).click();
+  await sheet.getByRole("radio", { name: "1x" }).click();
+  await expect(sheet.getByTestId("image-save")).toHaveText("Export 2 images");
+  const all = await saveImages(page);
+  expect(all.name).toMatch(/-images\.zip$/);
+  // Each file is named twice in a zip: before its bytes, and in the list at the end.
+  expect(all.bytes.toString("latin1").match(/-images\/[\w%-]+\.webp/g)).toHaveLength(4);
+
+  await page.getByTestId("editor-handoff").click();
   const zip = await save(page, "export-zip");
   expect(zip.name).toMatch(/\.zip$/);
   expect(readFileSync(zip.file).toString("latin1")).not.toContain("/.env");
 
-  // With something selected, the picture is of that.
+  // With something selected, the image is of that.
   await page.keyboard.press("Escape");
+  // A page is live once it is picked.
+  await page
+    .locator('[data-frame="s1"]')
+    .getByTestId("editor-frame-header")
+    .click({ position: { x: 24, y: 10 } });
+  await expect(page.locator('[data-frame="s1"] iframe')).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
   await page.keyboard.press("e");
   const frame = page.locator('[data-frame="s1"] iframe');
@@ -96,8 +133,10 @@ test("the original app: a picture and the code, and why there is no pull request
   await page.mouse.click(pill.x, pill.y);
   await expect(page.getByTestId("editor-selbar")).toBeVisible({ timeout: 30_000 });
   await page.getByTestId("editor-handoff").click();
-  await expect(page.getByTestId("editor-export-pop")).toContainText("Picture of what you selected");
-  expect(await width("export-picture-2x")).toBeLessThan(1280);
+  await page.getByTestId("export-image").click();
+  await expect(sheet.getByTestId("image-what").getByRole("radio", { checked: true })).toContainText("Selected");
+  await sheet.getByRole("radio", { name: "PNG" }).click();
+  expect((await saveImages(page)).bytes.readUInt32BE(16)).toBeLessThan(1280);
 
   // Taking a copy changes nothing, so it makes no design.
   expect(existsSync(join(app, ".inspa", "worktrees", "designs"))).toBe(false);

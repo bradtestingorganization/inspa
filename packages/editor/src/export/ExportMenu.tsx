@@ -2,13 +2,12 @@
  * What the Export button opens: every way to take the work out, the export while it is made, and where it went. Only
  * the pull request needs an account.
  */
-import { useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useStore } from "zustand";
-import { OverlayContext } from "../overlay/selection.js";
-import { useCommands, useDoc, useSession, useView, useViewApi, type ExportInfo } from "../stores.js";
-import { inApp } from "../designs/model.js";
+import { useCommands, useDoc, useSession, useViewApi, type ExportInfo } from "../stores.js";
+import { capital, inApp } from "../designs/model.js";
 import { toast } from "../surfaces/toasts.js";
-import { pictureTarget } from "./picture.js";
+import { imageFrames } from "./images.js";
 import { exportStore, runExport, startOver } from "./store.js";
 import "./export.css";
 
@@ -23,20 +22,12 @@ export function ExportMenu() {
   const design = useSession((s) => s.designs?.designs.find((d) => d.slug === s.designs?.open)?.name);
   const direct = useSession((s) => !!s.designs?.original.direct);
   const into = useSession((s) => inApp(s.designs));
-  const frames = useDoc((s) => s.frames);
-  const overlay = useContext(OverlayContext);
+  const hasPages = useDoc((d) => d.frames.length > 0);
+  const hasImages = useDoc((d) => imageFrames(d.frames).length > 0);
   const [info, setInfo] = useState<ExportInfo | null>(null);
   const [engineers, setEngineers] = useState(false);
   const [canPublish, setCanPublish] = useState(false);
   const [asking, setAsking] = useState(false);
-  const selected = useView((s) => s.focusedFrame ?? s.selected);
-  const picture = pictureTarget({
-    frames,
-    element: overlay?.getState().selection[0],
-    selected,
-    camera: view.getState().camera,
-    size: { width: window.innerWidth, height: window.innerHeight },
-  });
 
   useEffect(() => {
     cmd?.info().then(setInfo, () => undefined);
@@ -139,21 +130,15 @@ export function ExportMenu() {
     if (picked === undefined) return setAsking(true);
     if (picked) run("Copying the code", () => cmd.folder(picked));
   };
-  const openPr = () => {
-    // Focus comes back to the button when the form closes.
+  const openSheet = (sheet: "handoff" | "put-in" | "image") => {
+    // Focus comes back to the button when it closes.
     button()?.focus();
-    view.getState().openSheet("handoff");
-  };
-  const openPutIn = () => {
-    button()?.focus();
-    view.getState().openSheet("put-in");
+    view.getState().openSheet(sheet);
   };
   const changes = ready === 1 ? "your change" : `your ${ready} changes`;
-  const withChanges = ready ? ` with ${changes}` : "";
   const none = design ? "There are no changes in this design yet." : "There are no changes yet. This is your original app.";
   // In a design it is the first step of the pull request.
   const publish = canPublish && !engineers && !design;
-  const take = (scale: 1 | 2) => picture && run(`Taking a picture of ${picture.of}`, () => cmd.picture({ ...picture, scale }));
   return (
     <>
       <div className="ds-head">
@@ -165,78 +150,70 @@ export function ExportMenu() {
         </p>
       ) : null}
       {design && designCmd ? (
-        <Row icon="M8 2v7.5M5 6.500l3 3 3-3M2.5 10.500v3h11v-3" name={`Put it in ${into}`} off={ready ? null : none} onPick={openPutIn} testId="export-put-in">
-          {`Write ${changes} into your own files. You can undo it.`}
+        <Row
+          icon="M8 2v7.5M5 6.500l3 3 3-3M2.5 10.500v3h11v-3"
+          name={capital(into)}
+          off={ready ? null : none}
+          onPick={() => openSheet("put-in")}
+          testId="export-put-in"
+        >
+          {`Put ${changes} in its files. You can undo it.`}
         </Row>
       ) : null}
       {publish ? (
         <Row
           icon="M4.5 11.5a2.75 2.75 0 01-.3-5.5 4 4 0 017.7.7 2.45 2.45 0 01-.4 4.800M8 13.500V8M6 10l2-2 2 2"
-          name="Put this project on GitHub"
+          name="GitHub repository"
           off={null}
-          onPick={openPr}
+          onPick={() => openSheet("handoff")}
           testId="export-publish"
         >
-          It is only on this computer. On GitHub, your team can see it and get pull requests.
+          Put this project on GitHub for your team.
         </Row>
       ) : null}
       {publish && direct ? null : (
         <Row
           icon="M4.5 5.5v5M4.5 5.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM4.5 13.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM11.5 10.5V7a2 2 0 00-2-2H8M11.5 13.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM9.5 3L7.5 5l2 2"
-          name={engineers ? "Send to your engineers" : "Create a pull request"}
+          name={engineers ? "Engineer handoff" : "Pull request"}
           off={!ready ? none : !loadHandoff || !available ? "This project isn't ready for a pull request yet." : null}
-          onPick={openPr}
+          onPick={() => openSheet("handoff")}
           testId="export-pr"
         >
-          {engineers ? `Send ${changes} to them on GitHub.` : `Send ${changes} to your team on GitHub to review.`}
+          {engineers ? `Send ${changes} to your engineers on GitHub.` : `Send ${changes} to your team for review.`}
         </Row>
       )}
-      <div className="ex-row" data-off={picture ? undefined : ""} data-testid="export-picture">
-        <Icon d="M2.5 3.5h11v9h-11zM2.5 10.5l3-3 3 3 2-2 3 2.5M10.5 6.5h.01" />
-        <span>
-          <b>{picture ? `Picture of ${picture.of}` : "Picture of a page"}</b>
-          <span className="ex-why">
-            {picture
-              ? "An image for slides or a message. 2x is sharper."
-              : frames.length
-                ? "Your app is still starting."
-                : "There are no pages to take a picture of yet."}
-          </span>
-        </span>
-        {picture ? (
-          <span className="ex-sizes" role="group" aria-label={`Picture of ${picture.of}`}>
-            <button type="button" className="ip-kit-btn ip-kit-btn--sm" aria-label="Save at 1x" onClick={() => take(1)} data-testid="export-picture-1x">
-              1x
-            </button>
-            <button type="button" className="ip-kit-btn ip-kit-btn--sm" aria-label="Save at 2x" onClick={() => take(2)} data-testid="export-picture-2x">
-              2x
-            </button>
-          </span>
-        ) : null}
-      </div>
+      <Row
+        icon="M2.5 3.5h11v9h-11zM2.5 10.5l3-3 3 3 2-2 3 2.5M10.5 6.5h.01"
+        name="Image"
+        off={hasImages ? null : hasPages ? "Your app is still starting." : "There are no pages on the canvas yet."}
+        onPick={() => openSheet("image")}
+        testId="export-image"
+      >
+        Save pages as PNG, JPG or WebP.
+      </Row>
       <Row
         icon="M4 1.5h5l3.5 3.5v9.5H4zM8 6v4M6 8h4M6 12h4"
-        name="The changes as a patch file"
+        name="Patch file"
         // A project Inspa started keeps its changes when a design is made from it, though none is waiting to be sent.
         off={ready || info?.changed ? null : none}
         onPick={() => run("Writing the patch", cmd.patch)}
         testId="export-patch"
       >
-        A small file a developer can add to their own copy.
+        Save only the changes, for a developer to apply.
       </Row>
       <Row
         icon="M2.5 4.5h11v9h-11zM2.5 4.5l1.5-2h8l1.5 2M8 4.5V9M6 7.5L8 9.5l2-2"
-        name="The code as a zip"
+        name="Zip file"
         off={null}
         onPick={() => run("Packing the code", cmd.zip)}
         testId="export-zip"
       >
-        {`The whole project${withChanges}, in one file.`}
+        Save all the code as one file.
       </Row>
-      <Row icon="M2 4h4l1.5 1.5H14v7H2z" name="The code in a folder" off={null} onPick={() => void toFolder()} testId="export-folder">
-        The same, in a place you pick.
+      <Row icon="M2 4h4l1.5 1.5H14v7H2z" name="Folder" off={null} onPick={() => void toFolder()} testId="export-folder">
+        Save all the code in a place you pick.
       </Row>
-      <p className="ds-quiet ex-note">Passwords, keys and installed packages are never in the code you export.</p>
+      <p className="ds-quiet ex-note">Passwords, keys and installed packages are always left out.</p>
     </>
   );
 }
