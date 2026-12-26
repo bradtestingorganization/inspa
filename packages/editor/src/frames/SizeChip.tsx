@@ -55,14 +55,14 @@ export function Chevron() {
   );
 }
 
-/** A chip that opens a menu under itself. `children` draws the rows; it gets `close(refocus)`. */
-export function useChipMenu() {
+/** A chip that opens a menu `gap` px under itself. `children` draws the rows; it gets `close(refocus)`. */
+export function useChipMenu(gap = 4) {
   const chip = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const toggle = () => {
     if (at) return setAt(null);
     const r = chip.current?.getBoundingClientRect();
-    if (r) setAt({ x: r.left, y: r.bottom + 4 });
+    if (r) setAt({ x: r.left, y: r.bottom + gap });
   };
   const close = useCallback((refocus: boolean) => {
     setAt(null);

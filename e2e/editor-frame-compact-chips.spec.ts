@@ -2,8 +2,7 @@
 // header keeps every chip inside its own frame, and the size and theme it gave up stay one click away in ⋯ (#1412,
 // AU-4; master doc › E04 FR-2, FR-5, FR-6, FR-11, V3-02 › Header chips) on examples/ledgerly, behind ?editor=2,
 // INSPA_AGENT=fake:
-//   1. at 24%, light and dark, a phone-width frame (390 px, 94 px on screen) beside desktop frames: its state chip is
-//      its badge ("1/5"), and no chip box of the phone or the compact desktop header crosses its frame's right edge
+//   1. at 24%, light and dark, a phone-width frame (390 px, 94 px on screen) beside desktop frames: no chip box of the phone or the compact desktop header crosses its frame's right edge
 //      or the next frame's header (boxes measured, selected: the islands are the widest the chips get);
 //   2. in compact mode ⋯ lists Size and Theme with their values; picking Size › Phone resizes the frame, and Theme ›
 //      Dark forces the frame's app dark; a right-click on the phone's header lists them too; fitted, ⋯ has neither.
@@ -51,7 +50,6 @@ test.afterAll(async () => {
 
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
 const header = (page: Page, id: string) => frame(page, id).getByTestId("editor-frame-header");
-const stateChip = (page: Page, id: string) => frame(page, id).getByTestId("editor-frame-state");
 const menu = (page: Page) => page.getByTestId("editor-frame-menu");
 
 async function open(page: Page, scheme: "light" | "dark" = "light") {
@@ -63,8 +61,6 @@ async function open(page: Page, scheme: "light" | "dark" = "light") {
   // With Move, a picked page has a checkbox in the place of its chips.
   await page.keyboard.press("e");
   await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
-  // The app has declared its fixture states (inspa:ready).
-  await expect(stateChip(page, "d1")).toHaveAttribute("aria-label", /of [1-9]/, { timeout: 30_000 });
 }
 
 async function selectFrame(page: Page, id: string) {
@@ -104,39 +100,29 @@ async function chipsStayHome(page: Page, id: string, nextId: string) {
   const own = (await frame(page, id).locator(".ed-frame").boundingBox())!;
   const next = (await header(page, nextId).boundingBox())!;
   const chips = await header(page, id).locator(".v-chip").all();
-  let seen = 0;
   for (const chip of chips) {
     if (!(await chip.isVisible())) continue;
-    seen++;
     const b = (await chip.boundingBox())!;
     const name = (await chip.getAttribute("data-testid")) ?? (await chip.getAttribute("aria-label"));
     expect(b.x + b.width, `${id}: ${name} stays over its frame`).toBeLessThanOrEqual(own.x + own.width + 0.5);
     const overlaps = b.x < next.x + next.width && b.x + b.width > next.x && b.y < next.y + next.height && b.y + b.height > next.y;
     expect(overlaps, `${id}: ${name} overlaps ${nextId}'s header`).toBe(false);
   }
-  expect(seen, `${id} shows at least one chip`).toBeGreaterThan(0);
   // The name too: it truncates inside the frame rather than pushing the chips out.
   const name = (await header(page, id).locator("b").boundingBox())!;
   expect(name.x + name.width).toBeLessThanOrEqual(own.x + own.width + 0.5);
 }
 
-test("AC2: at 24% a phone-width frame's state chip is its badge, and no chip crosses its frame's edge or the next header, light and dark", async ({ page }) => {
+test("AC2: at 24% no chip or name crosses its frame's edge or the next header, light and dark", async ({ page }) => {
   for (const scheme of ["light", "dark"] as const) {
     await open(page, scheme);
     await at24(page);
-
     await selectFrame(page, "p1");
-    await expect(header(page, "p1")).toHaveAttribute("data-mode", "-badge");
-    const badge = stateChip(page, "p1");
-    await expect(badge).toHaveClass(/ed-statechip--badge/);
-    await expect(badge).toHaveText(/^\d+\/\d+$/);
-    // Same name as the full chip: the words are in its label and its tooltip.
-    await expect(badge).toHaveAttribute("aria-label", /^State: .+ · \d+ of \d+$/);
-    await expect(badge).toHaveAttribute("data-tone", "island");
+    await expect(header(page, "p1")).toHaveAttribute("data-mode", "-state");
     await chipsStayHome(page, "p1", "d1");
     await shot(page, `compact-24-phone-${scheme}.png`);
 
-    // The desktop frame beside it is compact (307 px): state chip and ⋯ only, inside its own edge.
+    // The desktop frame beside it is compact (307 px): ⋯ only, inside its own edge.
     await selectFrame(page, "d1");
     await expect(header(page, "d1")).toHaveAttribute("data-mode", /compact$/);
     await expect(frame(page, "d1").getByTestId("editor-frame-size")).toHaveCount(0);
@@ -145,12 +131,6 @@ test("AC2: at 24% a phone-width frame's state chip is its badge, and no chip cro
     await header(page, "p1").hover();
     await chipsStayHome(page, "p1", "d1");
     await shot(page, `compact-24-desktop-${scheme}.png`);
-
-    // The badge still opens the state menu.
-    await badge.click();
-    await expect(page.getByTestId("editor-frame-state-menu")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("editor-frame-state-menu")).toHaveCount(0);
   }
 });
 
@@ -194,8 +174,8 @@ test("AC1: in compact mode ⋯ lists Size, and picking one changes the frame; fi
   await sizeMenu.locator('[data-item="preset:Phone"]').click();
   await expect(sizeMenu).toHaveCount(0);
   await expect.poll(async () => (await frame(page, "d1").locator(".ed-frame").boundingBox())!.width).toBeLessThan(before.width / 2);
-  // Now phone-width, the header shows the badge, and ⋯'s Size says Phone (via a right-click: no ⋯ chip at this width).
-  await expect(header(page, "d1")).toHaveAttribute("data-mode", "-badge");
+  // Now phone-width, the header has no ⋯; a right-click's Size says Phone.
+  await expect(header(page, "d1")).toHaveAttribute("data-mode", "-state");
   await header(page, "d1").locator("b").click({ button: "right" });
   await expect(menu(page)).toBeVisible();
   await expect(menu(page).locator('[data-item="size"]')).toContainText("Phone");

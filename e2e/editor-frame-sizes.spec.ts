@@ -78,9 +78,9 @@ async function open(page: Page, baseUrl: string) {
   await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
   // The chips read the frame facts (hostFrames.ts): wait until the app's viewports are in. Dashboard's chip: an earlier
   // test may have left Invoices at 640 px and added a frame, so at the fit's zoom Dashboard's header may be compact
-  // (AU-4: the state chip and ⋯ only); its state chip shows in every mode.
+  // (AU-4: ⋯ only).
   await showChips(page, "s1");
-  await expect(frame(page, "s1").getByTestId("editor-frame-state")).toBeVisible({ timeout: 30_000 });
+  await expect(frame(page, "s1").getByTestId("editor-frame-menu-chip")).toBeVisible({ timeout: 30_000 });
 }
 
 const viewports = (page: Page) => page.evaluate(async () => (await (await fetch("/api/app/viewports")).json()) as Viewports);

@@ -1,12 +1,12 @@
 // Playwright project `canvas-pinned-states` (derived from this file, see e2e/projects.mjs): pinned states, saved
 // (#234; master doc › E04 Frames › FR-10) on examples/ledgerly, INSPA_AGENT=fake, with the real overlay answering
 // `inspa:capture-state` / `inspa:restore-state` (@inspa/protocol, #440):
-//   1. "Pin the app's current state" on Invoices asks for a name, then a frame so named sits beside Invoices;
+//   1. ⌘⇧S on Invoices asks for a name, then a frame so named sits beside Invoices;
 //   2. the daemon keeps it: `.inspa/workspace.json` holds it as a `pin-…` pin with a protocol recipe, and it is still
 //      there after a reload (an editor-1 `p1` id was dropped by the daemon's parsePins on save, so pins vanished);
 //   3. the pinned frame asks its app to restore the recipe once it is ready.
 //   4. it can be deleted: from the state menu, from its own menu and with the Delete key, each with an undo.
-// The state chip's own pinned rows and "Couldn't reach this state" are #560's (e2e/editor-frame-states.spec.ts).
+// The state menu's own pinned rows and "Couldn't reach this state" are #560's (e2e/editor-frame-states.spec.ts).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -80,9 +80,9 @@ test("pin Invoices' current state: a named frame beside it, kept by the daemon a
     .click({ position: { x: 4, y: 12 } }); // a picked page is live, so it can say what is open
   await expect(page.locator('[data-frame="s2"] iframe.ed-app')).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   // The app has said it is ready (it declared its fixture states), so its overlay answers.
-  await expect(page.locator('[data-frame="s2"]').getByTestId("editor-frame-state").locator(".c")).toHaveText(/of [1-9]/, { timeout: 30_000 });
-  await page.locator('[data-frame="s2"]').getByTestId("editor-frame-state").click();
-  await page.getByTestId("editor-frame-state-menu").getByText("Pin the app's current state").click();
+  await page.keyboard.press("f");
+  await expect(page.getByTestId("open-page-state")).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("ControlOrMeta+Shift+S");
   const dialog = page.getByTestId("editor-pin-dialog");
   const name = dialog.getByRole("textbox", { name: "Name" });
   await expect(name).toBeVisible({ timeout: 10_000 });
@@ -136,13 +136,15 @@ test("a pinned state can be deleted from its page's state menu, its own menu and
     .locator('[data-frame="s2"]')
     .getByTestId("editor-frame-header")
     .click({ position: { x: 4, y: 12 } });
-  await page.locator('[data-frame="s2"]').getByTestId("editor-frame-state").click();
-  const row = page.getByTestId("editor-frame-state-menu").locator('[data-group="pinned"] [data-item^="pin-"]');
+  await page.keyboard.press("f");
+  await page.getByTestId("open-page-state").click({ timeout: 30_000 });
+  const row = page.getByTestId("open-page-state-menu").locator('[data-item^="pin-"]');
   await row.hover();
   await row.getByRole("button", { name: "Delete Invoices · All invoices" }).click();
   await gone();
   await undo();
   await back();
+  await page.getByTestId("open-page-back").click();
 
   await pinnedFrame(page)
     .getByTestId("editor-frame-header")

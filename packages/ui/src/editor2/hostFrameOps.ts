@@ -31,7 +31,6 @@ import {
   removePinnedState,
   removeScreen,
   rerecordPinnedState,
-  setScreenStates,
   type Screen,
   type WorkspaceDoc,
 } from "../canvasModel.js";
@@ -43,7 +42,7 @@ import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 import { factsOf } from "./hostFrames.js";
 import { frameIframe, openInCodeEditor } from "./hostFrameMenu.js";
 import { unshielded } from "./hostFrameStatus.js";
-import { readAxes, readSpread, setAxes, setSpread } from "./hostSpread.js";
+import { readAxes, setAxes, setSpread } from "./hostSpread.js";
 import { layoutTurn } from "./layoutTurn.js";
 
 /** The screen a frame id stands for: a spread or pinned state frame is its screen's (`<screen>~state-x`, `~pin-p1`). */
@@ -57,22 +56,6 @@ export function pinOfFrame(id: string): string | null {
 
 /** The frames drafts add (hostDrafts.ts): explore drafts, blank drafts and proposals. */
 const DRAFT_FRAME = /^(?:explore|bd|proposal|proto):/;
-
-/** What the AI is asked for a state the page has no look for: when it shows, and what it should do. */
-const DESIGN_STATE: Record<string, { when: string; what: string }> = {
-  loading: {
-    when: "while it loads",
-    what: "While this page's data is on its way it needs a loading look: placeholders in the shape of what is coming (or the app's own loading part), so nothing jumps when the data arrives.",
-  },
-  "request-error": {
-    when: "when its data can't be loaded",
-    what: "When this page's requests fail (an error status, or no connection) it needs an error look: say in plain words what didn't load, and give a way to try again that asks for the data again.",
-  },
-  "sample-empty": {
-    when: "with nothing in it",
-    what: "When this page's data comes back empty it needs an empty look: say what will be here, and offer the first thing to do if the app has it.",
-  },
-};
 
 /**
  * A saved drawing that couldn't be read opens empty (#1150, AC4): say so, in the route's plain words, so nobody
@@ -170,20 +153,6 @@ export function useHostFrameOps(
     };
     const commands: FrameCommands = {
       deletePinned: (id, pinId) => deletePin(screenOf(id), pinId),
-      designState: (id, state) => {
-        const f = doc.getState().frames.find((x) => x.id === id);
-        const s = store.getState().frames[id]?.states.find((x) => x.id === state);
-        const ask = DESIGN_STATE[state];
-        if (!f || !s || !ask) return;
-        const detail: PromptDetail = {
-          prompt: `Design how ${f.name} looks ${ask.when}`,
-          selection: screenSelection(f.route, f),
-          context: `${ask.what} ${s.missing === "blank" ? "Today the whole page goes blank." : "Today the page shows nothing for it."} Use the parts, words and tokens this app already uses, keep the rest of the page (its title, its menu) in place, and change nothing about how the page looks when its data is there.\n\n${promptContext(f, [])}`,
-          route: f.route,
-          mode: "auto",
-        };
-        window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
-      },
       // Drafts aren't in the layout's screens: an explore draft, a blank draft or a proposal goes through the drafts'
       // own Remove (hostDrafts.ts), which this one used to shadow, so Remove from canvas did nothing on them.
       remove: (id) => {
@@ -296,15 +265,6 @@ export function useHostFrameOps(
         ),
       spreadThemes: (id) => void view(id, () => (setAxes(screenOf(id), { ...readAxes()[screenOf(id)], themes: ["light", "dark"] }), null)),
       // ⌥-pick: a fixture state as its own frame. A pinned state already is one, so it is never saved as a data state.
-      openState: (id, state) =>
-        void save((ws) => {
-          if (isPinId(state)) return null;
-          const s = screen(ws, id);
-          // An ⌥-picked state is a saved frame; if this person has Spread or folded this screen, it shows for them too.
-          const mine = s && readSpread()[s.id];
-          if (s && mine) setSpread(s.id, [...new Set([...mine, state])]);
-          return s ? setScreenStates(ws, s.id, [...new Set([...(s.states ?? []), state])]) : null;
-        }),
       pinState: (id) => {
         const win = frameIframe(document, id)?.contentWindow;
         const fail = (reason: string) => doc.getState().mirror({ pin: { frameId: id, status: "failed", name: "", reason } });

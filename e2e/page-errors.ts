@@ -142,7 +142,6 @@ function firstUrl(stack: string): string {
 
 const frameOf = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
 const appIframe = (page: Page, id: string) => frameOf(page, id).locator("iframe.ed-app");
-const chipOf = (page: Page, id: string) => frameOf(page, id).getByTestId("editor-frame-state");
 
 /** The Playwright frame inside screen `id`'s iframe. */
 async function contentOf(iframe: Locator): Promise<Frame> {
@@ -210,8 +209,10 @@ export async function openCanvas(page: Page, baseUrl: string, count: number): Pr
 
 /** Screen `id`'s state rows, in menu order: `[{ id, text }]` (the first is the live data, id ""). */
 async function stateRows(page: Page, id: string): Promise<Array<{ id: string; text: string }>> {
-  await openStateMenu(page, id);
-  const menu = page.getByTestId("editor-frame-state-menu");
+  await openAlone(page, id);
+  if (!(await page.getByTestId("open-page-state").count())) return [{ id: "", text: "Normal" }];
+  await page.getByTestId("open-page-state").click();
+  const menu = page.getByTestId("open-page-state-menu");
   const rows = await menu.locator('[role="menuitemradio"]').evaluateAll((els) =>
     els.map((el) => ({
       id: el.getAttribute("data-item") ?? "",
@@ -223,16 +224,15 @@ async function stateRows(page: Page, id: string): Promise<Array<{ id: string; te
   return rows;
 }
 
-async function openStateMenu(page: Page, id: string): Promise<void> {
-  const menu = page.getByTestId("editor-frame-state-menu");
-  await expect(async () => {
-    // A frame's header chips show on hover (V3-02 T-CV-07).
-    await frameOf(page, id)
-      .getByTestId("editor-frame-header")
-      .hover({ position: { x: 4, y: 12 }, timeout: 5_000 });
-    await chipOf(page, id).click({ timeout: 5_000 });
-    await expect(menu).toBeVisible({ timeout: 2_000 });
-  }).toPass({ timeout: 30_000 });
+/** Opens screen `id` alone, where its states are, and waits until it has said which ones it has. */
+async function openAlone(page: Page, id: string): Promise<void> {
+  const back = page.getByTestId("open-page-back");
+  if (await back.count()) await back.click();
+  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+  await frameOf(page, id).locator(".v-fh > b").click();
+  await page.keyboard.press("f");
+  await expect(frameOf(page, id)).toHaveAttribute("data-focused", "");
+  await expect(page.getByTestId("open-page-bar")).not.toHaveAttribute("data-pending", { timeout: 60_000 });
 }
 
 /**
@@ -240,21 +240,20 @@ async function openStateMenu(page: Page, id: string): Promise<void> {
  * "<screen> › <state>". Ends with every screen back on its live data.
  */
 export async function visitStates(page: Page, errors: PageErrors, ids: readonly string[], labels: readonly string[]): Promise<number> {
-  // The chips say which states each frame has once its pictures are in. A page with only its normal look has no count.
-  for (const id of ids) await expect(chipOf(page, id)).not.toHaveAttribute("data-pending", { timeout: 60_000 });
   let visited = 0;
   for (const [i, id] of ids.entries()) {
     const rows = await stateRows(page, id);
     // Every other state first, then back to the first (the live data).
-    for (const row of [...rows.slice(1), ...rows.slice(0, 1)]) {
+    const picker = page.getByTestId("open-page-state");
+    for (const row of rows.length > 1 ? [...rows.slice(1), ...rows.slice(0, 1)] : []) {
       errors.step = `${labels[i]} › ${row.text || row.id || "Normal"}`;
       const before = (await appIframe(page, id).getAttribute("src")) ?? "";
-      await openStateMenu(page, id);
-      await page.getByTestId("editor-frame-state-menu").locator(`[data-item="${row.id}"]`).click();
-      await expect(page.getByTestId("editor-frame-state-menu")).toHaveCount(0);
-      await expect(chipOf(page, id)).toHaveAttribute("data-state", row.id);
+      await picker.click();
+      await page.getByTestId("open-page-state-menu").locator(`[data-item="${row.id}"]`).click();
+      await expect(page.getByTestId("open-page-state-menu")).toHaveCount(0);
+      await expect(picker).toHaveAttribute("data-value", row.id);
       // The frame reloads on the state's URL (a fixture's ?state=<id>); a pinned state replays in the page it is on.
-      await settled(appIframe(page, id), (src) => rows.length === 1 || row.id.startsWith("pin-") || src !== before);
+      await settled(appIframe(page, id), (src) => row.id.startsWith("pin-") || src !== before);
       visited++;
     }
   }

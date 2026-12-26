@@ -25,9 +25,7 @@ export interface FrameCommands {
   keepRoute?: (id: string, route: string) => void;
   /** FR-3: show this state in this frame. */
   switchState?: (id: string, state: string) => void;
-  /** FR-3: ⌥-pick in the state menu: that state as its own frame, beside this one. */
-  openState?: (id: string, state: string) => void;
-  /** FR-7: "Spread states ⇧S" in the state menu. */
+  /** FR-7: ⇧S: each state of the page as its own frame, side by side. */
   spreadStates?: (id: string) => void;
   /** FR-7: "Collapse": fold the spread state, size and theme frames back into this frame. */
   collapseStates?: (id: string) => void;
@@ -46,8 +44,6 @@ export interface FrameCommands {
   rerecordState?: (id: string) => void;
   /** FR-10: delete one of the frame's pinned states, with an Undo. */
   deletePinned?: (id: string, state: string) => void;
-  /** Have the AI design a state the page has no look for (`FrameStateFact.missing`). */
-  designState?: (id: string, state: string) => void;
   /** FR-10: the pin dialog's Pin (with the name) and Cancel. */
   pinConfirm?: (name: string) => void;
   pinCancel?: () => void;

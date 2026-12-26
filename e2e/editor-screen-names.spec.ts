@@ -244,8 +244,8 @@ test.describe("an old canvas whose labels are routes", () => {
     await page.keyboard.press("Escape");
     // A chip fading out after a hover collapses in place: it never jumps onto the name (frame-parts.css).
     await s2.hover({ position: { x: 4, y: 10 } });
-    // At 24% a 1280 frame's chips are compact, the state chip and ⋯ (AU-4 #1193).
-    await expect(s2.getByTestId("editor-frame-state")).toHaveCSS("opacity", "1");
+    // At 24% a 1280 frame's chips are compact, only ⋯ (AU-4 #1193).
+    await expect(s2.getByTestId("editor-frame-menu-chip")).toHaveCSS("opacity", "1");
     await page.mouse.move(720, 860);
     const fading = await s2.evaluate((h) => {
       const name = h.querySelector<HTMLElement>(":scope > b")!.getBoundingClientRect();

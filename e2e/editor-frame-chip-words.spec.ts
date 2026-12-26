@@ -1,9 +1,8 @@
 // Playwright project `editor-frame-chip-words` (derived from this file, see e2e/projects.mjs): a frame's chips say
 // what V3-02 and E04 say, under one name each, and never collide at low zoom (AU-4 #1193; master doc › PM-Specs-AU,
 // V3-02 › Header chips) on examples/ledgerly, behind ?editor=2, INSPA_AGENT=fake:
-//   1. the selected /invoices frame's chips read "<state> · i of n" ("Empty · 2 of 5") and "Desktop · 1280";
-//   2. the inspector's State field uses the chip's words and has one row per state (no "Live app", no "Data: Data");
-//   3. at 24% the selected frame's size and theme chips give way (the state chip, labels and ⋯ stay),
+//   1. the selected /invoices frame's size chip reads "Desktop · 1280", and the inspector's Size says the same;
+//   2. at 24% the selected frame's size and theme chips give way (labels and ⋯ stay),
 //      and no chip's box crosses its frame's right edge or the next frame's header (boxes measured).
 // The crashed frame's one fix action (AC4) is in editor-frame-status.spec.ts and editor-frame-one-fix.spec.ts.
 // INSPA_SHOTS=<dir> saves light and dark screenshots, fitted and at 24%, for the polish pass.
@@ -47,7 +46,6 @@ test.afterAll(async () => {
 
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
 const header = (page: Page, id: string) => frame(page, id).getByTestId("editor-frame-header");
-const stateChip = (page: Page, id: string) => frame(page, id).getByTestId("editor-frame-state");
 const sizeChip = (page: Page, id: string) => frame(page, id).getByTestId("editor-frame-size");
 
 async function open(page: Page, scheme: "light" | "dark" = "light") {
@@ -60,8 +58,6 @@ async function open(page: Page, scheme: "light" | "dark" = "light") {
   // With Move, a picked page has a checkbox in the place of its chips.
   await page.keyboard.press("e");
   await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
-  // The app has declared its fixture states (inspa:ready).
-  await expect(stateChip(page, "s1").locator(".c")).toHaveText(/of [1-9]/, { timeout: 30_000 });
 }
 
 async function selectFrame(page: Page, id: string) {
@@ -91,58 +87,28 @@ async function shot(page: Page, name: string) {
   if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, name) });
 }
 
-test("AC1 and AC2: the selected frame's chips read the state and its place, and the device and width; the inspector says State in the same words", async ({
-  page,
-}) => {
+test("the selected frame's size chip reads the device and width, and the inspector's Size starts with the same device", async ({ page }) => {
   await open(page);
   await selectFrame(page, "s1");
-  const c = stateChip(page, "s1");
-  // The live app is the first state: "Normal · 1 of 5", never "Normal 5".
-  await expect(c).toHaveAttribute("aria-label", "State: Normal · 1 of 5");
-  await expect(c).toHaveText(/^Normal · 1 of 5$/);
   await expect(sizeChip(page, "s1")).toHaveAttribute("aria-label", "Size: Desktop · 1280");
   await expect(sizeChip(page, "s1")).toHaveText(/^Desktop · 1280$/);
-
-  // Switch to Empty from the chip's menu: "Empty · 2 of 5".
-  await c.click();
-  await page.getByTestId("editor-frame-state-menu").locator('[data-item="empty"]').click();
-  await expect(c).toHaveAttribute("aria-label", "State: Empty · 2 of 5", { timeout: 15_000 });
-  await expect(c).toHaveText(/^Empty · 2 of 5$/);
-  await expect(c).toHaveAttribute("data-tone", "island");
-  await shot(page, "chips-100-light.png");
-
-  // AC2: the inspector's State field lists the chip menu's rows in the chip's words, and shows the chip's state.
+  await expect(sizeChip(page, "s1")).toHaveAttribute("data-tone", "island");
   const rows = page.getByTestId("editor-inspector-frame-rows");
   await expect(rows).toBeVisible({ timeout: 15_000 });
-  const state = rows.getByRole("combobox", { name: "State" });
-  await expect(state).toHaveValue("empty");
-  const options = await state.locator("option").allTextContents();
-  expect(options).toEqual(["Normal", "Empty", "Loading", "Error", "Request error"]);
-  expect(options).not.toContain("Live app");
-  // One name per control: no second "Normal" field repeating the state.
-  await expect(rows.locator('[data-row="fixture"], [data-id="fixture"]')).toHaveCount(0);
-  await expect(rows).not.toContainText("Live data");
-  // The Size field starts with the size chip's device, then the whole size.
   const size = rows.getByRole("combobox", { name: "Size" });
   expect(await size.evaluate((el: HTMLSelectElement) => el.selectedOptions[0]?.textContent ?? "")).toBe("Desktop 1280 × 800");
-  const selected = await state.evaluate((el: HTMLSelectElement) => el.selectedOptions[0]?.textContent ?? "");
-  expect((await c.textContent())!.startsWith(selected)).toBe(true);
-
-  // Back to the live app for the next test.
-  await state.selectOption("");
-  await expect(c).toHaveAttribute("aria-label", "State: Normal · 1 of 5", { timeout: 15_000 });
+  // States are on the open page only.
+  await expect(rows.getByRole("combobox", { name: "State" })).toHaveCount(0);
 });
 
-test("AC3: at 24% a selected frame's size and theme chips give way and no chip reaches the next frame's header", async ({ page }) => {
+test("at 24% a selected frame's size and theme chips give way and no chip reaches the next frame's header", async ({ page }) => {
   for (const scheme of ["light", "dark"] as const) {
     await open(page, scheme);
     expect(await zoomInto(page, 0.235, 0.245)).toBeCloseTo(0.24, 1);
     await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
     await selectFrame(page, "s1");
     await expect(header(page, "s1")).toHaveAttribute("data-mode", /compact$/);
-    await expect(stateChip(page, "s1")).toBeVisible();
-    await expect(stateChip(page, "s1")).toHaveAttribute("data-tone", "island");
-    // Size and theme give way first (the inspector still has them); the state chip and ⋯ stay.
+    // Size and theme give way first (the inspector still has them); ⋯ stays.
     await expect(sizeChip(page, "s1")).toHaveCount(0);
     await expect(frame(page, "s1").getByTestId("editor-frame-theme")).toHaveCount(0);
 

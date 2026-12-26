@@ -87,27 +87,33 @@ async function open(page: Page) {
   await expect(frame(page, "/about")).toBeVisible({ timeout: 60_000 });
 }
 
-/** The page's state menu once its count is known: the looks it has, and the ones it lacks. */
+/** What the open page's state menu lists: nothing when the page has one look. */
 async function looks(page: Page, route: string) {
-  await page.keyboard.press("Escape");
   await frame(page, route)
     .getByTestId("editor-frame-header")
     .click({ position: { x: 30, y: 12 } });
-  const chip = page.getByTestId("editor-frame-state").filter({ visible: true }).first();
-  await chip.click();
-  const menu = page.getByTestId("editor-frame-state-menu");
-  await expect(menu).toBeVisible();
-  const ids = (group: string) => menu.locator(`[data-group="${group}"] [data-item]`).evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.item));
-  const out = { has: await ids("fixtures"), missing: await ids("missing"), text: await menu.innerText() };
-  await page.keyboard.press("Escape");
-  return out;
+  await page.keyboard.press("f");
+  const bar = page.getByTestId("open-page-bar");
+  await expect(bar).toBeVisible();
+  await expect(bar).not.toHaveAttribute("data-pending", { timeout: 60_000 });
+  const picker = page.getByTestId("open-page-state");
+  let has: (string | undefined)[] = [];
+  if (await picker.count()) {
+    await picker.click();
+    has = await page
+      .getByTestId("open-page-state-menu")
+      .locator("[data-item]")
+      .evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.item));
+    await page.keyboard.press("Escape");
+  }
+  await page.getByTestId("open-page-back").click();
+  return has;
 }
 
-test("a page lists only the states it has", async ({ page }) => {
+test("a page that loads nothing has no states to pick", async ({ page }) => {
   test.setTimeout(90_000);
   await open(page);
-  await expect.poll(async () => (await looks(page, "/about")).has, { timeout: 30_000 }).toEqual([""]);
-  expect((await looks(page, "/about")).text).toContain("This page loads nothing");
+  await expect.poll(() => looks(page, "/about"), { timeout: 60_000 }).toEqual([]);
 });
 
 test("the AI writes the data in plain sight, and it can be undone and turned off", async ({ page }) => {
@@ -138,9 +144,7 @@ test("the AI writes the data in plain sight, and it can be undone and turned off
   await expect(words(page, "/")).not.toContainText("Written name 1", { timeout: 15_000 });
 
   // Now it can be empty, with little or with a lot. While it loads it looks empty: nobody designed that.
-  await expect
-    .poll(async () => ((l) => [l.has, l.missing])(await looks(page, "/")), { timeout: 60_000 })
-    .toEqual([["", "sample-few", "sample-lots", "sample-empty", "request-error"], ["loading"]]);
+  await expect.poll(() => looks(page, "/"), { timeout: 60_000 }).toEqual(["", "sample-few", "sample-lots", "sample-empty", "request-error"]);
 
   await page.getByTestId("sample-off").click();
   await expect(words(page, "/")).toContainText("We couldn't load them.", { timeout: 15_000 });

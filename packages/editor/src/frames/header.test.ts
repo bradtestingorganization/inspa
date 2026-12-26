@@ -72,26 +72,24 @@ const VIEWPORTS: AppViewports = {
 };
 
 describe("frame header truncation (FR-2)", () => {
-  it("shows the route and every chip from 440 px of frame on screen, the state chip and ⋯ from 260 px", () => {
+  it("shows the route and every chip from 440 px of frame on screen, the sample data chip and ⋯ from 260 px", () => {
     expect(headerMode(440, 1, false)).toEqual({ route: true, chips: "all" });
-    // AU-4 (#1193): a 1280 frame at 24% is 307 px on screen; its chips collapse to the state chip and ⋯.
+    // AU-4 (#1193): a 1280 frame at 24% is 307 px on screen; its chips collapse to ⋯.
     expect(headerMode(1280 * 0.24, 0.24, false)).toEqual({ route: true, chips: "compact" });
     expect(headerMode(260, 1, false)).toEqual({ route: true, chips: "compact" });
     expect(headerMode(1280, 0.5, false)).toEqual({ route: true, chips: "all" });
   });
-  it("under 260 px keeps only the state chip", () => {
+  it("under 260 px keeps only the sample data chip", () => {
     expect(headerMode(259, 1, false)).toEqual({ route: true, chips: "state" });
   });
   it("under 120 px hides the route too", () => {
     expect(headerMode(120, 1, false).route).toBe(true);
     expect(headerMode(119, 1, false).route).toBe(false);
   });
-  it("under 200 px shrinks the state chip to its badge, and under 64 px shows the name only (#1412)", () => {
-    expect(headerMode(200, 1, false)).toEqual({ route: true, chips: "state" });
-    expect(headerMode(199, 1, false)).toEqual({ route: true, chips: "badge" });
-    // A phone-width frame beside desktop ones at 24%: 390 px is 94 px on screen, narrower than the state chip's words.
-    expect(headerMode(390 * 0.24, 0.24, false)).toEqual({ route: false, chips: "badge" });
-    expect(headerMode(64, 1, false).chips).toBe("badge");
+  it("under 64 px shows the name only (#1412)", () => {
+    // A phone-width frame beside desktop ones at 24%: 390 px is 94 px on screen.
+    expect(headerMode(390 * 0.24, 0.24, false)).toEqual({ route: false, chips: "state" });
+    expect(headerMode(64, 1, false).chips).toBe("state");
     expect(headerMode(63, 1, false)).toEqual({ route: false, chips: "none" });
   });
   it("puts Size and Theme in the frame menu whenever the header has no room for their chips (#1412)", () => {

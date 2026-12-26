@@ -319,14 +319,13 @@ export function canvasSafeArea(canvas: HTMLElement): Insets {
   return safeArea(readChrome(canvas));
 }
 
-/** The bar of the open page ends here (64 + 44), and the page starts 32 px under it. */
-const OPEN_PAGE_TOP = 140;
+/** The bar of the open page ends here (64 + 44), and the page has 24 px clear under it. */
+const OPEN_PAGE_TOP = 132;
 
-/** The camera for a page open alone: as wide as the free canvas allows, at most 100%, its top right under its bar. */
+/** The camera for a page open alone: as large as the free canvas allows, at most 100%, in the middle of it. */
 export function openPageCamera(canvas: HTMLElement, page: Box): Camera {
   const safe = canvasSafeArea(canvas);
-  const cam = fitBox(page, canvas.clientWidth, canvas.clientHeight, { ...safe, top: OPEN_PAGE_TOP });
-  return { ...cam, y: OPEN_PAGE_TOP - page.y * cam.zoom };
+  return fitBox(page, canvas.clientWidth, canvas.clientHeight, { ...safe, top: OPEN_PAGE_TOP });
 }
 
 /** The room the first open's fit has for the pages (fitFrames), before the canvas has any; null with no canvas laid out. */
@@ -454,7 +453,9 @@ export function useCameraMemory(view: ViewStore, project: string | null, touched
     const save = () => {
       if (timer) clearTimeout(timer);
       timer = null;
-      if (view.getState().placed) saveCamera(project, view.getState().camera);
+      // A page open alone is not where the canvas was: opening the project again would show one page, cut off.
+      const { placed, camera, focusedFrame } = view.getState();
+      if (placed && !focusedFrame) saveCamera(project, camera);
     };
     let last = view.getState().camera;
     const off = view.subscribe((s) => {

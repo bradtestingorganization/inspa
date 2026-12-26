@@ -53,11 +53,9 @@ export interface FrameFacts {
   states: readonly FrameStateFact[];
   /**
    * FR-3 (#1450): `states` may still grow, because the app hasn't said which data states it declares yet (no frame has
-   * sent `inspa:ready`). The chip leaves out its "· 2 of 5" until then, so the count never jumps from 3 to 5.
+   * sent `inspa:ready`). The open page has no state menu until then, so the list never changes under the pointer.
    */
   statesPending?: boolean;
-  /** False: the page asks for no data, so it is never loading, failed or empty. */
-  loads?: boolean;
   /** The state shown, or null for the live app. */
   current: string | null;
   /** The viewport width, in CSS px. */

@@ -349,7 +349,6 @@ test("⇧S spreads a frame's states under a bracket with its label; Collapse fol
   // Let s2's live iframe report inspa:ready (Data5) before Shift+! zooms out to snapshot LOD and unmounts it.
   await page.keyboard.press("Control+0");
   await expect(frame(page, "s2").locator("iframe")).toHaveAttribute("data-loaded", "", { timeout: 15_000 });
-  await expect(frame(page, "s2").getByTestId("editor-frame-state")).toContainText("5", { timeout: 10_000 });
   await page.keyboard.press("Shift+!");
   await settle(page);
   await frame(page, "s2").getByTestId("editor-frame-header").locator("b").click();
@@ -357,10 +356,8 @@ test("⇧S spreads a frame's states under a bracket with its label; Collapse fol
   await page.keyboard.press("Shift+S");
   const spread = page.locator('[data-frame^="s2~state-"]');
   await expect.poll(() => spread.count(), { timeout: 15_000 }).toBeGreaterThan(1);
-  // The row shows every state: Invoices in its own, then one frame per other state, so the label counts the chip's states.
+  // The row shows every state: Invoices in its own, then one frame per other state, so the label counts them all.
   const n = await spread.count();
-  const chip = frame(page, "s2").getByTestId("editor-frame-state");
-  await expect(chip).toContainText(String(n + 1));
   const bracket = page.getByTestId("editor-spread");
   await expect(bracket).toHaveCount(1);
   await expect(bracket).toHaveAttribute("data-spread", "s2");

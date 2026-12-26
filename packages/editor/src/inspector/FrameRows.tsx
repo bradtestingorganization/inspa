@@ -1,12 +1,11 @@
 /**
- * IN-15 Frame rows (master doc > E09 Inspector): State, Size, Theme, Height, Data fixture and Links out, read from the
+ * IN-15 Frame rows (master doc > E09 Inspector): Size, Theme, Height and Links out, read from the
  * frame facts and written through FrameCommands (the same commands the header chips call). A row whose command the host
  * leaves out is disabled.
  */
 import type { Frame } from "../doc.js";
 import { useAppViewports, useFrameCommands, useFrameFacts } from "../frames/facts.js";
 import { canvasSizes, currentRow, hasThemeChip, sizeChipLine, sizeRows, THEMES, themeLabel } from "../frames/sizes.js";
-import { currentState, menuStates, stateLabelOf, LIVE_STATE } from "../frames/states.js";
 import { COMING_SOON } from "../frames/commands.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
 
@@ -31,33 +30,11 @@ export function FrameRows({ frame }: { frame: Frame }) {
   const width = facts.viewport ?? frame.w;
   const rows = sizeRows(viewports, simple, frame.h, canvasSizes(frame, frames));
   const on = currentRow(rows, width);
-  const states = menuStates(facts.states, simple);
-  const cur = currentState(facts);
   const out = arrows.filter((a) => a.from === frame.id);
   const nameOf = (id: string) => frames.find((f) => f.id === id)?.name ?? id;
   return (
     <div className="v-sec" data-testid="editor-inspector-frame-rows">
       <span className="v-sh">Frame</span>
-      {!frame.draft && (
-        <Row label={simple ? "Looks like" : "State"} id="state">
-          <select
-            className="val"
-            aria-label={simple ? "Looks like" : "State"}
-            value={cur}
-            disabled={!commands.switchState}
-            title={commands.switchState ? undefined : COMING_SOON}
-            onChange={(e) => commands.switchState?.(frame.id, e.target.value)}
-          >
-            {/* One name per control (AU-4 #1193): the same rows, in the same words, as the state chip's menu. */}
-            {!states.some((s) => s.id === LIVE_STATE) && <option value={LIVE_STATE}>Normal</option>}
-            {states.map((s) => (
-              <option key={s.id} value={s.id}>
-                {stateLabelOf(s, simple)}
-              </option>
-            ))}
-          </select>
-        </Row>
-      )}
       <Row label="Size" id="size">
         <select
           className="val"
