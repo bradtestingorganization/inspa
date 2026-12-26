@@ -1,10 +1,13 @@
 /**
- * Commands: Export, taking work out without GitHub (cli `routes/export.ts` over core `export/project.ts`). The picture
- * is `handoff.exportImage`. Refusals are `{ error }`, a sentence for the person: 409 nothing to export, or no room or
+ * Commands: Export, taking work out without GitHub (cli `routes/export.ts` over core `export/project.ts`; the images are
+ * cli `export-image-api.ts`). Refusals are `{ error }`, a sentence for the person: 409 nothing to export, or no room or
  * permission to write; 404 a file this daemon did not save.
  */
 import { z } from "zod";
+import { StateRecipeSchema } from "../overlay/state-recipe.js";
 import { defineCommand, NoRequestSchema } from "./command.js";
+import { ExportSideSchema, ExportSrcSchema } from "./inspector-assets.js";
+import { PageRouteSchema } from "./shapes.js";
 
 /** `save`: write it to the person's Downloads folder and answer where, as the desktop app has no downloads of its own. */
 const SaveRequest = z.object({ save: z.boolean().optional() });
@@ -62,4 +65,41 @@ export const showExportCommand = defineCommand({
   response: z.object({ ok: z.literal(true) }),
 });
 
-export const exportCommands = [exportInfoCommand, exportPatchCommand, exportZipCommand, exportFolderCommand, showExportCommand] as const;
+/** One image: a whole page at the size it has on the canvas, or one element of it. */
+const ExportImageSchema = z.object({
+  /** The page's name, which names the file. */
+  name: z.string().min(1).max(200),
+  route: PageRouteSchema,
+  width: ExportSideSchema,
+  height: ExportSideSchema,
+  /** The element; `usage`, a component instance's call site, wins when both are sent. */
+  src: ExportSrcSchema.optional(),
+  usage: ExportSrcSchema.optional(),
+  /** One of the app's own themes. */
+  theme: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,64}$/)
+    .optional(),
+  /** The pinned state the page is in. */
+  recipe: StateRecipeSchema.optional(),
+});
+export const IMAGE_TYPES = ["png", "jpg", "webp"] as const;
+export type ImageType = (typeof IMAGE_TYPES)[number];
+
+export const exportImagesCommand = defineCommand({
+  name: "export.images",
+  group: "export",
+  method: "POST",
+  path: "/api/export-images",
+  summary:
+    "Pages of the running app, or one element, as images. One is sent as it is, several as a zip; saved, several are a folder. `scheme` is the color scheme for pages that follow the computer's. Refusals have a `reason`: `no-browser`, `failed`.",
+  request: SaveRequest.extend({
+    images: z.array(ExportImageSchema).min(1).max(1000),
+    scale: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    type: z.enum(IMAGE_TYPES),
+    scheme: z.enum(["light", "dark"]).optional(),
+  }),
+  response: FileReply,
+});
+
+export const exportCommands = [exportInfoCommand, exportPatchCommand, exportZipCommand, exportFolderCommand, exportImagesCommand, showExportCommand] as const;

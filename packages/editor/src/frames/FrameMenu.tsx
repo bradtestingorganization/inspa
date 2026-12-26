@@ -31,7 +31,7 @@ import { ChipMenu, SizeRows } from "./SizeChip.js";
 import { sizeChipLine } from "./sizes.js";
 import { isTextField } from "../keys.js";
 import { tip } from "../surfaces/tips.js";
-import { savePicture } from "../export/store.js";
+import { imagePages } from "../export/store.js";
 import { can } from "../people/roles.js";
 import { commentTargetOf } from "../people/target.js";
 import { useRole } from "../people/useRole.js";
@@ -305,7 +305,10 @@ function FrameMenu({
       // A frame in the selection takes the whole selection with it (one window each); any other frame goes alone.
       openInChrome: () => commands.openInChrome?.(inSelection(id)),
       copyUrl: () => commands.copyUrl?.(id),
-      picture: () => savePicture(frame, hostCommands.exports!, () => view.getState().popover === "export"),
+      picture: () => {
+        imagePages.current = inSelection(id);
+        view.getState().openSheet("image");
+      },
       shareLink: () => view.getState().open("share"),
       compareWithMain: () => commands.compareWithMain?.(id),
       // The same: a frame in the selection takes the whole selection.

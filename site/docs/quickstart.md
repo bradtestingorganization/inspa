@@ -49,4 +49,4 @@ Send with [[⌘↵]] to get [three versions](versions.html) to choose from.
 
 ## 5. Get it out
 
-**Export**, at the top right, makes a pull request, a picture, a patch or a zip. To put the change in your app's own files, open the design's name at the top and choose **Put in app**. See [export and pull requests](export.html).
+**Export**, at the top right, makes a pull request, images, a patch file or a zip file. To put the change in your app's own files, open the design's name at the top and choose **Put in app**. See [export and pull requests](export.html).

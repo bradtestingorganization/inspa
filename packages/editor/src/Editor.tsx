@@ -172,9 +172,9 @@ export function Editor({
               </div>
               <ThumbsContext.Provider value={snapshots ?? NO_SNAPSHOTS}>
                 <LibraryStage />
+                <Popovers />
+                <Sheets />
               </ThumbsContext.Provider>
-              <Popovers />
-              <Sheets />
               <PrototypeSurfaces />
               <Surfaces />
               <ChromeHint />

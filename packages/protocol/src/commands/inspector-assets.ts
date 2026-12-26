@@ -324,13 +324,13 @@ export const replaceImageCommand = defineCommand({
 });
 
 /** Export's element: a `file:line:col` with no control characters (the route's own check), not blank. */
-const ExportSrcSchema = z
+export const ExportSrcSchema = z
   .string()
   .max(1000)
   .refine((s) => s.trim() !== "" && ![...s].some((c) => c.charCodeAt(0) < 0x20), "a file:line:col string");
 
 /** A viewport side in CSS pixels; the route rounds it. */
-const ExportSideSchema = z.number().min(50).max(4000);
+export const ExportSideSchema = z.number().min(50).max(4000);
 
 export const exportImageCommand = defineCommand({
   name: "handoff.exportImage",
@@ -348,10 +348,8 @@ export const exportImageCommand = defineCommand({
     /** The viewport (the canvas size); 1280×800 when left out. */
     width: ExportSideSchema.nullable().optional(),
     height: ExportSideSchema.nullable().optional(),
-    /** Save it to the Downloads folder under this name, and answer where, instead of sending it. */
-    saveAs: z.string().min(1).max(200).optional(),
   }),
-  response: z.union([PngImageSchema, z.object({ path: z.string().min(1) })]),
+  response: PngImageSchema,
 });
 
 export const inspectorAssetCommands = [

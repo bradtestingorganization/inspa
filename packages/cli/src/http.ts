@@ -138,3 +138,11 @@ export function sendJson(res: ServerResponse, status: number, body: unknown): vo
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
   res.end(JSON.stringify(body));
 }
+
+/** The headers of a file the browser saves as `name`. */
+export const attachment = (type: string, name: string, length: number) => ({
+  "content-type": type,
+  "content-length": length,
+  "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+  "cache-control": "no-store",
+});
