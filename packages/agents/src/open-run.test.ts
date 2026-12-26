@@ -12,6 +12,7 @@ import {
   parseOpenPlan,
   planOpenRun,
   planScreens,
+  planTurns,
   withFirstPages,
   type OpenRunContext,
 } from "./open-run.js";
@@ -121,6 +122,15 @@ describe("planOpenRun", () => {
   it("goes on without a plan when the answer has none", async () => {
     const task = openTask(SCREENS);
     expect(await planOpenRun(task, async () => "I'd bold it.")).toBe(task);
+  });
+
+  it("names the saved context, and gives the plan step the turns to read it", () => {
+    const contextFiles = [{ path: ".inspa/context/Kickoff.vtt", kind: "transcript", title: "Kickoff", start: "Ana: overdue first" }] as const;
+    const task = { ...openTask(SCREENS), contextFiles: [...contextFiles] };
+    expect(buildOpenPlanPrompt(task)).toContain('- .inspa/context/Kickoff.vtt: a call transcript, "Kickoff". It begins: "Ana: overdue first"');
+    expect(planTurns(task)).toEqual({ turns: 20 });
+    expect(buildOpenPlanPrompt(openTask(SCREENS))).not.toContain("saved context");
+    expect(planTurns(openTask(SCREENS))).toEqual({});
   });
 
   it("tells an agent in a new project to make the first page at /, with its route", () => {

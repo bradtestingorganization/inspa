@@ -78,7 +78,16 @@ import {
   type PartRun,
 } from "./groups.js";
 import { type ExtraServer, type LookServer, pickedSkill, sumUsage } from "@inspa/agents";
-import { OPEN_RUN_GUEST_REFUSAL, openRunUnsupported, planOpenRun, planScreens, withFirstPages, type OpenPlan, type OpenRunContext } from "@inspa/agents";
+import {
+  OPEN_RUN_GUEST_REFUSAL,
+  openRunUnsupported,
+  planOpenRun,
+  planScreens,
+  planTurns,
+  withFirstPages,
+  type OpenPlan,
+  type OpenRunContext,
+} from "@inspa/agents";
 import { type ScreenScope, screenScopeFiles } from "@inspa/agents";
 import type { EditTiming, StartDetail } from "./timing.js";
 import {
@@ -1521,7 +1530,7 @@ async function execute(
             planOpenRun(
               planning,
               // Read-only, and quiet: the plan is the run's first event (the editor's contract), not the reads before it.
-              (prompt) => planOpen(planning, prompt, { ...runOptions(guards[0]!, wrote), onEvent: undefined }),
+              (prompt) => planOpen(planning, prompt, { ...runOptions(guards[0]!, wrote), onEvent: undefined, ...planTurns(planning) }),
               (plan) => emit({ type: "plan", jobId, screens: planScreens(plan), items: plan.items }),
             ),
             signal,

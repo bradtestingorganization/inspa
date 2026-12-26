@@ -504,7 +504,7 @@ export class CursorAgent implements AgentAdapter {
     });
   }
 
-  /** One read-only CLI run (`--mode ask`, at most 8 tool calls) in `cwd`; returns its final answer. */
+  /** One read-only CLI run (`--mode ask`, at most 8 tool calls, or `opts.turns`) in `cwd`; returns its final answer. */
   private async ask(prompt: string, what: string, opts: RunOptions): Promise<string> {
     throwIfAborted(opts.signal);
     const emit = opts.onEvent ?? (() => {});
@@ -515,7 +515,7 @@ export class CursorAgent implements AgentAdapter {
       cursorArgs(opts.cwd, "plan", prompt, this.options.model),
       opts,
       this.options.env ?? process.env,
-      { maxTurns: 8, timeoutMs: this.options.timeoutMs ?? 600_000 },
+      { maxTurns: opts.turns ?? 8, timeoutMs: this.options.timeoutMs ?? 600_000 },
       "planning",
     );
     throwIfAborted(opts.signal);
