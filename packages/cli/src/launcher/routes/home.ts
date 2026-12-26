@@ -16,6 +16,7 @@ import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } fr
 import path from "node:path";
 import {
   designsUnavailable,
+  libraryDesign,
   discoverRoutes,
   listDesigns,
   newPrototypes,
@@ -96,11 +97,12 @@ async function projectOf(launcher: LauncherContext, recent: ReturnType<typeof li
   };
   if (missing) return { ...project, branch: null, picture: null, designs: [] };
   const unavailable = await designsUnavailable(root);
-  const [original, designs, direct] = unavailable
-    ? [null, [], false]
+  const [original, designs, library, direct] = unavailable
+    ? [null, [], undefined, false]
     : await Promise.all([
         originalApp(root).catch(() => null),
-        listDesigns(root).then((all) => Promise.all(all.map((s) => designOf(s, prs)))),
+        libraryDesign(root).then(async (library) => Promise.all((await listDesigns(root)).filter((s) => s.id !== library?.id).map((s) => designOf(s, prs)))),
+        libraryDesign(root).then((s) => s && designOf(s, prs)),
         startedHere(root),
       ]);
   return {
@@ -111,6 +113,8 @@ async function projectOf(launcher: LauncherContext, recent: ReturnType<typeof li
     /** Why there is no New design, in a sentence. */
     ...(unavailable ? { noDesigns: unavailable.message } : {}),
     picture: pictureOf(root)?.at ?? null,
+    /** What was changed in the project's library; none until something was. */
+    ...(library ? { library } : {}),
     designs: designs.sort((a, b) => b.lastUsed.localeCompare(a.lastUsed)),
   };
 }

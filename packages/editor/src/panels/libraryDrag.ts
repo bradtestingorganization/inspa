@@ -1,9 +1,8 @@
 /**
- * Dragging a Library card onto the canvas (master doc › E08 PN-5: "Drag onto a frame": writes the import and the
- * element). Frames are shielded, so the page can't take the drop: while a card is dragged, the canvas element hears
- * the drop, finds the live frame under the pointer, asks that frame for its boxes (`inspa:get-boxes`) and hit-tests
- * the point (overlay/hit.ts). Pure geometry here (the drop target, the insertion line, auto-pan); the ghost that
- * follows the pointer is libraryGhost.ts, the listeners are LibraryPanel's.
+ * Dragging a component onto a page (master doc › E08 PN-5: writes the import and the element). Frames are shielded, so
+ * the page can't take the drop: the frame under the pointer is asked for its boxes (`inspa:get-boxes`), and the point is
+ * hit-tested here (overlay/hit.ts). Pure geometry (where it lands, the insertion line, auto-pan); the ghost that follows
+ * the pointer is libraryGhost.ts, the listeners are placing.ts's.
  */
 import type { MarkBox } from "@inspa/protocol";
 import { springs } from "@inspa/kit/motion";
@@ -11,9 +10,6 @@ import type { Frame } from "../doc.js";
 import { iframeOf } from "../layers/frameTree.js";
 import { createBridge, frameOrigin } from "../overlay/bridge.js";
 import { buildTree, hitTest, type BoxTree } from "../overlay/hit.js";
-
-/** The data type a dragged card carries. */
-export const CARD_MIME = "application/x-inspa-component";
 
 export interface Rect {
   x: number;
@@ -127,44 +123,8 @@ export function spotFrom(tree: BoxTree, frameId: string, x: number, y: number): 
   return { frameId, site: site(b), where: "inside", name, container: rectOf(b), line: null, marker: { x, y } };
 }
 
-/** V3-06 › Anatomy, Library: a dragged card lifts as a ghost at this scale (MO-LS-9). */
-export const LIFT = 1.04;
 /** MO-LS-9: the ghost lifts once the pointer has moved this far from the press. */
 export const DRAG_SLOP = 4;
-
-type Point = { x: number; y: number };
-
-/**
- * The card drag as a model (T-LS-03): pressed (no ghost yet), dragging (the ghost lifted at LIFT, at the pointer),
- * cancelled (it flies back to the card's rect) or dropped (the insert the code takes, or none off every slot).
- */
-export type CardDrag =
-  | { phase: "press"; from: Point; source: Rect }
-  | { phase: "drag"; from: Point; source: Rect; at: Point; ghost: { scale: number } }
-  | { phase: "cancel"; to: Rect }
-  | { phase: "drop"; insert: { target: string; where: DropSpot["where"] } | null };
-
-export function pressCard(source: Rect, from: Point): CardDrag {
-  return { phase: "press", from, source };
-}
-
-/** The pointer moved: below DRAG_SLOP from the press nothing lifts; past it (and from then on) the ghost follows. */
-export function moveCard(s: CardDrag, at: Point): CardDrag {
-  if (s.phase === "drag") return { ...s, at };
-  if (s.phase !== "press") return s;
-  if (Math.hypot(at.x - s.from.x, at.y - s.from.y) < DRAG_SLOP) return s;
-  return { phase: "drag", from: s.from, source: s.source, at, ghost: { scale: LIFT } };
-}
-
-/** Esc, or a drop off the canvas: the ghost goes back to where the card is. */
-export function cancelCard(s: CardDrag): CardDrag {
-  return s.phase === "press" || s.phase === "drag" ? { phase: "cancel", to: s.source } : s;
-}
-
-/** The drop: over a slot, that slot's insert path (its element's call site, and before, after or inside). */
-export function dropCard(_s: CardDrag, spot: DropSpot | null): CardDrag {
-  return { phase: "drop", insert: spot ? { target: spot.site, where: spot.where } : null };
-}
 
 /**
  * V3-06 › Keys, Library drag's keyboard path: the slots ↑ ↓ walk while placing. In the container written at `within`
@@ -274,11 +234,16 @@ export async function boxTreeOf(frame: Frame): Promise<BoxTree | null> {
   }
 }
 
-/** The element a drop at (x, y) of `frame` lands on, or null when the frame doesn't answer or nothing is there. */
-export async function spotIn(frame: Frame, x: number, y: number): Promise<DropSpot | null> {
-  const tree = await boxTreeOf(frame);
-  return tree ? spotFrom(tree, frame.id, x, y) : null;
+const PAGE_WAIT_MS = 10_000;
+/** The same, waiting for a page that is still being loaded. */
+export async function boxTreeWhenThere(frame: Frame): Promise<BoxTree | null> {
+  for (const until = performance.now() + PAGE_WAIT_MS; ; ) {
+    const tree = await boxTreeOf(frame);
+    if (tree?.nodes.length || performance.now() > until) return tree;
+    await new Promise((ok) => setTimeout(ok, 200));
+  }
 }
+
 /**
  * MO-LS-9: the ghost follows the pointer on the snap spring (a hint of lag): one step of a damped spring toward the
  * pointer, `dt` in seconds. Pure; under reduced motion the ghost follows exactly instead.

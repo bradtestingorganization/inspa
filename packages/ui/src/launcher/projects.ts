@@ -1,5 +1,7 @@
 /** What Home shows: packages/cli/src/launcher/routes/home.ts. */
+import { LIBRARY } from "@inspa/protocol";
 import { nameFromRoute } from "../screenName.js";
+import { libraryUrl } from "../shell/tabLink.js";
 import type { LauncherApi } from "./api.js";
 
 /** The slug that stands for the app as it is, without a design. */
@@ -30,6 +32,8 @@ export interface HomeProject {
   direct?: boolean;
   picture: number | null;
   designs: HomeDesign[];
+  /** What was changed in its library; none: it is as the app has it. */
+  library?: HomeDesign;
 }
 
 export interface HomePage {
@@ -46,7 +50,7 @@ export interface ProjectPages {
 
 /** Where to land once the project is open. */
 export interface Target {
-  /** A design's slug, {@link ORIGINAL}, or null for a new one. Absent: as it was left. */
+  /** A design's slug, {@link ORIGINAL}, `LIBRARY`, or null for a new one. Absent: as it was left. */
   design?: string | null;
   page?: string;
   /** Only that page, filling the canvas. */
@@ -78,6 +82,7 @@ export function designLine(d: HomeDesign): { text: string; tone?: "sel" | "ok" |
 
 /** The canvas's address, on `target`'s page when it names one (editor2/EditorHost.tsx reads it). */
 export function canvasUrl(editorUrl: string, target: Target): string {
+  if (target.design === LIBRARY) return libraryUrl(editorUrl);
   if (!target.page) return editorUrl;
   const url = new URL(editorUrl);
   url.searchParams.set("page", target.page);

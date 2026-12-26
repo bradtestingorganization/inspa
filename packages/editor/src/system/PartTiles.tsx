@@ -8,7 +8,7 @@ import { PanelSearch } from "../panels/PanelParts.js";
 import { useCommands } from "../stores.js";
 import type { LibraryGroup, LibraryPart } from "./commands.js";
 import { LibraryLogo } from "./LibraryLogo.js";
-import { useLibrary, useLibraryApi } from "./libraryView.js";
+import { useDrawnParts, useLibrary, useLibraryApi } from "./libraryView.js";
 import { usual, words } from "./model.js";
 import { Previews, Tile } from "./Previews.js";
 
@@ -23,8 +23,8 @@ export function Diamond() {
 export const usesLine = (n: number) => `${n} ${n === 1 ? "use" : "uses"}`;
 
 export function PartTiles({ parts }: { parts: readonly LibraryPart[] }) {
-  const api = useLibraryApi();
-  const { go } = api.getState();
+  const { go } = useLibraryApi().getState();
+  const onDrawn = useDrawnParts();
   const drawn = useLibrary((s) => s.drawn);
   const preview = useLibrary((s) => s.data!.preview);
   // Without a page to draw them on nothing says which can be drawn, so all of them are listed.
@@ -32,12 +32,7 @@ export function PartTiles({ parts }: { parts: readonly LibraryPart[] }) {
   const waiting = !!preview && parts.some((p) => !drawn[p.id]);
   return (
     <>
-      <Previews
-        className="ed-lc-parts"
-        onDrawn={(id, status) => {
-          if (api.getState().drawn[id] !== status) api.setState((s) => ({ drawn: { ...s.drawn, [id]: status } }));
-        }}
-      >
+      <Previews className="ed-lc-parts" onDrawn={onDrawn}>
         {parts.map((p) => (
           <button
             key={p.id}
@@ -77,7 +72,7 @@ export function LibraryScreen({ group }: { group: LibraryGroup }) {
       <header className="ed-lc-top ed-lc-lib">
         <LibraryLogo id={group.id} size={22} />
         <h2>{group.name}</h2>
-        <span>{parts.length ? "Click one to try it, change it or put it on a page" : "None of its components are in this project yet"}</span>
+        <span>{parts.length ? "Click one to try it or change it" : "None of its components are in this project yet"}</span>
         <a className="ed-lib-btn" href={group.docs} target="_blank" rel="noreferrer">
           Its website
         </a>

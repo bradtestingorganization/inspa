@@ -130,9 +130,14 @@ describe("GET /api/canvas/shot (#415)", () => {
     let running = 0;
     let most = 0;
     let count = 0;
+    // The first ones last until eight run, however slowly the requests come in; the 20 ms after that let a ninth show.
+    let full!: () => void;
+    const eight = new Promise<void>((r) => (full = r));
     const s = await start(async () => {
       count++;
       most = Math.max(most, ++running);
+      if (running === 8) full();
+      await eight;
       await new Promise((r) => setTimeout(r, 20));
       running--;
       return PNG;

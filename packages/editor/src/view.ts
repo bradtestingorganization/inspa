@@ -101,11 +101,11 @@ export interface DrawnRef {
 
 export type SettingsSection = "general" | "appearance" | "agents" | "connections" | "shortcuts" | (string & {});
 
-/** What the canvas area shows: the app's pages, or the project's library of components and styles. */
-export type CanvasId = "frames" | "library";
-
 export interface ViewData {
-  canvas: CanvasId;
+  /** This window has the project's library open, not a design: its screens cover the pages (system/LibraryStage.tsx). */
+  library: boolean;
+  /** The page a component is held over: live at any zoom, so it can say what is where. */
+  dropping: string | null;
   /** The bottom bar's tool under Draw (`toolOf` says which one is in hand). */
   tool: Tool;
   popover: Popover | null;
@@ -162,8 +162,7 @@ export interface ViewData {
 }
 
 export interface ViewState extends ViewData {
-  /** Shows the pages or the library in the canvas area; the left panel stays as it is. */
-  setCanvas: (c: CanvasId) => void;
+  setDropping: (id: string | null) => void;
   /** Opens `p` (closing any other), or closes everything with null. */
   open: (p: Popover | null) => void;
   /** Opens `p`, or closes it when it is the one open. */
@@ -255,8 +254,9 @@ export function readReducedMotion(): boolean {
 export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
   const trace = createCameraTrace();
   return createStore<ViewState>((set) => ({
-    canvas: "frames",
-    setCanvas: (canvas) => set((s) => (s.canvas === canvas ? s : { canvas })),
+    library: false,
+    dropping: null,
+    setDropping: (dropping) => set((s) => (s.dropping === dropping ? s : { dropping })),
     popover: null,
     sheet: null,
     settingsSection: "general",

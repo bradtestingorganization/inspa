@@ -366,6 +366,7 @@
 .ed-t { color: var(--ink); font-size: var(--fs-ui); font-weight: var(--fw-semibold); }
 .ed-label { font-size: var(--fs-label); font-weight: var(--fw-semibold); color: var(--muted); }
 .ed-quiet { color: var(--muted); }
+.ed-in-library { padding: 0 8px; }
 .ed-kv { display: grid; grid-template-columns: 84px minmax(0, 1fr); row-gap: 6px; column-gap: 8px; font-size: var(--fs-small); }
 .ed-kv-row { display: contents; }
 .ed-kv .k { color: var(--muted); }

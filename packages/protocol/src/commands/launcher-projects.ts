@@ -191,6 +191,8 @@ export const homeCommand = defineCommand({
         noDesigns: z.string().optional(),
         picture: z.number().nullable(),
         designs: z.array(HomeDesignSchema),
+        /** What was changed in the project's library; none until something was. `@library` opens it. */
+        library: HomeDesignSchema.optional(),
       }),
     ),
   }),

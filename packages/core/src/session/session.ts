@@ -223,6 +223,8 @@ export interface DesignInfo {
   pages?: string[];
   /** Made ahead for the first change, and nothing is in it yet: no list has it and it has no branch, until {@link useSpare}. */
   spare?: true;
+  /** The project's library: its components and styles are changed here, apart from every design. One per project. */
+  library?: true;
 }
 
 /** A held run the designer skipped (#879), as History lists it. */

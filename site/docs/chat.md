@@ -36,7 +36,7 @@ The AI gets the frame's layers, words, colors, sizes, pictures and icons, and bu
 Context is what the AI should know while it builds: call transcripts, briefs, notes, reference pictures, videos, links. Add it in either place:
 
 - **On Home**, press **Context** on a project.
-- **In a design**, open **Context** in the left panel, or press ⌘5.
+- **In a design**, open **Context** in the left panel, or press ⌘4.
 
 Add files, add a link, or write a note. A PDF or a transcript dropped on the message box is saved there too.
 

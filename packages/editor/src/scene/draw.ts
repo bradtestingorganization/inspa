@@ -5,9 +5,6 @@
 import type { Layer, Scene, SceneOp } from "@inspa/protocol";
 import type { DrawTool } from "../view.js";
 
-/** The drag type the Library puts on a component card (dropping one on a draft places it). */
-export const COMPONENT_DRAG_TYPE = "application/x-inspa-component";
-
 export type Tool = DrawTool;
 
 /** Key → tool. */

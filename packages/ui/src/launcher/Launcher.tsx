@@ -16,6 +16,7 @@ import {
   usedAccount,
   useAccounts,
 } from "@inspa/editor/settings";
+import { LIBRARY } from "@inspa/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { nativeFolderPicker } from "../shell/launcherLink.js";
 import { createLauncherApi, LauncherApiError, type LauncherApi } from "./api.js";
@@ -28,7 +29,7 @@ import { OpenRepo } from "./open-repo/index.js";
 import { Opening, type OpenFailure } from "./Opening.js";
 import { OpenPage } from "./OpenPage.js";
 import { ProjectContext } from "./ProjectContext.js";
-import type { TabTarget } from "../shell/tabLink.js";
+import { libraryUrl, type TabTarget, type ToTab } from "../shell/tabLink.js";
 import { tabOn, tabUrl, useTabs, type Tab } from "./openTabs.js";
 import { TabsWindow } from "./Tabs.js";
 import { steps as foundSteps, type LauncherStep } from "./steps/index.js";
@@ -220,7 +221,7 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
             url: tabUrl(url, tab),
             project: known?.name ?? folderName(root),
             slug,
-            name: known?.designs.find((d) => d.slug === slug)?.name ?? null,
+            name: slug === LIBRARY ? "Library" : (known?.designs.find((d) => d.slug === slug)?.name ?? null),
           },
         });
         void load();
@@ -246,11 +247,19 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
     },
     [open, dispatch],
   );
-  const go = (from: Tab, to: TabTarget) => {
+  const go = (from: Tab, to: TabTarget, tell: (tab: string, message: ToTab) => void) => {
     if (to.to === "home") return dispatch({ do: "show", id: null });
     if (to.to === "project") return to.folder ? start(to.folder) : void openFolder();
-    const there = tabOn(tabs, from.root, to.slug);
-    if (there) return dispatch({ do: "show", id: there.id });
+    const there = tabOn(tabs, from.root, to.to === "library" ? LIBRARY : to.slug);
+    if (there) {
+      if (to.to === "library" && to.component) tell(there.id, { type: "inspa:window-library", component: to.component });
+      return dispatch({ do: "show", id: there.id });
+    }
+    if (to.to === "library") {
+      const id = newId();
+      const url = tabUrl(libraryUrl(from.url, to.component), id);
+      return dispatch({ do: "open", tab: { id, root: from.root, url, project: from.project, slug: LIBRARY, name: "Library" } });
+    }
     const url = tabUrl(new URL("/", from.url).toString(), to.tab);
     dispatch({ do: "open", tab: { id: to.tab, root: from.root, url, project: from.project, slug: to.slug, name: to.name || null } });
   };

@@ -45,7 +45,7 @@ test("context is saved for the project or one design, and a run reads both", asy
   await expect(dialog(page)).toContainText("Overdue invoices come first.");
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
-  await page.keyboard.press("ControlOrMeta+3"); // back to Chat
+  await page.keyboard.press("ControlOrMeta+1"); // back to Chat
   await expect(page.getByTestId("composer-context")).toHaveText("Context · 1");
   await expect(crumb(page)).toHaveText("Original app");
 

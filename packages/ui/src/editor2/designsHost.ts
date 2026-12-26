@@ -6,12 +6,12 @@
  *
  * In a tab of Inspa's window ({@link TabLink}) another design opens in a tab of its own, and this page stays as it is.
  */
-import { ORIGINAL_APP, TAB_HEADER, type Design, type DesignComparison, type DesignsList, type DesignUpdates, type PutInPlan } from "@inspa/protocol";
+import { LIBRARY, ORIGINAL_APP, TAB_HEADER, type Design, type DesignComparison, type DesignsList, type DesignUpdates, type PutInPlan } from "@inspa/protocol";
 import { toast, type DesignCommands, type DocStore, type SessionStore } from "@inspa/editor";
 import { useEffect } from "react";
 import { createApi, type InspaApi } from "../api.js";
 import { createHttp } from "../api/http.js";
-import { newTabId, type TabLink } from "../shell/tabLink.js";
+import { IN_LIBRARY, newTabId, type TabLink } from "../shell/tabLink.js";
 import { saved } from "./hostInspector.js";
 
 /** The event socket closed: the daemon closes it when another design opens. */
@@ -54,12 +54,13 @@ export function useHostDesigns(api: InspaApi, store: SessionStore, doc: DocStore
       // Nothing is open yet, or inspa started again: changes would go into the user's folder. The original app is
       // opened, which protects it, or the design this page is on.
       if (next.open === null && !next.unavailable) {
-        const slug = was ?? ORIGINAL_APP;
+        const slug = IN_LIBRARY ? LIBRARY : (was ?? ORIGINAL_APP);
         const { open } = await http.postJson<{ open: string }>("/api/designs/open", { slug, ifNone: true });
         // A change that was sent before this made a design: the page follows it there, as for any first change.
         if (open !== slug) Object.assign(next, await read());
         next.open = open;
-        was = slug;
+        // The library is whichever holds its changes now.
+        was = IN_LIBRARY ? (was ?? open) : slug;
       }
       if (!live || leaving) return;
       if (was && next.open !== was) {
@@ -72,7 +73,12 @@ export function useHostDesigns(api: InspaApi, store: SessionStore, doc: DocStore
         }
         store.getState().mirror({ app: { ...store.getState().app, url } });
         const name = next.designs.find((x) => x.slug === next.open)?.name;
-        if (name) toast(`Your changes are in ${name}. The original app stays as it was.`);
+        if (name)
+          toast(
+            IN_LIBRARY
+              ? "Your changes are in the library. The original app stays as it was."
+              : `Your changes are in ${name}. The original app stays as it was.`,
+          );
       }
       store.getState().mirror({ designs: next });
     };

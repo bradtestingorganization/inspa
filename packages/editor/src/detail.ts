@@ -92,7 +92,7 @@ export function createDetailStore({ view, doc, snapshots, clock = BROWSER_CLOCK,
     const { frames, arrows } = doc.getState();
     const lods = frames.map((f) => lodFrame(f, snapshots));
     const camera = view.getState().camera;
-    const { selected, focusedFrame } = view.getState();
+    const { selected, focusedFrame, dropping } = view.getState();
     if (camera !== plannedCamera || selected !== plannedSelected) movedAt = now;
     plannedCamera = camera;
     plannedSelected = selected;
@@ -102,8 +102,9 @@ export function createDetailStore({ view, doc, snapshots, clock = BROWSER_CLOCK,
       camera,
       vw: size.vw,
       vh: size.vh,
-      // The selected screen is live at any zoom (the panels ask its page for layers, checks and tokens), as an open page is.
-      focused: focusedFrame ?? selected,
+      // The selected screen is live at any zoom (the panels ask its page for layers, checks and tokens), as an open page is,
+      // and one a component is held over.
+      focused: focusedFrame ?? dropping ?? selected,
       alone: focusedFrame !== null,
       seen,
       now,
@@ -168,10 +169,12 @@ export function createDetailStore({ view, doc, snapshots, clock = BROWSER_CLOCK,
       let lastCamera = view.getState().camera;
       let lastSelected = view.getState().selected;
       let lastFocused = view.getState().focusedFrame;
+      let lastDropping = view.getState().dropping;
       const offView = view.subscribe((s) => {
-        if (s.selected !== lastSelected || s.focusedFrame !== lastFocused) {
+        if (s.selected !== lastSelected || s.focusedFrame !== lastFocused || s.dropping !== lastDropping) {
           lastSelected = s.selected;
           lastFocused = s.focusedFrame;
+          lastDropping = s.dropping;
           schedule();
         }
         if (s.camera === lastCamera) return;

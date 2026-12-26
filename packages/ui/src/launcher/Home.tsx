@@ -1,6 +1,7 @@
 /** Home: the projects with their designs, and the ways to get another one. Everything shown is what is on disk. */
+import { LIBRARY } from "@inspa/protocol";
 import { ConfirmDialog, RowMenu, toasts, type RowMenuItem } from "@inspa/editor/settings";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import type { LauncherApi } from "./api.js";
 import { designLine, ORIGINAL, pictureUrl, readPages, type HomeDesign, type HomePage, type HomeProject, type Target } from "./projects.js";
 
@@ -18,6 +19,13 @@ const Path = ({ path }: { path: string }) => (
   <span className="st-mono st-muted hm-path" title={path}>
     <bdi>{path}</bdi>
   </span>
+);
+
+/** The library's card: components, not a page. */
+const LibraryPicture = () => (
+  <svg className="hm-library" viewBox="0 0 72 72" aria-hidden="true">
+    <path d="M36 6 47 17 36 28 25 17zM36 44 47 55 36 66 25 55zM17 25 28 36 17 47 6 36zM55 25 66 36 55 47 44 36z" />
+  </svg>
 );
 
 /** What just happened, with its Undo. */
@@ -49,7 +57,8 @@ function Card({
   menu = [],
 }: {
   name: string;
-  picture: string | null;
+  /** Its address, or what stands for it. */
+  picture: string | null | ReactElement;
   line: ReactNode;
   tone?: string;
   testId: string;
@@ -59,14 +68,16 @@ function Card({
   return (
     <div className="hm-item">
       <button type="button" className="hm-card" data-testid={testId} onClick={onOpen}>
-        <span className="hm-pic">{picture ? <img src={picture} alt="" loading="lazy" /> : <span className="st-muted st-small">No picture yet</span>}</span>
+        <span className="hm-pic">
+          {typeof picture === "string" ? <img src={picture} alt="" loading="lazy" /> : (picture ?? <span className="st-muted st-small">No picture yet</span>)}
+        </span>
         <span className="hm-name">{name}</span>
         <span className="hm-line">
           {tone ? <i className="hm-dot" data-tone={tone} /> : null}
           {line}
         </span>
       </button>
-      <RowMenu label={`More for ${name}`} testId="home-design-more" className="ed-more--quiet" items={menu} />
+      {menu.length ? <RowMenu label={`More for ${name}`} testId="home-design-more" className="ed-more--quiet" items={menu} /> : null}
     </div>
   );
 }
@@ -171,11 +182,12 @@ export function Home({
   const shown = useMemo(() => {
     const has = (...words: string[]) => words.some((w) => w.toLowerCase().includes(q));
     return (projects ?? []).flatMap((p) => {
-      if (!q || has(p.name)) return [{ project: p, designs: p.designs, original: !p.missing, pages: [] as HomePage[] }];
+      if (!q || has(p.name)) return [{ project: p, designs: p.designs, library: !p.missing, original: !p.missing, pages: [] as HomePage[] }];
       const designs = p.designs.filter((d) => has(d.name));
       const found = (pages[p.path] ?? []).filter((page) => has(page.label, page.path)).slice(0, 8);
       const original = !p.missing && has(p.direct ? "Main" : "Original app");
-      return designs.length || found.length || original ? [{ project: p, designs, original, pages: found }] : [];
+      const library = !p.missing && has("Library");
+      return designs.length || found.length || original || library ? [{ project: p, designs, library, original, pages: found }] : [];
     });
   }, [projects, pages, q]);
 
@@ -252,7 +264,7 @@ export function Home({
             No design or page is called “{typed.trim()}”.
           </p>
         ) : null}
-        {shown.map(({ project: p, designs, original, pages: found }) => (
+        {shown.map(({ project: p, designs, library, original, pages: found }) => (
           <section key={p.path} aria-label={p.name} data-testid="home-project" aria-busy={deleting.includes(p.path) || closing.includes(p.path)}>
             <div className="hm-head">
               <h2>{p.name}</h2>
@@ -316,8 +328,18 @@ export function Home({
               )}
             </div>
             {p.missing ? <p className="st-muted">This folder was moved or deleted. If you moved it, open it from where it is now.</p> : null}
-            {designs.length || original ? (
+            {designs.length || original || library ? (
               <div className="hm-grid">
+                {library ? (
+                  <Card
+                    testId="home-library"
+                    name="Library"
+                    picture={<LibraryPicture />}
+                    line={p.library && (p.library.changes || p.library.pr) ? designLine(p.library).text : "Components, colors and text"}
+                    tone={p.library && (p.library.changes || p.library.pr) ? designLine(p.library).tone : undefined}
+                    onOpen={() => onOpen(p, { design: LIBRARY })}
+                  />
+                ) : null}
                 {designs.map((d) => {
                   const line = designLine(d);
                   return (

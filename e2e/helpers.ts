@@ -196,12 +196,15 @@ export async function openPanel(page: Page, name: PanelName, total = 30_000): Pr
   }
 }
 
-/** The Library's tiles for putting a component on a page (⌘2 › Button › Put it on a page); resolves with Button's tile. */
-export async function openInsert(page: Page): Promise<Locator> {
+/** Opens Assets (⌘2); resolves with the tile of the component `name`, once it is drawn. */
+export async function openAssets(page: Page, name = "Button"): Promise<Locator> {
   await page.keyboard.press("ControlOrMeta+2");
-  await page.locator('[data-testid="library-part"][data-name="Button"]').click();
-  await page.getByRole("button", { name: "Put it on a page" }).click();
-  const card = page.getByTestId("editor-panel").locator('[data-testid="library-card"][data-name="Button"]');
+  const card = page.getByTestId("editor-panel").locator(`[data-testid="library-card"][data-name="${name}"]`);
   await expect(card).toBeVisible({ timeout: 30_000 });
   return card;
+}
+
+/** The address of the project's library, which has a tab of its own. */
+export function libraryUrl(baseUrl: string, tab = "e2e-library"): string {
+  return new URL(`/?file=library&tab=${tab}`, baseUrl).toString();
 }

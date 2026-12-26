@@ -20,6 +20,12 @@ import { PngImageSchema } from "./shapes.js";
 /** The user's folder, wherever a slug is asked for. No design gets this slug. */
 export const ORIGINAL_APP = "original";
 
+/**
+ * The project's library, to open: the design its changes are in, or the original app until there are any. The first
+ * change in a tab that has it open makes that design. No design has this slug.
+ */
+export const LIBRARY = "@library";
+
 /** Says which of Inspa's tabs a request comes from: each has its own design open. */
 export const TAB_HEADER = "x-inspa-tab";
 
@@ -67,6 +73,8 @@ export const listDesignsCommand = defineCommand({
     /** What the routes answer for: a slug, `original`, or null before anything was opened. */
     open: z.string().nullable(),
     designs: z.array(DesignSchema),
+    /** The design the library's changes are in; `designs` leaves it out unless it is the open one. */
+    library: DesignSchema.optional(),
     original: z.object({
       url: z.string(),
       /** The branch checked out in the user's folder; null without git. */

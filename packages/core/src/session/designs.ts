@@ -22,6 +22,7 @@ import { slugify } from "../naming.js";
 import { discoverRoutes } from "../routes.js";
 import { screenDraftSlugs } from "../prototypes.js";
 import { ensureScratchDir, SCRATCH_DIR } from "../scratch.js";
+import { designContents } from "./contents.js";
 import { screenScope } from "../screen-scope.js";
 import { removeWorktree } from "../worktree.js";
 import {
@@ -139,13 +140,33 @@ async function everyDesign(root: string): Promise<Session[]> {
   return (await Promise.all(slugs.map(find))).filter((s) => s !== undefined).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
+/**
+ * The project's library ({@link DesignInfo.library}); none until something in it was changed, and none again once all of
+ * that is in the original app: that design is then a design like any other, and the next change starts a new library.
+ */
+export async function libraryDesign(root: string): Promise<Session | undefined> {
+  for (const s of (await everyDesign(root)).reverse()) if (s.design!.library && !(await isCommitted(root, s))) return s;
+  return undefined;
+}
+
+/** Everything the design changed is in the original app's last commit (its pull request was merged, say). */
+async function isCommitted(root: string, s: Session): Promise<boolean> {
+  const { files, tree } = await designContents(s);
+  if (!files.length) return false;
+  const { top, prefix } = await repoPaths(root);
+  return (await git(top, ["--literal-pathspecs", "diff", "--quiet", "HEAD", tree, "--", ...files.map((f) => prefix + f.file)])).code === 0;
+}
+
 /** The git worktree of a design. */
 export function designWorktree(root: string, design: Session): string {
   return path.join(designsDir(root), design.design!.slug);
 }
 
 /** `from`: the design to copy, with its changes; none: the original app, at the last commit. `spare`: made ahead ({@link DesignInfo.spare}). */
-export async function createDesign(root: string, opts: { name: string; from?: Session; pages?: string[]; spare?: boolean }): Promise<Session> {
+export async function createDesign(
+  root: string,
+  opts: { name: string; from?: Session; pages?: string[]; spare?: boolean; library?: boolean },
+): Promise<Session> {
   const unavailable = await designsUnavailable(root);
   if (unavailable) throw unavailable;
   const name = opts.name.replace(/\s+/g, " ").trim().slice(0, 120);
@@ -166,6 +187,7 @@ export async function createDesign(root: string, opts: { name: string; from?: Se
     branch: `inspa/${slug}`,
     baseRef: opts.from?.design?.baseRef ?? baseRef,
     ...(opts.spare ? { spare: true as const } : {}),
+    ...(opts.library ? { library: true as const } : {}),
     ...(opts.pages?.length ? { pages: opts.pages } : opts.from?.design?.pages ? { pages: opts.from.design.pages } : {}),
   };
   try {

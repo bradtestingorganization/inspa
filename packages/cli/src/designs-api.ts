@@ -23,6 +23,7 @@ import {
   designUpdatesCommand,
   listDesignsCommand,
   openDesignCommand,
+  LIBRARY,
   ORIGINAL_APP,
   TAB_HEADER,
   planPutInCommand,
@@ -181,6 +182,8 @@ export function createDesignsApi(o: {
   /** What each tab has open, and what was opened last. */
   const opened = new Map<string, string>();
   let last: string | null = null;
+  /** The tabs that have the library open. */
+  const inLibrary = new Set<string>();
   const openIn = (tab: string): string | null => (tab ? (opened.get(tab) ?? null) : last);
   /** The original app takes changes itself (core `startedHere`). Read again whenever it is opened or listed. */
   let direct = false;
@@ -277,7 +280,12 @@ export function createDesignsApi(o: {
     away = undefined;
   };
 
-  async function openDesign(slug: string, tab: string, ifNone = false): Promise<string> {
+  async function openDesign(asked: string, tab: string, ifNone = false): Promise<string> {
+    let slug = asked;
+    if (asked === LIBRARY) {
+      slug = (await core.libraryDesign(root))?.design!.slug ?? ORIGINAL_APP;
+      inLibrary.add(tab);
+    }
     let url: string;
     if (slug === ORIGINAL_APP) {
       const unavailable = await core.designsUnavailable(root);
@@ -336,18 +344,21 @@ export function createDesignsApi(o: {
       const { reason, message } = unavailable;
       return { open, designs: [], original: { url: o.originalUrl(), baseRef: null, uncommitted: [] }, unavailable: { reason, error: message } };
     }
-    const [saved, original, uncommitted, own] = await Promise.all([
+    const [saved, original, uncommitted, own, libraryNow] = await Promise.all([
       core.listDesigns(root),
       core.originalApp(root),
       core.uncommittedWork(root),
       core.startedHere(root),
+      core.libraryDesign(root),
     ]);
     direct = own;
     // A running design's own session may be newer than what was just read.
     const sessions = saved.map((s) => running.get(s.design!.slug)?.session.current() ?? s).sort((a, b) => lastUsed(b).localeCompare(lastUsed(a)));
+    const library = libraryNow && sessions.find((s) => s.id === libraryNow.id);
     return {
       open,
-      designs: await Promise.all(sessions.map(publicDesign)),
+      designs: await Promise.all(sessions.filter((s) => s !== library || s.design!.slug === open).map(publicDesign)),
+      ...(library ? { library: await publicDesign(library) } : {}),
       original: {
         url: o.originalUrl(),
         baseRef: original.baseRef,
@@ -448,7 +459,16 @@ export function createDesignsApi(o: {
 
   /** The first change on the original app: the design it goes to, one for changes that arrive together. */
   let making: Promise<{ slug: string; daemon: DesignDaemon; shown: boolean }> | undefined;
-  const makeForChange = (tab: string) =>
+  const makeForChange = (tab: string) => (inLibrary.has(tab) ? makeLibrary(tab) : makeDesign(tab));
+  let makingLibrary: typeof making;
+  const makeLibrary = (tab: string) =>
+    (makingLibrary ??= (async () => {
+      await inTurn(async () => (await core.libraryDesign(root)) ?? core.createDesign(root, { name: "Library", library: true }));
+      await openDesign(LIBRARY, tab);
+      const slug = openIn(tab)!;
+      return { slug, daemon: await run(slug), shown: false };
+    })().finally(() => (makingLibrary = undefined)));
+  const makeDesign = (tab: string) =>
     (making ??= (async () => {
       const names = new Set((await core.listDesigns(root)).map((x) => x.name));
       let name = "New design";
@@ -562,6 +582,7 @@ export function createDesignsApi(o: {
     }),
     designRoute(openDesignCommand, async ({ slug, ifNone, tab: asked }: { slug: string; ifNone?: boolean; tab?: string }, from) => {
       const tab = asked ?? from;
+      if (slug !== LIBRARY) inLibrary.delete(tab);
       return { ok: true, url: await openDesign(slug, tab, ifNone), open: openIn(tab) };
     }),
     designRoute(startDesignCommand, async ({ slug }: { slug: string }) => ({

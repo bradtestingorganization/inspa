@@ -1,7 +1,6 @@
-/** The draw tools over the tool bar: a shape to draw, a component from the library, a note, the colour, and Done. */
+/** The draw tools over the tool bar: a shape to draw, a note, the colour, and Done. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NOTE_COLORS, type Layer, type SceneOp } from "@inspa/protocol";
-import { libraryStore } from "../system/libraryView.js";
 import { useView, useViewApi } from "../stores.js";
 import { tip } from "../surfaces/tips.js";
 import { CANVAS_ORIGIN, canvasScene } from "./canvasScene.js";
@@ -126,16 +125,6 @@ export function DrawStrip() {
     <div className="ed-tools-row ed-tools-draw" role="toolbar" aria-label="Draw tools" data-testid="composer-draw-strip">
       {shapes.reverse().map(button)}
       <i aria-hidden="true" />
-      <button
-        type="button"
-        className="v-ib"
-        aria-label="Component"
-        {...tip("Component, from the library")}
-        data-testid="composer-draw-component"
-        onClick={() => libraryStore(view).getState().go({ at: "insert" })}
-      >
-        <DrawIcon tool="component" />
-      </button>
       {button(note!)}
       <i aria-hidden="true" />
       <span className="ed-ink" ref={wrap}>

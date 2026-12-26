@@ -64,7 +64,7 @@ it("takes a tab's word for its label, and nobody else's", () => {
   says(1, { type: "inspa:tab-about", about: { ...about, working: false } });
   expect(page.getByRole("tab", { name: "Calmer, Shop, an agent finished" })).toBeTruthy();
   says(0, { type: "inspa:tab-go", target: { to: "home" } });
-  expect(onGo).toHaveBeenCalledWith(expect.objectContaining({ id: "shop" }), { to: "home" });
+  expect(onGo).toHaveBeenCalledWith(expect.objectContaining({ id: "shop" }), { to: "home" }, expect.any(Function));
 });
 
 it("closes a tab once it has written its last change, or after a while when it doesn't answer", () => {

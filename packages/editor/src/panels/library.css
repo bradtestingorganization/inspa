@@ -31,11 +31,10 @@
 
 .ed-lib-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 10px; padding: 6px; }
 .ed-lib-tiles > h3 { grid-column: 1 / -1; margin: 6px 0 -6px; font: 600 var(--fs-small) / 16px var(--sans); }
-.ed-lib-tile { display: block; min-width: 0; padding: 0; border: 0; border-radius: var(--r-3); background: none; color: var(--ink); font: 600 var(--fs-ui) / 18px var(--sans); text-align: left; cursor: grab; }
+.ed-lib-tile { display: block; min-width: 0; padding: 0; border: 0; border-radius: var(--r-3); background: none; color: var(--ink); font: 600 var(--fs-ui) / 18px var(--sans); text-align: left; cursor: pointer; }
 .ed-lib-tile .ed-pv { height: 84px; }
 .ed-lib-tile b { display: block; overflow: hidden; padding: 6px 2px 0; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .ed-lib-tile:is(:hover, [aria-pressed="true"]) .ed-pv { box-shadow: 0 0 0 1.5px var(--sel); }
-.ed-lib-tile:disabled { cursor: default; }
 
 .ed-lib-hint, .ed-lib-note { flex: none; margin: 0; padding: 8px 14px 14px; color: var(--muted); font: 400 var(--fs-small) / 16px var(--sans); }
 .ed-lib-note { color: var(--ink); }
@@ -59,21 +58,42 @@
 .v-seg.ed-lib-seg[data-many] { flex-wrap: wrap; }
 .v-seg.ed-lib-seg[data-many] > * { flex: 1 0 30%; }
 
-/* Dragging a card onto the canvas (libraryGhost.ts): a live ghost, the lit target, the insertion bar. Transform and opacity only. */
+/* Assets: the tiles, and over them the one that was clicked. */
+.ed-as { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.ed-as-all { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.ed-as-one { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; background: var(--float); color: var(--ink); font: 400 var(--fs-ui) / 19px var(--sans); }
+.ed-as-one > .ed-lib-back { flex: none; align-self: flex-start; margin: 2px 10px 8px; }
+.ed-lib-back:focus-visible { border-radius: var(--r-2); }
+.ed-as-scroll { flex: 1; min-height: 0; padding-bottom: 8px; overflow: hidden auto; }
+.ed-as-scroll > :is(h3, p) { margin: 0 14px; }
+.ed-as-scroll > h3 { padding-top: 12px; font: 600 var(--fs-heading) / 23px var(--sans); }
+.ed-as-scroll > p { padding-top: 3px; color: var(--ink-2); }
+.ed-as-scroll > p.ed-as-uses { padding-bottom: 6px; color: var(--muted); font-size: var(--fs-small); }
+.ed-as-notes { margin: 4px 14px 8px; padding-left: 16px; }
+.ed-as-scroll .ed-la-sec { border: 0; padding-block: 8px; }
+.ed-as-pic { margin: 0 12px; border-radius: var(--r-3); touch-action: none; }
+.ed-as-pic .ed-pv { height: 170px; }
+:is(.ed-as-pic, .ed-lib-tile)[data-can] { cursor: grab; user-select: none; -webkit-user-select: none; }
+.ed-as-foot { display: flex; flex: none; flex-direction: column; gap: 8px; padding: 12px; }
+.ed-as-new { display: flex; flex: none; align-items: center; gap: 10px; margin: 4px 12px 8px; padding: 9px 9px 9px 12px; border-radius: var(--r-3); background: var(--sel-soft); color: var(--ink); font: 400 var(--fs-small) / 16px var(--sans); }
+.ed-as-new > span { flex: 1; }
+.ed-as-new > .ed-lib-btn { flex: none; background: var(--float); }
+.v-ph > .ed-lib-btn { gap: 6px; margin-left: auto; }
+.v-ph > .ed-lib-btn > svg { width: 12px; height: 12px; }
+
+/* Dragging a component onto a page (libraryGhost.ts): itself as the ghost, the lit page, the insertion bar. Transform and opacity only. */
 .ed-lib-tiles > .ed-lib-away { position: absolute; top: 0; left: 0; width: 140px; visibility: hidden; }
-.ed-lg { font-family: var(--sans); color: var(--ink); position: fixed; top: 0; left: 0; z-index: 1000; pointer-events: none; will-change: transform; }
-.ed-lg-in { position: relative; width: 100%; height: 100%; border-radius: var(--r-2); transition: transform var(--dur-3) var(--ease-out); will-change: transform; }
-/* MO-LS-9: the lift shadow fades in with the lift (a layer of its own: opacity only, never a shadow tween). */
-.ed-lg-in::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; box-shadow: var(--sh-2); pointer-events: none; animation: ed-lg-shadow var(--dur-fade) linear; }
-@keyframes ed-lg-shadow { from { opacity: 0; } }
-.ed-lg .ed-lib-tile { width: 100%; height: 100%; padding: 0; pointer-events: none; }
-.ed-lg .ed-lib-tile > b { display: none; }
-.ed-lg .ed-lib-tile .ed-pv { box-shadow: none; }
-.ed-lg .ed-pvs, .ed-lg .ed-pvs > .ed-pv { width: 100%; height: 100%; }
-.ed-lg[data-invalid] .ed-lg-in { box-shadow: 0 0 0 1.5px var(--danger), var(--sh-2); }
-/* V3-06 MO-LS-9: the source card dims to 40% while its ghost is out. */
-.ed-lib-tile[data-dragging] { opacity: 0.4; }
-.ed-ld { position: fixed; inset: 0; z-index: 999; pointer-events: none; }
+.ed-lg { position: fixed; top: 0; left: 0; z-index: 999; color: var(--ink); font-family: var(--sans); opacity: 0; pointer-events: none; }
+.ed-lg[data-on] { opacity: 0.86; will-change: transform; }
+.ed-lg-in { width: 100%; height: 100%; transform: translate(-50%, -50%); transition: transform var(--dur-2) var(--ease-out); }
+.ed-lg[data-on] .ed-lg-in { filter: drop-shadow(0 6px 12px color-mix(in srgb, black 22%, transparent)); }
+.ed-lg :is(.ed-pvs, .ed-pv) { width: 100%; height: 100%; }
+.ed-lg .ed-pv { padding: 0 10px; border-radius: var(--r-2); background: var(--float); color: var(--ink); font-size: var(--fs-ui); }
+.ed-lg .ed-pv[data-status="drawn"] { background: none; }
+.ed-lg[data-invalid] { opacity: 0.45; }
+:is(.ed-lib-tile, .ed-as-pic)[data-dragging] .ed-pvs-page, .ed-lib-tile[data-dragging] { opacity: 0.4; }
+[data-lib-grab], [data-lib-grab] * { cursor: grabbing !important; }
+.ed-ld { position: fixed; inset: 0; z-index: 1000; pointer-events: none; }
 .ed-ld > * { position: absolute; top: 0; left: 0; opacity: 0; will-change: transform; }
 .ed-ld > [data-on] { opacity: 1; }
 .ed-ld-box { box-sizing: border-box; border-radius: 2px; background: var(--sel-soft); box-shadow: inset 0 0 0 1.5px var(--sel); }
@@ -82,11 +102,15 @@
 .ed-ld-line[data-label]:not([data-label=""])::after { content: attr(data-label); position: absolute; left: 30px; top: 50%; padding: 2px 7px; border-radius: var(--r-3); background: var(--sel); color: var(--on-sel); font: 600 var(--fs-label) / 15px var(--sans); white-space: nowrap; transform: translateY(-50%); }
 .ed-ld-mark { width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--sel); box-shadow: 0 0 0 3px var(--sel-soft); }
 .ed-lg-pulse { position: fixed; top: 0; left: 0; z-index: 999; box-sizing: border-box; pointer-events: none; box-shadow: 0 0 0 2px var(--sel); border-radius: 2px; }
-/* A native drag's events go to the page under the pointer: the frames must not take them, or the canvas stops hearing the drag. */
+/* The pages must not take the pointer, or what follows it stops there. */
 .ed-canvas[data-lib-drag] iframe { pointer-events: none; }
-.ed-canvas[data-lib-drag] .ed-fr { opacity: 0.6; transition: opacity var(--dur-2) var(--ease-out); }
-.ed-canvas[data-lib-drag] .ed-fr[data-lib-over] { opacity: 1; }
+.ed-canvas[data-lib-drag]:has([data-lib-over]) .ed-fr { opacity: 0.6; transition: opacity var(--dur-2) var(--ease-out); }
+.ed-canvas[data-lib-drag]:has([data-lib-over]) .ed-fr[data-lib-over] { opacity: 1; }
 .ed-canvas[data-lib-drag] .ed-fr[data-lib-over] > .ed-frame { box-shadow: 0 0 0 calc(2 * var(--ed-px, 1px)) var(--sel), var(--sh-2); }
+/* The page is being asked what is there. */
+.ed-canvas[data-lib-drag] .ed-fr[data-lib-waiting] > .ed-frame { animation: ed-lib-waiting 1.1s var(--ease-in-out) infinite alternate; }
+@keyframes ed-lib-waiting { to { opacity: 0.6; } }
 @media (prefers-reduced-motion: reduce) {
+  .ed-canvas[data-lib-drag] .ed-fr[data-lib-waiting] > .ed-frame { animation: none; }
   .ed-lg-in, .ed-ld-line, .ed-canvas[data-lib-drag] .ed-fr { transition: none; }
 }

@@ -14,7 +14,7 @@
 import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
 import { expect, type FrameLocator, type Page, test } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { killTree, libraryUrl, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 import { median, p95 } from "./perf-stats.mjs";
 
 // A trace snapshots both pages around every action, inside the measured window (see perf in e2e/projects.mjs).
@@ -115,7 +115,7 @@ async function openCanvas(page: Page): Promise<FrameLocator[]> {
       // Storage blocked: the toast just shows.
     }
   });
-  await page.goto(baseUrl);
+  await page.goto(libraryUrl(baseUrl));
   await expect(page.getByTestId("editor-frame")).toHaveCount(SCREENS.length, {
     timeout: 30_000,
   });
@@ -127,7 +127,6 @@ test("picking a token colour shows on every live Ledgerly frame within 100 ms, b
   const git = (...args: string[]) => execFileSync("git", args, { cwd: app, stdio: "pipe" }).toString();
   const docs = await openCanvas(page);
 
-  await page.keyboard.press("ControlOrMeta+2");
   await page.locator('[data-testid="library-color"][data-name="--color-accent"]').click();
   const sheet = page.getByTestId("library-style");
   const picker = sheet.getByLabel("Pick accent");
