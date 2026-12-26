@@ -21,6 +21,9 @@ import { changes, expectOf, numberValue, propControls, selectValue, textValue, t
 type PropsHostApi = Pick<InspaApi, "getComponent" | "readProps" | "readSlots" | "editProp"> &
   Partial<Pick<InspaApi, "editSlot" | "addVariantPlan" | "readVariants" | "partAt" | "planSwap" | "swap" | "readText" | "editText">>;
 
+/** Where the component is used, when that is in one place only. */
+const onlyUse = (detail: { callSites: Array<{ src: string }> } | null) => (detail?.callSites.length === 1 ? detail.callSites[0]!.src : null);
+
 /** The value `input` writes for `row`, or null when it writes nothing (not a number, or no change). */
 export function propValueOf(row: PropRow, input: PropInput): PropValue | null {
   const c = row as PropControl;
@@ -37,8 +40,7 @@ export function propValueOf(row: PropRow, input: PropInput): PropValue | null {
 
 export async function readInstanceProps(api: PropsHostApi, component: string, usage?: string): Promise<InstanceProps> {
   const detail = api.getComponent ? await api.getComponent(component).catch(() => null) : null;
-  const only = detail && detail.callSites.length === 1 ? detail.callSites[0]!.src : null;
-  const site = usage ?? only;
+  const site = usage ?? onlyUse(detail);
   const read = site && api.readProps ? await api.readProps(site) : null;
   const slots =
     site && api.readSlots
@@ -91,7 +93,12 @@ function structureCommands(api: PropsHostApi): Partial<EditorCommands> {
     out.editSlot = async ({ site, op, route }) => void (await api.editSlot!({ src: site, op, ...(route ? { route } : {}) }));
   }
   if (api.readVariants) {
-    out.getVariants = (src) => api.readVariants!(src);
+    out.getVariants = async (src, component) => {
+      const here = await api.readVariants!(src);
+      if (here.length || !component || !api.getComponent) return here;
+      const site = onlyUse(await api.getComponent(component).catch(() => null));
+      return site ? api.readVariants!(site) : here;
+    };
     out.setVariant = ({ component, src, within, name, value, expect, route }) =>
       handEdit(async () => {
         const asked = await reachOf(api, src);

@@ -76,7 +76,7 @@ it("springs back and says why when a pick can't be saved", async () => {
 });
 
 it("names the button a link is drawn as, and leaves one set in code alone", async () => {
-  const link = { ...el, src: "src/App.tsx:5:5", usage: undefined } as unknown as ElementRef;
+  const link = { ...el, name: "Link", src: "src/App.tsx:5:5", usage: undefined } as unknown as ElementRef;
   show(() => [button([{ ...variant, current: { kind: "expression", value: 'on ? "ghost" : "outline"' } }])], vi.fn(), link);
   await settle();
   expect(screen.getByText("Button variants")).toBeTruthy();
@@ -97,4 +97,16 @@ it("says what a pick writes", () => {
   expect(variantPick(loading, "false", false).value).toEqual({ kind: "remove" });
   expect(variantPick({ ...loading, default: "true" }, "false", false).value).toEqual({ kind: "boolean", value: false });
   expect([variantName("iconPosition"), variantName("size"), variantName("data-tone")]).toEqual(["Icon position", "Size", "Data tone"]);
+});
+
+it("asks for the only use of a component when the page doesn't say where it is used", async () => {
+  const { usage: _none, ...lost } = el;
+  const set = vi.fn(async () => undefined);
+  const { getVariants } = show(() => [button([variant])], set, lost as ElementRef);
+  await settle();
+  expect(getVariants).toHaveBeenCalledWith(el.src, "Button");
+  expect(screen.getByText("Variants")).toBeTruthy();
+  fireEvent.change(menu(), { target: { value: "ghost" } });
+  await settle();
+  expect(set).toHaveBeenCalledWith(expect.not.objectContaining({ within: expect.anything() }));
 });

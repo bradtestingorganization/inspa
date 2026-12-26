@@ -124,8 +124,8 @@ export type SlotOpLite =
 
 declare module "../stores.js" {
   interface EditorCommands {
-    /** The variants of the component at `src`, and of the one it is drawn as (`<Button asChild>`). */
-    getVariants?: (src: string) => Promise<VariantGroupLite[]>;
+    /** The variants of the component at `src`, and of the one it is drawn as (`<Button asChild>`). `component`: the one picked, when the page doesn't say where it is used. */
+    getVariants?: (src: string, component?: string) => Promise<VariantGroupLite[]>;
     /** Write one variant where the component is used, one History step. Rejects with the reason, in words for people. */
     setVariant?: (req: VariantWrite) => Promise<void>;
     /** IN-5 Slots: what the instance's slots hold (`/api/slots`) at its call site. */

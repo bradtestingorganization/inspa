@@ -23,6 +23,8 @@ export function VariantsSection({ el, route, everywhere = false }: { el: Element
   if (el.usage) used.current = { of, usage: el.usage };
   const src = el.usage ?? (el.isComponent && used.current?.of === of ? plain(used.current.usage) : el.src);
   const place = plain(src);
+  /** The page doesn't say where this one is used; its code may, when that is in one place only. */
+  const lost = el.isComponent && src === el.src ? el.name : undefined;
   const [read, setRead] = useState<{ place: string; groups: VariantGroupLite[] } | null>(null);
   /** What was picked and isn't read back from the code yet, by place and prop; undefined: taken away. */
   const [picked, setPicked] = useState<ReadonlyMap<string, WrittenProp | undefined>>(new Map());
@@ -35,7 +37,7 @@ export function VariantsSection({ el, route, everywhere = false }: { el: Element
     if (!getVariants) return;
     let live = true;
     const { made } = edits.current;
-    getVariants(src).then(
+    (lost ? getVariants(src, lost) : getVariants(src)).then(
       (groups) => {
         if (!live) return;
         setRead({ place, groups });
@@ -47,7 +49,7 @@ export function VariantsSection({ el, route, everywhere = false }: { el: Element
     return () => {
       live = false;
     };
-  }, [getVariants, src, place, version, rev]);
+  }, [getVariants, src, lost, place, version, rev]);
 
   useEffect(() => {
     setNote(null);
@@ -72,7 +74,7 @@ export function VariantsSection({ el, route, everywhere = false }: { el: Element
         src: group.src,
         name: row.name,
         value,
-        ...(plain(group.src) === place ? {} : { within: src }),
+        ...(plain(group.src) === place || lost ? {} : { within: src }),
         expect: row.current?.value ?? null,
         ...(route ? { route } : {}),
       });
@@ -100,7 +102,7 @@ export function VariantsSection({ el, route, everywhere = false }: { el: Element
           <div key={group.src} className="v-sec" data-testid="editor-variants" data-component={group.component} data-site={group.src}>
             <span className="v-sh">
               {/* The panel's header names what is picked; a second component says which one it is. */}
-              {plain(group.src) === place ? "Variants" : `${group.component} variants`}
+              {plain(group.src) === place || group.component === lost ? "Variants" : `${group.component} variants`}
               {lists.length > 0 && (
                 <button
                   type="button"

@@ -72,8 +72,12 @@ async function centreOf(page: Page, id: string, sel: string) {
 /** Hovers then clicks the first `sel` of frame `id`, once the overlay names it `name`. */
 async function pick(page: Page, id: string, sel: string, name: string, shift = false) {
   const p = await centreOf(page, id, sel);
-  await page.mouse.move(p.x, p.y);
-  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", name);
+  // The page can still be settling: the pointer moves until what is under it is named.
+  await expect(async () => {
+    await page.mouse.move(p.x + 1, p.y);
+    await page.mouse.move(p.x, p.y);
+    await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", name, { timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
   if (shift) await page.keyboard.down("Shift");
   await page.mouse.down();
   await page.mouse.up();
@@ -120,11 +124,11 @@ test("variants are menus at the top of Design; picking one writes the call site'
   expect(JSON.parse(res.request().postData() ?? "{}")).toMatchObject({
     src: expect.stringContaining("src/billing/InvoicesPage.tsx"),
     name: "variant",
-    value: { kind: "string", value: "primary" },
+    value: { kind: "remove" }, // primary is the default
     expect: "secondary",
   });
   expect(res.ok()).toBe(true);
-  await expect.poll(pageSource).toContain('<Button variant="primary">Export</Button>');
+  await expect.poll(pageSource).toContain("<Button>Export</Button>");
   await expect(menu).toHaveValue("primary");
 });
 
