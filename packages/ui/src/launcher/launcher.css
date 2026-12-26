@@ -1,6 +1,6 @@
 /* Home and its dialogs. What Settings and Agents use too is in @inspa/kit/sheets.css (st-). */
-#root:has(.st-home) { min-height: 100%; background: var(--paper); }
-.st-home { min-height: 100vh; background: var(--paper); color: var(--ink); font: var(--fw-regular) var(--fs-ui) / 19px var(--sans); }
+#root:has(.st-home) { min-height: 100%; background: var(--ground); }
+.st-home { min-height: 100vh; background: var(--ground); color: var(--ink); font: var(--fw-regular) var(--fs-ui) / 19px var(--sans); }
 .st-home > main { padding: 88px max(24px, min(160px, 11.1vw)) 48px; }
 .st-home p { margin: 0; }
 
@@ -14,12 +14,14 @@
 .hm-top h1 { flex: 1; }
 .hm-top .st-btn { height: 36px; }
 .hm-top .st-btn--primary { padding: 0 16px; }
-.hm-search { display: flex; align-items: center; gap: 6px; width: 286px; height: 36px; padding: 0 10px 0 8px; border-radius: var(--r-3); background: var(--fill); }
+.hm-search { display: flex; align-items: center; gap: 6px; width: 286px; height: 36px; padding: 0 10px 0 8px; border-radius: var(--r-3); background: var(--fill); box-shadow: var(--st-sh); }
 .hm-search:focus-within { box-shadow: var(--focus-ring); }
 .hm-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; appearance: none; outline: 0; /* allow-focus: the ring is on the field around it */ }
 .hm-search input::placeholder { color: var(--ink-2); }
 
-.st-home section { padding-top: 22px; }
+/* A project is a box: white on the grey ground, so what is in it is plainly its own. */
+.st-home section { margin-top: 16px; padding: 14px 18px 18px; border-radius: var(--r-4); background: var(--float); box-shadow: 0 0 0 1px var(--line), var(--sh-1); }
+.hm-top + section { margin-top: 22px; }
 .hm-head { display: flex; align-items: center; gap: 10px; min-width: 0; padding-bottom: 14px; }
 .hm-head .grow { flex: 1; }
 .hm-head h2, .hm-empty h2 { margin: 0; font-size: var(--fs-heading); line-height: 23px; font-weight: var(--fw-semibold); letter-spacing: -0.01em; white-space: nowrap; }
@@ -109,9 +111,9 @@ section[aria-busy="true"] { opacity: 0.5; pointer-events: none; }
 .np-ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .np-libs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .np-pane { display: flex; flex-direction: column; gap: 12px; min-height: 250px; }
-.st-pick { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 2px; min-width: 0; padding: 12px 14px; border: 0; border-radius: var(--r-4); background: none; color: inherit; font: inherit; text-align: left; box-shadow: inset 0 0 0 1px var(--line-strong); }
-.st-pick:is(:hover, :active) { background: var(--fill); }
-.st-pick[aria-pressed="true"] { background: none; box-shadow: inset 0 0 0 1.5px var(--ink); }
+.st-pick { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 2px; min-width: 0; padding: 12px 14px; border: 0; border-radius: var(--r-4); background: var(--fill); color: inherit; font: inherit; text-align: left; box-shadow: var(--st-sh, none); }
+.st-pick:is(:hover, :active) { background: var(--fill-hover); }
+.st-pick[aria-pressed="true"] { background: var(--fill); box-shadow: inset 0 0 0 1.5px var(--ink); }
 .st-pick b { font-weight: var(--fw-semibold); }
 .np-libs svg { margin-bottom: 8px; }
 .st-pick.np-project { flex-direction: row; justify-content: flex-start; gap: 12px; }
@@ -121,19 +123,30 @@ section[aria-busy="true"] { opacity: 0.5; pointer-events: none; }
 .np-look { display: flex; flex-direction: column; gap: 14px; }
 .np-colors { display: flex; gap: 12px; padding: 4px; }
 .np-colors button { width: 26px; height: 26px; min-height: 0; padding: 0; border: 0; border-radius: 50%; }
-.np-colors button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--float), 0 0 0 4px var(--ink); }
+.np-colors button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--ink); }
 .np-colors button:focus-visible { outline: 2px solid var(--sel); outline-offset: 5px; }
 .np-foot { padding-top: 14px; border-top: 1px solid var(--line); }
 .np-foot .grow { flex: 1; }
-/* A small picture of the new app: white in any theme, as the app is. */
-.np-preview { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; border-radius: var(--r-4); background: var(--ip-on-accent); color: var(--np-ink); box-shadow: 0 0 0 1px var(--line-strong); font: var(--fs-ui) / 19px var(--np-font); }
-.np-preview strong { font-size: var(--fs-heading); line-height: 24px; }
-.np-preview > span { display: flex; align-items: center; justify-content: space-between; min-height: 36px; padding: 0 12px; border: 1px solid color-mix(in srgb, currentColor 12%, transparent); border-radius: var(--np-radius); }
-.np-preview > span + span { min-height: 44px; }
-.np-preview em { padding: 1px 8px; border-radius: var(--np-radius); background: var(--np-color); color: var(--ip-on-accent); font-size: var(--fs-label); font-style: normal; font-weight: 600; }
-.np-preview div { display: flex; gap: 8px; }
-.np-preview i { padding: 7px 13px; border: 1px solid color-mix(in srgb, currentColor 12%, transparent); border-radius: var(--np-radius); font-style: normal; font-weight: 600; }
-.np-preview i:first-child { border-color: transparent; background: var(--np-color); color: var(--ip-on-accent); }
+/* The new app as a wireframe: dashed outlines and grey bars where words and pictures go. Only what is picked here is
+   drawn for real: the main colour, the corners and the lettering. */
+.np-wire { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.np-wire > figcaption { font-size: var(--fs-small); line-height: 17px; font-weight: var(--fw-semibold); }
+.np-wf { display: flex; flex-direction: column; gap: 14px; padding: 12px 16px 16px; border: 1.5px dashed var(--np-edge); border-radius: var(--r-3); color: var(--muted); pointer-events: none; user-select: none;
+  --np-edge: color-mix(in srgb, var(--muted) 55%, transparent); --np-bar: color-mix(in srgb, var(--muted) 30%, transparent); }
+.np-wf i { flex: none; display: block; width: var(--w, 100%); height: 7px; border-radius: var(--r-pill); background: var(--np-bar); }
+.np-wf-row { display: flex; align-items: center; gap: 10px; }
+.np-wf-row > .grow { flex: 1; }
+.np-wf-nav { margin: 0 -16px; padding: 0 16px 12px; border-bottom: 1.5px dashed var(--np-edge); }
+.np-wf-nav i:first-child { width: 14px; height: 14px; }
+.np-wf-name { font: var(--fw-semibold) var(--fs-heading) / 22px var(--np-font); color: var(--ink-2); }
+.np-wf-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.np-wf-card { display: flex; flex-direction: column; gap: 7px; padding: 8px; border: 1.5px dashed var(--np-edge); border-radius: var(--np-radius); }
+/* A picture's place: a crossed box. */
+.np-wf-pic { height: 34px; border-radius: calc(var(--np-radius) / 2);
+  background: linear-gradient(to top right, transparent calc(50% - 0.75px), var(--np-edge) calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px)),
+    linear-gradient(to bottom right, transparent calc(50% - 0.75px), var(--np-edge) calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px)), var(--np-bar); }
+.np-wf-btn { display: flex; align-items: center; justify-content: center; width: 84px; height: 28px; border: 1.5px dashed var(--np-edge); border-radius: var(--np-radius); }
+.np-wf-btn--main { border-color: transparent; background: var(--np-color); --np-bar: rgba(255, 255, 255, 0.75); }
 .hm-signin { display: flex; align-items: center; gap: 16px; margin-top: 20px; padding: 10px 10px 10px 16px; border-radius: var(--r-4); box-shadow: inset 0 0 0 1px var(--line); }
 .hm-signin p { flex: 1; min-width: 0; }
 .hm-signin b { font-weight: var(--fw-semibold); }
