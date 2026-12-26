@@ -76,7 +76,8 @@ test("paste a Figma link in the chat, connect, and build the design", async ({ p
   expect((await Promise.all(replies)).join("\n")).not.toContain(FIGMA_TOKEN);
 
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Your agents" }).click();
+  await page.getByTestId("editor-mark").click();
+  await page.getByTestId("editor-menu-agents").click();
   const row = page.getByTestId("figma");
   await expect(row).toHaveAttribute("data-state", "connected");
   await row.getByRole("button", { name: "Disconnect Figma" }).click();

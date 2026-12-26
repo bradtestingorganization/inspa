@@ -4,7 +4,7 @@ description: Use the plan you already have, or a key of your own. Editing by han
 ---
 ![The setup screen: the chat in inspa on the left, your own agent on the right](app-agents)
 
-Open **Settings**, then **Agents and GitHub**.
+Press the logo, then **LLM connectors**.
 
 ## A plan you already have
 

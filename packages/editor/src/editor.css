@@ -308,9 +308,9 @@
 
 /* SH-16, V3-05: Share is a fill button. */
 .ed-isl .ed-tb { font-weight: var(--fw-medium); border-radius: var(--r-3); }
-.ed-isl .ed-tb:is(.ed-home, .ed-agents, .ed-project) { color: var(--ink-2); }
-.ed-agents { width: 32px; padding: 0; justify-content: center; }
-.ed-agents svg { width: 16px; height: 16px; }
+.ed-isl .ed-tb:is(.ed-home, .ed-tb-icon, .ed-project) { color: var(--ink-2); }
+.ed-tb-icon { width: 32px; padding: 0; justify-content: center; }
+.ed-tb-icon svg { width: 16px; height: 16px; }
 .ed-session b { overflow: hidden; max-width: 220px; text-overflow: ellipsis; font-weight: var(--fw-semibold); }
 .ed-fillbtn { background: var(--fill); padding: 0 12px; font-weight: var(--fw-medium); }
 
@@ -443,9 +443,8 @@
     box-shadow: 0 0 0 calc(1 * var(--ed-px, 1px)) color-mix(in srgb, var(--white) 8%, transparent), var(--sh-frame);
   }
 }
-/* A click on a page draws nothing round it. A 3 px blue outline at any zoom (--ed-px is 1 screen px) says which pages are
-   picked when there are several, and where the keys go when the canvas was reached with the keyboard. */
-.ed-canvas:is([data-several], :focus-visible) .ed-fr[data-selected] > .ed-frame { box-shadow: 0 0 0 calc(3 * var(--ed-px, 1px)) var(--sel), var(--sh-1); }
+/* A picked page wears a blue outline, 2 screen px at any zoom (--ed-px is 1 screen px). The pages round it stay as they are. */
+.ed-canvas .ed-fr[data-selected] > .ed-frame { box-shadow: 0 0 0 calc(2 * var(--ed-px, 1px)) var(--sel), var(--sh-1); }
 /* C11: the frames the hovered History entry changed, outlined through the sheet's scrim. */
 /*
  * Level of detail (SH-3, lod.ts; FrameBody.tsx sets data-detail on .ed-frame). Shielded in this slice: the pointer

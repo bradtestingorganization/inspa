@@ -360,19 +360,6 @@ test("MO-FO-7: '?' opens shortcut sheet with staggered section delays (--stagger
   expect(delays[1]!.delay - delays[0]!.delay).toBe(24);
 });
 
-test("MO-FO-9: canvas selection settles into faint editor-next-ring preview on next sibling", async ({ page }) => {
-  await open(page);
-  await selectPill(page);
-  // Step to the pill's cell parent (`<td>`) which has sibling cells in the row.
-  await f6ToCanvas(page);
-  await page.keyboard.press("Shift+Enter");
-  const nextRing = page.getByTestId("editor-next-ring");
-  await expect(nextRing).toBeVisible({ timeout: 2000 });
-  const opacity = await nextRing.evaluate((el) => Number.parseFloat(getComputedStyle(el).opacity));
-  expect(opacity).toBeGreaterThan(0);
-  expect(opacity).toBeLessThan(0.6);
-});
-
 test("T-FO-10 (all sources): overlay lock and runs-live forward to editor-announce and editor-announce-urgent", async ({ page }) => {
   await open(page);
   await selectPill(page);

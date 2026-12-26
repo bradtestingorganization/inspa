@@ -3,7 +3,7 @@
  * Set-up steps come from `steps/`; the order of an open is open-project.ts.
  */
 import {
-  AgentsPage,
+  AgentsDialog,
   confirm,
   createSetupApi,
   deleteWords,
@@ -418,7 +418,7 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
             />
           </Dialog>
         ) : over === "agents" ? (
-          <AgentsPage api={setup} project={current?.name ?? null} doneLabel="Go to Home" onDone={home} />
+          <AgentsDialog api={setup} project={current?.name ?? null} onClose={home} />
         ) : over ? (
           <OpenPage api={api} project={over.page} onOpen={(to) => start(over.page.path, to)} onClose={home} />
         ) : null}

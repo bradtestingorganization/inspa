@@ -152,54 +152,6 @@ export function chipText(sel: readonly ElementRef[], likeCount = 0): string {
   return first.shared ? sharedName(name) : name;
 }
 
-export type RingPhase = "entering" | "open" | "closing";
-
-export interface RingRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-export interface MemberRing {
-  id: string;
-  rect: RingRect;
-}
-
-export interface RingModel {
-  state: RingPhase;
-  from: RingRect | null;
-  to: RingRect;
-  count: number;
-  members: readonly MemberRing[];
-}
-
-export function unionRect(rects: readonly RingRect[]): RingRect {
-  const x1 = Math.min(...rects.map((r) => r.x));
-  const y1 = Math.min(...rects.map((r) => r.y));
-  const x2 = Math.max(...rects.map((r) => r.x + r.width));
-  const y2 = Math.max(...rects.map((r) => r.y + r.height));
-  return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
-}
-
-/**
- * V3-03 T-SEL-03: one ring state transition.
- * First selection enters from null; moving A -> B glides from A to B; clearing transitions to "closing";
- * multi-selection yields one union ring plus one member ring per selected element id.
- */
-export function nextRing(prev: RingModel | null, sel: readonly ElementRef[]): RingModel | null {
-  if (!sel.length) {
-    if (!prev || prev.state === "closing") return prev;
-    return { ...prev, state: "closing", from: prev.to, to: prev.to };
-  }
-  const to = sel.length === 1 ? sel[0]!.box : unionRect(sel.map((e) => e.box));
-  const members: MemberRing[] = sel.length > 1 ? sel.map((e) => ({ id: elementKey(e), rect: e.box })) : [];
-  if (!prev || prev.state === "closing") {
-    return { state: "entering", from: null, to, count: sel.length, members };
-  }
-  return { state: "open", from: prev.to, to, count: sel.length, members };
-}
-
 /**
  * SY-2: what a screen reader hears when the selection changes ("StatusPill, component, on Invoices, md, light. 3 like
  * this."). `likeThis` is how many elements on the frame are written where the primary is (what ⌘⇧A selects, itself

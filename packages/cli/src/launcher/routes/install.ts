@@ -8,6 +8,8 @@
  *   a larger repository that installs from its top). It is true while an install of that project is running.
  * - `POST /api/launcher/install/start {path}` starts the install and answers its state (below). One install runs per
  *   install root: a second start joins the one that is running; after it ended, a start is a retry.
+ * - `POST /api/launcher/install/fix {path}` (after a failure: Fix with AI) asks the person's AI why it failed, installs again
+ *   the way it says, and answers like a start. ../install-fix.ts says what the AI may choose; it changes no project file.
  * - `GET /api/launcher/install/status?path=<folder>&since=<n>` answers the state, with the log lines from line `n` on.
  * - `POST /api/launcher/install/cancel {path}` stops it, with every process it started, and answers the state.
  *
@@ -29,6 +31,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { isStaticProject } from "../../static/project.js";
+import { editAgentOf } from "../../data-api.js";
+import { askForFix, saveInstallFix, type InstallFix, type TriedInstall } from "../install-fix.js";
 import { runInstall, scrubSecrets, type InstallPhase, type InstallRun } from "../install.js";
 import { detectPackageManager, ensurePackageManager, installState, MANAGER_NAMES, toolsDir, type PackageManager } from "../package-manager.js";
 import { projectToolchain, toolchainView, type ToolchainView } from "../runtime.js";
@@ -74,6 +78,8 @@ interface Job {
   warnings: string[];
   toolchain: ToolchainView | null;
   cancelled: boolean;
+  /** Stops the AI while it works out a fix. */
+  stopAsking: AbortController;
   /** Resolves when nothing of this job is running any more. Never rejects. */
   ended: Promise<void>;
 }
@@ -189,21 +195,25 @@ async function stop(job: Job): Promise<void> {
   }
   // Fetching a missing manager cannot be interrupted (it ends by itself, in Inspa's own folder, and no install
   // follows it); the install can, with its whole process tree.
+  job.stopAsking.abort();
   if (job.run) {
     await job.run.cancel();
     await job.ended;
   }
 }
 
-/** Start an install. `after`: the attempt before it, which has to be over first. */
-function begin(dir: string, after: Promise<void> = Promise.resolve()): Job {
-  const pm = detectPackageManager(dir);
-  const name = MANAGER_NAMES[pm.name];
+/** How often the AI is asked before Inspa gives up. */
+const FIXES = 3;
+
+/** Start an install. `after`: the attempt before it, which has to be over first. `failed`: how that one failed, for the AI to fix. */
+function begin(dir: string, { after = Promise.resolve(), failed }: { after?: Promise<void> | undefined; failed?: TriedInstall } = {}): Job {
+  const first = detectPackageManager(dir);
+  const name = MANAGER_NAMES[first.name];
   const job: Job = {
-    root: pm.root,
-    manager: pm.name,
+    root: first.root,
+    manager: first.name,
     status: "running",
-    text: "Getting ready",
+    text: failed ? "Working out what went wrong" : "Getting ready",
     phase: "preparing",
     note: null,
     prelude: [],
@@ -212,6 +222,7 @@ function begin(dir: string, after: Promise<void> = Promise.resolve()): Job {
     warnings: [],
     toolchain: null,
     cancelled: false,
+    stopAsking: new AbortController(),
     ended: Promise.resolve(),
   };
   const fail = (failure: NonNullable<Job["failure"]>) => {
@@ -221,45 +232,90 @@ function begin(dir: string, after: Promise<void> = Promise.resolve()): Job {
     job.text = failure.what;
     job.failure = failure;
   };
-  job.ended = (async () => {
-    await after;
-    if (job.cancelled) return;
+  /** One install; answers why it failed, or null. */
+  const install = async (): Promise<Job["failure"]> => {
+    const pm = detectPackageManager(dir);
     // The project's Node and PATH: the designer's own when it fits the project, else the app's (runtime.ts).
     const chain = await projectToolchain(pm.root);
     const env = { ...process.env, ...chain.env };
     const tool = await ensurePackageManager(pm.name, {
-      version: pm.version,
-      cwd: pm.root,
+      project: pm,
       env,
       nodeDir: chain.node ? path.dirname(chain.node.path) : null,
-      // Only called when the manager is missing and is about to be fetched.
+      // Only called when the manager is missing, or can't install this project, and is about to be fetched.
       onStep: () => {
         job.text = `Getting ${name}`;
-        job.note = `${name} is the tool this project installs its packages with, and it is not on this computer yet. Inspa is downloading it into its own folder (${toolsDir()}). Nothing else on this computer is changed.`;
+        const why = chain.manager.path ? `the one on this computer (${chain.manager.version ?? "unknown"}) can't install it` : "it is not on this computer yet";
+        job.note = `${name} is the tool this project installs its packages with, and ${why}. Inspa is downloading it into its own folder (${toolsDir()}). Nothing else on this computer is changed.`;
       },
     });
-    job.prelude = tool.log.map(scrubSecrets);
-    if (!tool.ok) return fail({ kind: tool.kind === "needs-node" ? "manager-missing" : tool.kind, what: tool.what, fix: tool.fix });
-    if (job.cancelled) return;
+    job.prelude.push(...tool.log.map(scrubSecrets));
+    if (!tool.ok) return { kind: tool.kind === "needs-node" ? "manager-missing" : tool.kind, what: tool.what, fix: tool.fix };
+    if (job.cancelled) return CANCELLED;
     job.toolchain = { ...toolchainView(chain), managerVersion: tool.version ?? chain.manager.version };
     if (chain.node)
       job.prelude.push(`# Node.js ${chain.node.version ?? "?"} (${chain.node.source === "inspa" ? "Inspa's own" : "this computer's"}): ${chain.node.path}`);
     if (chain.note) job.prelude.push(`# ${chain.note}`);
-    job.prelude.push(`# Installing with ${name}${tool.version ? ` ${tool.version}` : ""} (${tool.bin}) in ${pm.root}`);
+    job.prelude.push(`# Installing with ${[name, tool.version, ...pm.flags].filter(Boolean).join(" ")} (${tool.bin}) in ${pm.root}`);
     job.text = "Getting ready";
-    const run = runInstall({ dir: pm.root, pm: pm.name, bin: tool.bin, env: tool.env });
+    const run = runInstall({ dir: pm.root, pm: pm.name, bin: tool.bin, env: tool.env, flags: pm.flags });
     job.run = run;
     const result = await run.result;
-    if (result.ok) {
-      if (job.cancelled) return;
-      job.status = "done";
-      job.phase = "done";
-      job.text = result.summary;
-      job.warnings = result.warnings;
-    } else fail({ kind: result.cause.kind, what: result.cause.what, fix: result.cause.fix });
+    if (!result.ok) return { kind: result.cause.kind, what: result.cause.what, fix: result.cause.fix };
+    job.warnings = result.warnings;
+    job.text = result.summary;
+    return null;
+  };
+  /** Install the way the AI says, until it works or it has no more to try. */
+  const fixed = async (last: TriedInstall): Promise<Job["failure"]> => {
+    const agent = editAgentOf(first.root);
+    if (!agent?.planOpen) return { kind: "no-ai", what: "No AI is ready to fix this.", fix: "Connect one on the Agents page, then try again." };
+    const tried: TriedInstall[] = [last];
+    let keep: InstallFix | null = last.fix;
+    const say = (line: string) => job.prelude.push(scrubSecrets(`# ${line}`));
+    try {
+      for (let n = 0; n < FIXES; n++) {
+        job.text = "Working out what went wrong";
+        const answer = await askForFix(agent, first, tried, job.stopAsking.signal);
+        if (job.cancelled) return CANCELLED;
+        say(`${agent.name}: ${answer.why}`);
+        if (!answer.fix) return { kind: "needs-person", what: answer.why, fix: answer.person ?? "Show the details to a developer on the team." };
+        job.note = answer.why;
+        await saveInstallFix(first.root, first.name, answer.fix);
+        const from = job.prelude.length;
+        const failure = await install();
+        if (!failure) {
+          keep = answer.fix;
+          return null;
+        }
+        if (job.cancelled) return CANCELLED;
+        job.prelude.push(...(job.run?.log() ?? []));
+        job.run = null;
+        tried.push({ fix: answer.fix, failure, log: job.prelude.slice(from) });
+      }
+      const why = tried.at(-1)!.failure;
+      return { ...why, what: `AI tried ${FIXES} ways to install the packages, and none worked. ${why.what}` };
+    } finally {
+      // A choice that didn't help must not follow the project around.
+      if (keep === last.fix) await saveInstallFix(first.root, first.name, keep);
+    }
+  };
+  job.ended = (async () => {
+    await after;
+    if (job.cancelled) return;
+    const failure = failed ? await fixed(failed) : await install();
+    if (failure) return fail(failure);
+    if (job.cancelled) return;
+    job.status = "done";
+    job.phase = "done";
   })().catch((e: unknown) => {
-    fail({ kind: "unknown", what: "The install could not be started.", fix: "Show the details to a developer on the team." });
-    job.prelude.push(`error: ${e instanceof Error ? e.message : String(e)}`);
+    const why = e instanceof Error ? e.message : String(e);
+    job.prelude.push(`error: ${scrubSecrets(why)}`);
+    fail(
+      failed
+        ? { kind: "no-ai", what: `The AI could not answer: ${scrubSecrets(why)}`, fix: "Try again, or choose another one on the Agents page." }
+        : { kind: "unknown", what: "The install could not be started.", fix: "Show the details to a developer on the team." },
+    );
   });
   return job;
 }
@@ -290,7 +346,22 @@ export const routes: LauncherRoute[] = [
       if (job?.status === "running") return { body: view(job) };
       // A retry: whatever the last attempt started is gone before the next one begins.
       if (job) await stop(job);
-      const next = begin(dir, job?.ended);
+      const next = begin(dir, { after: job?.ended });
+      jobs.set(next.root, next);
+      return { body: view(next) };
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/launcher/install/fix",
+    async handle({ json, launcher }) {
+      const dir = folderOf(((await json()) as { path?: unknown } | null)?.path);
+      const { jobs, job } = jobFor(launcher, dir);
+      if (job?.status === "running") return { body: view(job) };
+      if (job?.status !== "failed" || !job.failure) throw new InstallRequestError(409, "There is no failed install to fix.");
+      const { flags, needs } = detectPackageManager(dir);
+      const fix = needs.only || flags.length ? { version: needs.only, flags } : null;
+      const next = begin(dir, { after: job.ended, failed: { fix, failure: job.failure, log: logOf(job) } });
       jobs.set(next.root, next);
       return { body: view(next) };
     },

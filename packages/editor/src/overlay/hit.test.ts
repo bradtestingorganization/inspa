@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MarkBox } from "@inspa/protocol";
-import { buildTree, childOf, chipPlacement, hasHandles, hitTest, nameOf, parentOf, refOf, sameSource, siblingOf } from "./hit.js";
+import { buildTree, childOf, chipPlacement, hasHandles, hitTest, isBlank, nameOf, parentOf, refOf, sameSource, siblingOf } from "./hit.js";
 
 const box = (src: string, x: number, y: number, width: number, height: number, extra: Partial<MarkBox> = {}): MarkBox => ({
   src,
@@ -98,6 +98,48 @@ describe("what a click means, on real pages", () => {
   });
   it("a table column's cell function is not a component", () => {
     expect(at(20, 510)).toEqual(["div", false]);
+  });
+});
+
+describe("a click on what is selected goes into it, as in Figma", () => {
+  const page = "pages/Home.tsx";
+  // Card (component) > Row (component) > Button (component) > icon and label; and a plain wrapper with words in the Card.
+  const t = buildTree([
+    box("Card.tsx:1:1", 0, 0, 400, 300, { component: "Card", usage: `${page}:3:1` }),
+    box("Card.tsx:2:1", 10, 10, 380, 200, { component: "Card" }),
+    box("Row.tsx:1:1", 20, 20, 300, 60, { component: "Row", usage: "Card.tsx:3:1" }),
+    box("Row.tsx:2:1", 24, 24, 290, 50, { component: "Row" }),
+    box("Button.tsx:1:1", 30, 30, 120, 30, { tag: "button", component: "Button", usage: "Row.tsx:3:1" }),
+    box("Icon.tsx:1:1", 34, 36, 16, 16, { tag: "svg", component: "Icon", usage: "Row.tsx:4:1" }),
+    box("Icon.tsx:2:1", 36, 38, 10, 10, { tag: "path", component: "Icon" }),
+    box("Button.tsx:2:1", 60, 36, 60, 16, { tag: "span", component: "Button" }),
+    box("Card.tsx:9:1", 20, 120, 200, 40, { component: "Card" }),
+    box("Card.tsx:10:1", 30, 124, 60, 16, { tag: "p", component: "Card" }),
+  ]);
+  /** Clicks the same point `n` times, each with what the last one selected. */
+  const clicks = (x: number, y: number, n: number, from: number | null = null) => {
+    const out: number[] = [];
+    for (let k = 0; k < n; k++) out.push((from = hitTest(t, x, y, false, from)!.i));
+    return out;
+  };
+  it("reaches the label of a button, then stays there", () => expect(clicks(70, 40, 3)).toEqual([4, 7, 7]));
+  it("an icon is the last stop, never its path", () => expect(clicks(40, 42, 3)).toEqual([4, 5, 5]));
+  it("goes through components nested in components, whatever the depth", () => {
+    // From the Card: over the Row's empty space, the Row, then the box inside it.
+    expect(clicks(250, 40, 4, 0)).toEqual([2, 3, 3, 3]);
+    // Straight to the button when that is what is clicked.
+    expect(clicks(70, 40, 2, 0)).toEqual([4, 7]);
+  });
+  it("with the label selected, a click on the icon beside it picks the icon, and one on the button's edge the button", () => {
+    expect(hitTest(t, 40, 42, false, 7)!.i).toBe(5);
+    expect(hitTest(t, 145, 55, false, 7)!.i).toBe(4);
+  });
+  it("a selection somewhere else changes nothing", () => expect(hitTest(t, 70, 40, false, 9)!.i).toBe(4));
+  it("⌘ still reaches the deepest one at once", () => expect(hitTest(t, 40, 42, true, 0)!.i).toBe(6));
+  it("knows furniture's blank area from its links and words", () => {
+    const n = (tag: string, height: number, children: number[] = []) => ({ i: 0, parent: null, children, box: box("App.tsx:1:1", 0, 0, 200, height, { tag }) });
+    expect([n("aside", 800, [1]), n("main", 800), n("div", 60, [1])].map(isBlank)).toEqual([true, true, true]);
+    expect([n("a", 60, [1]), n("h2", 60, [1]), n("span", 20), n("svg", 60, [1])].map(isBlank)).toEqual([false, false, false, false]);
   });
 });
 

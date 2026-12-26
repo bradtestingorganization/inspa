@@ -88,6 +88,16 @@ export const installStartCommand = defineCommand({
   response: InstallViewSchema,
 });
 
+export const installFixCommand = defineCommand({
+  name: "launcher.installFix",
+  group: "launcher",
+  method: "POST",
+  path: "/api/launcher/install/fix",
+  summary: "After a failed install: the person's AI picks a package manager version and options, and the packages are installed that way. Answers at once.",
+  request: FolderRequest,
+  response: InstallViewSchema,
+});
+
 export const installStatusCommand = defineCommand({
   name: "launcher.installStatus",
   group: "launcher",
@@ -343,6 +353,7 @@ export const githubSignOutCommand = defineCommand({
 export const launcherStepCommands = [
   installCheckCommand,
   installStartCommand,
+  installFixCommand,
   installStatusCommand,
   installCancelCommand,
   envStatusCommand,

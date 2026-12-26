@@ -50,7 +50,6 @@ export function ElementMarquee({
   treeOf,
   refOf,
   onPreview,
-  onCommitRect,
   onArm,
   onRelease,
 }: {
@@ -58,7 +57,6 @@ export function ElementMarquee({
   treeOf: (frameId: string) => BoxTree | undefined;
   refOf: (frameId: string, tree: BoxTree, i: number) => ElementRef;
   onPreview?: (p: MarqueePreview | null) => void;
-  onCommitRect?: (r: { x: number; y: number; width: number; height: number } | null) => void;
   /** Every primary press, before the overlay's own: whether this press may grow into a marquee. */
   onArm?: (armed: boolean) => void;
   /** An armed press ended: `moved` false is a click (release with no drag), true a drag or an Esc. */
@@ -72,8 +70,6 @@ export function ElementMarquee({
   const box = useRef<HTMLDivElement>(null);
   const previewRef = useRef(onPreview);
   previewRef.current = onPreview;
-  const commitRectRef = useRef(onCommitRect);
-  commitRectRef.current = onCommitRect;
   const armRef = useRef(onArm);
   armRef.current = onArm;
   const releaseRef = useRef(onRelease);
@@ -153,20 +149,10 @@ export function ElementMarquee({
     const onUp = (e: PointerEvent) => {
       const d = drag;
       drag = null;
-      const f = d ? framesRef.current.find((x) => x.id === d.frameId) : undefined;
-      const r = root.getBoundingClientRect();
-      let marqRect: { x: number; y: number; width: number; height: number } | null = null;
-      if (d?.moved && f) {
-        const [x1, y1] = toRoot(f, d.wx, d.wy);
-        const x2 = e.clientX - r.left;
-        const y2 = e.clientY - r.top;
-        marqRect = { x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) };
-      }
       const els = d?.moved ? hitsFor(d, e.clientX, e.clientY) : [];
       hide();
       if (d) releaseRef.current?.(d.moved);
       if (!d?.moved || !els.length) return;
-      commitRectRef.current?.(marqRect);
       store.getState().setSelection(marqueeResult(d.before, els, d.add));
     };
     const onKey = (e: KeyboardEvent) => {

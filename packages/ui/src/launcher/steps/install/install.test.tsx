@@ -147,12 +147,13 @@ describe("launcher install step", () => {
     expect(alert.textContent).toContain(OFFLINE.what);
     expect(alert.textContent).toContain(OFFLINE.fix);
     expect(alert.textContent).not.toContain("ENOTFOUND");
+    expect(page.queryByRole("button", { name: "Fix with AI" })).toBeNull(); // no AI brings the internet back
     const retry = page.getByRole("button", { name: "Retry" });
     await waitFor(() => expect(document.activeElement).toBe(retry));
     expect(navigate).not.toHaveBeenCalled();
     expect(page.queryByTestId("install-now")).toBeNull(); // a failure is still: nothing spins
 
-    fireEvent.click(page.getByRole("button", { name: "Copy details for an engineer" }));
+    fireEvent.click(page.getByRole("button", { name: "Copy details" }));
     await page.findByText("Copied.");
     const copied = (writeText.mock.calls[0] as unknown as [string])[0];
     expect(copied).toBe(detailsText(PATH, { manager: "npm", failure: OFFLINE }, log));
@@ -168,6 +169,27 @@ describe("launcher install step", () => {
     expect(page.queryByRole("alert")).toBeNull();
     expect(page.queryByRole("button", { name: "Retry" })).toBeNull();
     expect(page.getByRole("log").textContent).not.toContain("ENOTFOUND"); // the new attempt's output
+  });
+
+  it("Fix with AI asks for the AI's way, shows what it found, and moves on when it worked", async () => {
+    const failure = { kind: "unknown", what: "pnpm stopped with exit code 1.", fix: "Show the details to a developer on the team." };
+    const note = "This project needs a newer pnpm.";
+    const server = fakeServer({
+      start: [view({ status: "failed", phase: "failed", text: failure.what, failure })],
+      status: [view({ text: "Getting pnpm", note }), view({ status: "done", phase: "done", text: "Done in 3 s", note })],
+    });
+    const { post } = server.api;
+    server.api.post = (async (path: string, body?: unknown) => {
+      const said = await post(path, body);
+      return path.endsWith("/install/fix") ? view({ text: "Working out what went wrong" }) : said;
+    }) as LauncherApi["post"];
+    const navigate = start(server);
+    const fix = await page.findByRole("button", { name: "Fix with AI" });
+    await waitFor(() => expect(document.activeElement).toBe(fix));
+    fireEvent.click(fix);
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("http://127.0.0.1:4600/"));
+    expect(server.count("POST /api/launcher/install/fix")).toBe(1);
+    expect(server.count("POST /api/launcher/install/start")).toBe(1);
   });
 
   it("Cancel stops the install on the server and returns to the home", async () => {

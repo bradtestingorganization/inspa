@@ -1,5 +1,5 @@
-// Settings and Your agents, over the canvas: the shortcut opens Settings with focus inside and Esc gives it back; the
-// theme and the start command are kept; Your agents says what the machine has without signing in or starting anything.
+// Settings and LLM connectors, over the canvas: the shortcut opens Settings with focus inside and Esc gives it back; the
+// theme and the start command are kept; LLM connectors says what the machine has without signing in or starting anything.
 import type { ChildProcess } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,7 +29,7 @@ test.afterAll(async () => {
 });
 
 for (const theme of ["Light", "Dark"] as const) {
-  test(`Settings and Your agents, ${theme}`, async ({ page }) => {
+  test(`Settings and LLM connectors, ${theme}`, async ({ page }) => {
     const signIns: string[] = [];
     page.on("request", (r) => {
       if (r.method() === "POST" && r.url().includes("sign-in")) signIns.push(r.url());
@@ -64,5 +64,24 @@ for (const theme of ["Light", "Dark"] as const) {
     await expect(agents).toContainText("GitHub");
     expect(await serious("agents")).toEqual([]);
     expect(signIns).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(agents).toHaveCount(0);
+
+    // What the Inspa menu opens is a window over the canvas, never a page of its own.
+    for (const [item, window] of [
+      ["agents", "LLM connectors"],
+      ["extras", "Skills and MCP servers"],
+      ["settings", "Settings"],
+      ["shortcuts", "Keyboard shortcuts"],
+      ["help", "Help"],
+    ] as const) {
+      await page.getByTestId("editor-mark").click();
+      await page.getByTestId(`editor-menu-${item}`).click();
+      const dialog = page.getByRole("dialog", { name: window });
+      await expect(dialog).toBeVisible();
+      expect((await dialog.boundingBox())!.width).toBeLessThan(1000);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+    }
   });
 }

@@ -175,3 +175,10 @@ test("the Sidebar: a plain click selects the screen; ⌘-click selects it, 'on e
   await expect(page.getByTestId("composer-target")).not.toHaveText("Invoices");
   await page.screenshot({ path: info.outputPath("3-cmd-click-sidebar.png") });
 });
+
+test("a link in the Sidebar is picked by a plain click, marked 'on every screen'", async ({ page }) => {
+  await open(page);
+  await clickAt(page, await inApp(page, "aside.sidebar a"));
+  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+  await expect(page.getByTestId("editor-selbar-tag")).toContainText("on every screen");
+});

@@ -121,9 +121,11 @@ export function writeFakeFixtures(brief: FixturesBrief, cwd: string, onWrite?: (
 
 /**
  * The FakeAgent's answer to the two sample-data prompts (@inspa/data sample/write.ts): one example answer per request it
- * is asked to read, or "Written name 1", "Written name 2"… for the records it is asked to write. Undefined for any other prompt.
+ * is asked to read, or "Written name 1", "Written name 2"… for the records it is asked to write; and to Fix with AI (cli
+ * install-fix.ts): version 9 of the package manager. Undefined for any other prompt.
  */
 export function fakeSampleData(prompt: string): string | undefined {
+  if (/^Installing this project's packages with \w+ failed/.test(prompt)) return `{"why": "It needs version 9.", "version": "9", "flags": []}`;
   const json = (from: RegExp): unknown => {
     const at = from.exec(prompt);
     if (!at) return undefined;

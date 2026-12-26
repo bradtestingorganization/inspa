@@ -6,8 +6,8 @@
  * `detectProject` (../detect) decides it: the `packageManager` field of the nearest package.json that has
  * one, then the nearest lockfile, looked up from `dir` to the workspace root; with neither, npm. On top
  * of that answer it reports
- * - `version` (the exact one the `packageManager` field names; for a pnpm lockfile of an old format, the major that
- *   still reads it; else null) and `major` (from the version; a v1 yarn.lock means 1),
+ * - `version` (the exact one the `packageManager` field names; else the major its `engines` or an old lockfile asks for;
+ *   else null), `needs` (which versions can install it at all) and `major` (from the version; a v1 yarn.lock means 1),
  * - `root`: the folder installs run in. In a monorepo that is the workspace root (`findWorkspace`,
  *   ../workspace), from any package inside it; otherwise the folder with the package.json (or with the
  *   lockfile, when that sits above it),
@@ -24,8 +24,10 @@
  * - pnpm, yarn without Corepack, and bun: `npm install --prefix <tools>/<name> --ignore-scripts`, a plain
  *   local install of the registry package (for bun the executable is the platform package's file). A link to it goes
  *   into <tools>/bin, which is on the PATH of everything the app starts (./runtime.ts): the project's dev server too.
- * - pnpm for a lockfile of an old format: the same local install, in its own folder (`<tools>/pnpm-9`) and without the
- *   link, because every other project runs the newest. `ownPnpm` finds it again to start the app (./runtime.ts).
+ * - One that is here but can't install the project (`fitsProject`: pnpm 8 for a workspace file of pnpm 10, a pnpm too
+ *   new for an old lockfile, Yarn 1 for a Yarn 4 project): the same local install, in a folder of its own
+ *   (`<tools>/pnpm-10`) and without the link. The person's own stays as it is and runs every other project.
+ *   `ownManagers` finds the copy again to start the app (./runtime.ts).
  * - npm: it comes with Node.js and cannot be fetched without it; that is reported, not worked around.
  * What it never does: install globally (no `-g`, `--global=false` is passed), use sudo, run a remote
  * install script (no `curl | sh`), run a package's install scripts, or touch the user's shell profile.
@@ -49,7 +51,9 @@ import { configDir } from "../config-dir.js";
 import { detectProject, LOCKFILES, type DetectFs, type PackageManager } from "../detect/project.js";
 import { findWorkspace, nodeWorkspaceFs, type WorkspaceFs } from "../workspace/index.js";
 import { stripAnsi } from "./devserver-manager.js";
+import { readInstallFix } from "./install-fix.js";
 import { recordGroup } from "./owned.js";
+import { compareVersions, parseVersion, satisfies } from "./version-range.js";
 
 export type { PackageManager };
 
@@ -62,7 +66,7 @@ export const MANAGER_NAMES: Readonly<Record<PackageManager, string>> = { npm: "n
 
 export interface DetectedPackageManager {
   name: PackageManager;
-  /** The exact version the `packageManager` field names ("9.15.4"), or the major an old pnpm lockfile needs ("9"); else null. */
+  /** The exact version the `packageManager` field names ("9.15.4"), or the major the project's files ask for ("9"); else null. */
   version: string | null;
   /** First number of `version`; 1 for a v1 yarn.lock; else null. */
   major: number | null;
@@ -74,6 +78,23 @@ export interface DetectedPackageManager {
   lockfile: string | null;
   /** Set when the lockfile decided and lockfiles of more than one manager sit side by side. */
   ambiguous: { lockfiles: string[]; managers: PackageManager[]; chosen: PackageManager } | null;
+  needs: ManagerNeeds;
+  /** Options for every install, from the fix the person's AI found (./install-fix.ts). */
+  flags: string[];
+}
+
+/** Which versions of its manager can install a project. */
+export interface ManagerNeeds {
+  /** What its `packageManager` field names. */
+  pin: string | null;
+  /** What its AI fix chose (./install-fix.ts): only this one will do. */
+  only: string | null;
+  /** Older ones stop at one of its files. */
+  atLeast: string | null;
+  /** Newer majors do not read its lockfile. */
+  atMost: string | null;
+  /** The range its package.json asks for, where the manager stops when it isn't met. */
+  range: string | null;
 }
 
 const safe = <T>(read: () => T, fallback: T): T => {
@@ -92,6 +113,70 @@ function pnpmForLockfile(text: string | null): string | null {
   const format = Number(/^lockfileVersion:\s*['"]?(\d+)/m.exec(text?.slice(0, 400) ?? "")?.[1] ?? Number.NaN);
   return format < 6 ? "7" : format < 9 ? "9" : null;
 }
+
+/** Whether a manager's `version` can install and run the project. */
+export function fitsProject({ name, needs }: Pick<DetectedPackageManager, "name" | "needs">, version: string): boolean {
+  const v = parseVersion(version);
+  if (!v) return true;
+  const before = (other: string | null) => other !== null && compareVersions(v, parseVersion(other) ?? [0, 0, 0]) < 0;
+  const { pin, only, atLeast, atMost, range } = needs;
+  if (only) return `${version}.`.startsWith(`${only}.`);
+  // These fetch and run the pinned version by themselves.
+  if (name === "pnpm" && pin && !before("10.5")) return true;
+  if (before(atLeast) || (atMost !== null && v[0] > Number(atMost))) return false;
+  if (range && satisfies(version, range) === false) return false;
+  const [major = 0, minor = 0] = parseVersion(pin ?? "") ?? [];
+  if (!pin || name === "npm") return true;
+  // Yarn 1 and the ones after it are two programs; any of the later ones installs the others' projects.
+  if (name === "yarn") return major >= 2 === v[0] >= 2;
+  return !before(name === "bun" ? `${major}.${minor}` : String(major));
+}
+
+/** What the project's own files say about the versions of `name` that can install it. */
+function needsOf(
+  name: PackageManager,
+  pin: string | null,
+  lock: string,
+  root: string,
+  read: (file: string) => string | null,
+  pkg: Record<string, unknown> | null,
+) {
+  const needs: ManagerNeeds = { pin, only: null, atLeast: null, atMost: null, range: null };
+  if (name === "pnpm") {
+    const format = Number(/^lockfileVersion:\s*['"]?(\d+)/m.exec(lock)?.[1] ?? Number.NaN);
+    needs.atMost = pnpmForLockfile(lock);
+    needs.atLeast = format >= 9 ? "9" : format >= 6 ? "8" : null;
+    const workspace = read(join(root, "pnpm-workspace.yaml"));
+    if (workspace && /^catalogs?:/m.test(workspace)) needs.atLeast = "9.5";
+    // Settings and no `packages`: the ones before stop with "packages field missing or empty".
+    if (workspace && /^\w/m.test(workspace) && !/^packages:/m.test(workspace)) needs.atLeast = "10.5";
+  } else if (name === "yarn") {
+    if (/^__metadata:/m.test(lock)) needs.atLeast = "2";
+    else if (/# yarn lockfile v1/.test(lock)) needs.atMost = "1";
+  } else if (name === "bun" && read(join(root, "bun.lock")) !== null) needs.atLeast = "1.2";
+  // A pinned version is right about its own project.
+  const at = pin === null ? null : parseVersion(pin);
+  if (at && needs.atLeast && compareVersions(at, parseVersion(needs.atLeast) ?? at) < 0) needs.atLeast = null;
+  if (at && needs.atMost && at[0] > Number(needs.atMost)) needs.atMost = null;
+
+  const object = (v: unknown) => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
+  const wanted = [object(pkg?.devEngines).packageManager].flat().map(object);
+  const dev = wanted.find((w) => w.name === name && w.onFail !== "warn" && w.onFail !== "ignore")?.version;
+  // npm only warns about `engines`, unless the project makes it strict.
+  const strict = name !== "npm" || /^engine-strict\s*=\s*true/m.test(read(join(root, ".npmrc")) ?? "");
+  const range = dev ?? (strict ? object(pkg?.engines)[name] : undefined);
+  if (typeof range === "string" && satisfies("1.0.0", range) !== null) needs.range = range;
+  return needs;
+}
+
+/** The major to get when the project names no exact version: the first its range names, else its lockfile's. */
+const majorFor = ({ atLeast, atMost, range }: ManagerNeeds): string | null => {
+  const named = /\d+/.exec(range ?? "")?.[0] ?? atMost;
+  return named !== null && atLeast !== null && Number(named) < Number.parseInt(atLeast, 10) ? String(Number.parseInt(atLeast, 10)) : named;
+};
+/** The version Inspa gets beside one that is too old: what the project names, else the major that first reads its files. */
+const versionBeside = (name: PackageManager, version: string | null, { atLeast }: ManagerNeeds): string | null =>
+  version ?? (atLeast === null ? null : name === "yarn" ? "4" : String(Number.parseInt(atLeast, 10)));
 
 /** Which package manager the project in `dir` uses, and where its installs run. Never throws. */
 export function detectPackageManager(dir: string, fs: WorkspaceFs = nodeWorkspaceFs): DetectedPackageManager {
@@ -136,13 +221,16 @@ export function detectPackageManager(dir: string, fs: WorkspaceFs = nodeWorkspac
   // Not a monorepo: the lockfile may still sit above the app (a repo with the app in a subfolder).
   const root = workspace.single && lockfile !== null && manifest(dirname(lockfile)) ? dirname(lockfile) : workspace.root;
 
-  if (version === null && name === "pnpm" && lockfile !== null) version = pnpmForLockfile(safe(() => fs.readFile(lockfile), null));
+  const read = (file: string) => safe(() => fs.readFile(file), null);
+  const lock = lockfile === null || lockfile.endsWith("bun.lockb") ? "" : (read(lockfile)?.slice(0, 400) ?? "");
+  const needs = needsOf(name, version, lock, root, read, manifest(root));
+  const fix = readInstallFix(root, name, read);
+  if (fix?.version) needs.only = version = fix.version;
+  // A missing Yarn is fetched as Yarn 1 unless the lockfile is a later one's.
+  version ??= name === "yarn" && !needs.range ? needs.atLeast && "4" : majorFor(needs);
   let major = version === null ? null : Number.parseInt(version, 10);
-  if (major === null && name === "yarn" && lockfile !== null) {
-    const head = safe(() => fs.readFile(lockfile), null)?.slice(0, 400) ?? "";
-    if (/# yarn lockfile v1/.test(head)) major = 1;
-  }
-  return { name, version, major: major !== null && Number.isFinite(major) ? major : null, source, root, lockfile, ambiguous };
+  if (major === null && name === "yarn" && /# yarn lockfile v1/.test(lock)) major = 1;
+  return { name, version, major: major !== null && Number.isFinite(major) ? major : null, source, root, lockfile, ambiguous, needs, flags: fix?.flags ?? [] };
 }
 
 // --- needs install? ----------------------------------------------------------------------------------
@@ -378,10 +466,8 @@ export function findOnPath(name: string, env: NodeJS.ProcessEnv = process.env): 
 }
 
 export interface EnsureOptions {
-  /** The version the project wants (`detectPackageManager().version`). Default: what Corepack or the registry gives. */
-  version?: string | null;
-  /** The project's install root. The version check runs there, so a Corepack launcher answers for the project. */
-  cwd?: string;
+  /** The project it is for: a version that can install it, asked in its install root, so a Corepack launcher answers for it. */
+  project?: DetectedPackageManager;
   /** Where a missing manager goes. Default `<configDir>/tools`. */
   toolsDir?: string;
   /** The environment to search and to run with. Default `process.env`. */
@@ -450,13 +536,15 @@ function privateBin(name: PackageManager, prefix: string, env: NodeJS.ProcessEnv
   return inFolder(join(prefix, "node_modules", ".bin"), name, env);
 }
 
-/** Where `npm install --prefix` puts a manager. A bare major is an old pnpm's (`pnpmForLockfile`), kept beside the newest. */
-const isOldPnpm = (name: PackageManager, wanted: string | null): boolean => name === "pnpm" && wanted !== null && /^\d+$/.test(wanted);
-const prefixOf = (tools: string, name: PackageManager, wanted: string | null): string => join(tools, isOldPnpm(name, wanted) ? `${name}-${wanted}` : name);
+/** Where `npm install --prefix` puts a manager: a version a project needs is kept beside the newest. */
+const prefixOf = (tools: string, name: PackageManager, wanted: string | null): string => join(tools, wanted === null ? name : `${name}-${wanted}`);
 
-/** The app's own pnpm for a project whose lockfile needs an old one, or null when it needs none or it was not fetched. */
-export function ownPnpm(pm: DetectedPackageManager, env: NodeJS.ProcessEnv = process.env): string | null {
-  return isOldPnpm(pm.name, pm.version) ? privateBin(pm.name, prefixOf(toolsDir(env), pm.name, pm.version), env) : null;
+/** Inspa's own copies of the project's manager that are on this computer, the one fetched for such a project first. */
+export function ownManagers(pm: DetectedPackageManager, env: NodeJS.ProcessEnv = process.env): string[] {
+  const tools = toolsDir(env);
+  const wanted = versionBeside(pm.name, pm.version, pm.needs);
+  const beside = wanted === null ? null : privateBin(pm.name, prefixOf(tools, pm.name, wanted), env);
+  return [beside, inFolder(join(tools, "bin"), pm.name, env)].filter((bin) => bin !== null);
 }
 
 /** Put `name` in `folder`, running `bin`. Not there is no failure: the caller has `bin` itself. */
@@ -479,8 +567,9 @@ export async function ensurePackageManager(name: PackageManager, options: Ensure
   const tools = options.toolsDir ?? toolsDir(baseEnv);
   const nodeDir = options.nodeDir === undefined ? dirname(process.execPath) : options.nodeDir;
   const timeoutMs = options.timeoutMs ?? 180_000;
-  const wanted = options.version ?? null;
-  const old = isOldPnpm(name, wanted);
+  const { project } = options;
+  let wanted = project?.version ?? null;
+  const fits = (version: string): boolean => !project || fitsProject(project, version);
   const title = MANAGER_NAMES[name];
   const log: string[] = [];
   const step = (text: string) => {
@@ -519,15 +608,10 @@ export async function ensurePackageManager(name: PackageManager, options: Ensure
   };
   /** Ask the executable for its version; null when it does not answer with one. */
   const versionOf = async (bin: string, env: Record<string, string>): Promise<string | null> => {
-    const cwd = options.cwd !== undefined && existsSync(options.cwd) ? options.cwd : undefined;
+    const cwd = project && existsSync(project.root) ? project.root : undefined;
     const { ok, out } = await run(bin, ["--version"], env, cwd);
     const line = ok ? out.map((l) => l.trim()).find((l) => /^v?\d+\.\d+/.test(l)) : undefined;
     return line ? line.replace(/^v/, "") : null;
-  };
-  /** A classic Yarn cannot install a Yarn 2+ project (and the other way round); other managers switch by themselves. */
-  const fits = (version: string): boolean => {
-    if (name !== "yarn" || wanted === null) return true;
-    return Number.parseInt(wanted, 10) >= 2 === Number.parseInt(version, 10) >= 2;
   };
   const found = (
     bin: string,
@@ -536,7 +620,7 @@ export async function ensurePackageManager(name: PackageManager, options: Ensure
     via: "corepack" | "npm" | null,
     installed: boolean,
   ): EnsureResult => {
-    if (via === "npm" && !old) linkInto(join(tools, "bin"), name, bin);
+    if (via === "npm" && wanted === null) linkInto(join(tools, "bin"), name, bin);
     return {
       ok: true,
       name,
@@ -553,18 +637,20 @@ export async function ensurePackageManager(name: PackageManager, options: Ensure
 
   try {
     // 1. Already on this computer.
-    const onPath = findOnPath(name, baseEnv);
-    if (onPath && !(old && dirname(onPath) === join(tools, "bin"))) {
-      const version = await versionOf(onPath, envFor(onPath, quietCorepack));
-      if (version !== null && fits(version)) return found(onPath, version, "path", null, false);
-      log.push(version === null ? `${onPath} did not answer --version` : `${onPath} is ${title} ${version}, the project wants ${wanted}`);
-    }
     const npm = findOnPath("npm", baseEnv) ?? (nodeDir ? inFolder(nodeDir, "npm", baseEnv) : null);
-    if (name === "npm") {
-      if (npm && npm !== onPath) {
-        const version = await versionOf(npm, envFor(npm));
-        if (version !== null) return found(npm, version, "node", null, false);
-      }
+    const onPath = findOnPath(name, baseEnv);
+    const here = onPath ?? (name === "npm" ? npm : null);
+    /** The computer's own, when it answers but isn't right for the project. */
+    let theirs: EnsureResult | null = null;
+    if (here) {
+      const version = await versionOf(here, envFor(here, quietCorepack));
+      const source = here === onPath ? "path" : "node";
+      if (version !== null && fits(version)) return found(here, version, source, null, false);
+      log.push(version === null ? `${here} did not answer --version` : `${here} is ${title} ${version}, which can't install this project`);
+      if (version !== null) theirs = found(here, version, source, null, false);
+      if (project) wanted = versionBeside(name, wanted, project.needs);
+    }
+    if (name === "npm" && !theirs) {
       return {
         ok: false,
         name,
@@ -576,7 +662,9 @@ export async function ensurePackageManager(name: PackageManager, options: Ensure
     }
 
     // 2. Already in the app's own folder, from an earlier run.
-    const shim = () => (name === "bun" || old ? null : inFolder(join(tools, "bin"), name, baseEnv)); // Corepack has no Bun
+    // Corepack has no Bun, and runs the version a project pins, not one its files or its fix ask for.
+    const viaCorepack = name !== "bun" && name !== "npm" && (wanted === null || (project?.needs.pin === wanted && !project.needs.only));
+    const shim = () => (viaCorepack ? inFolder(join(tools, "bin"), name, baseEnv) : null);
     const prefix = prefixOf(tools, name, wanted);
     const earlier: Array<[string | null, "corepack" | "npm"]> = [
       [shim(), "corepack"],
@@ -591,7 +679,7 @@ export async function ensurePackageManager(name: PackageManager, options: Ensure
     // 3. Get it, into the app's own folder.
     step(`Getting ${title}`);
     mkdirSync(tools, { recursive: true });
-    const corepack = name === "bun" || old ? null : (findOnPath("corepack", baseEnv) ?? (nodeDir ? inFolder(nodeDir, "corepack", baseEnv) : null));
+    const corepack = !viaCorepack ? null : (findOnPath("corepack", baseEnv) ?? (nodeDir ? inFolder(nodeDir, "corepack", baseEnv) : null));
     if (corepack) {
       const bin = join(tools, "bin");
       mkdirSync(bin, { recursive: true });
@@ -621,12 +709,14 @@ export async function ensurePackageManager(name: PackageManager, options: Ensure
     const bin = installed.ok ? privateBin(name, prefix, baseEnv) : null;
     if (bin) return found(bin, await versionOf(bin, envFor(bin)), "private", "npm", true);
 
+    // One that is only too new for the lockfile still installs, just not the exact versions it names.
+    if (theirs?.ok && project?.needs.atMost && Number.parseInt(theirs.version ?? "", 10) > Number(project.needs.atMost)) return theirs;
     if (OFFLINE.test(log.join("\n"))) {
       return {
         ok: false,
         name,
         kind: "offline",
-        what: `${title} could not be downloaded: this computer could not reach the package registry.`,
+        what: `${title}${wanted === null ? "" : ` ${wanted}`} could not be downloaded: this computer could not reach the package registry.`,
         fix: "Check the internet connection (and any VPN or proxy), then try again.",
         log,
       };

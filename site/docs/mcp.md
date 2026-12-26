@@ -6,7 +6,7 @@ inspa is also an MCP server. Your agent can then see what you picked, read your 
 
 ## Connect it
 
-The short way is in inspa: **Settings**, **Agents and GitHub**, then **Add** under **Your own agent**.
+The short way is in inspa: press the logo, **LLM connectors**, then **Add** under **Your own agent**.
 
 Or from your app's folder:
 

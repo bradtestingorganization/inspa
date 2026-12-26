@@ -155,7 +155,7 @@ export function SettingsDialog({
               />
             </Row>
           ) : null}
-          <Row title="Agents and GitHub" line={agentsLine(agents)}>
+          <Row title="LLM connectors and GitHub" line={agentsLine(agents)}>
             <button type="button" className="st-btn" onClick={onAgents}>
               Set up
             </button>

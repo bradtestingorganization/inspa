@@ -39,7 +39,9 @@ function mount(snapshots: SnapshotSource) {
   render(<Editor session={createSessionStore({})} doc={doc} view={view} snapshots={snapshots} />);
 }
 
+/** Types in go-to mode (⌘P). */
 async function type(text: string) {
+  await act(async () => fireEvent.keyDown(document, { key: "p", code: "KeyP", metaKey: true }));
   const input = screen.getByTestId("composer-input") as HTMLTextAreaElement;
   await act(async () => fireEvent.focus(input));
   await act(async () => fireEvent.change(input, { target: { value: text } }));

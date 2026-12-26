@@ -2,7 +2,7 @@
 title: Skills
 description: Instructions your AI follows, like how your brand writes or how a form should behave.
 ---
-![What your agent works with: the libraries and MCP servers on the left, the skills on the right](app-skills)
+![Skills and MCP servers: the libraries and MCP servers on the left, the skills on the right](app-skills)
 
 Press the logo, then **Skills and MCP servers**.
 

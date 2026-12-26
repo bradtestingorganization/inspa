@@ -11,7 +11,7 @@
 import "@inspa/kit/canvas.css";
 import "@inspa/kit/surfaces.css";
 import "./overlay.css";
-import { dur, liquid } from "@inspa/kit/motion";
+import { dur } from "@inspa/kit/motion";
 import { PROTOCOL_VERSION, type BoxesMessage, type LayerNode, type MarkBox } from "@inspa/protocol";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
@@ -26,7 +26,7 @@ import { BoundaryMark } from "./Boundary.js";
 import { boundaryAnnounce, boundaryOf, canEnter, confine, insideChip } from "./boundary-geometry.js";
 import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
 import { type NoticeOffer, useOverlayCommands } from "./commands.js";
-import { buildTree, chipPlacement, EMPTY_TREE, hitTest, refOf, siblingOf, type BoxTree, type ChipAvoid, TUCK_PX } from "./hit.js";
+import { buildTree, chipPlacement, EMPTY_TREE, hitTest, holds, isBlank, refOf, type BoxTree, type ChipAvoid, TUCK_PX } from "./hit.js";
 import type { Rect } from "../selectionBar/barModel.js";
 import { announce } from "../regions.js";
 import {
@@ -45,7 +45,7 @@ import {
 import { LikeRings, type MarqueePreview } from "./LikeRings.js";
 import { commentTargetOf } from "../people/target.js";
 import { Measure } from "./Measure.js";
-import { ElementMarquee } from "./ElementMarquee.js";
+import { ElementMarquee, THRESHOLD } from "./ElementMarquee.js";
 import { canvasSafeArea } from "../canvasCamera.js";
 import { ReorderDrag } from "./ReorderDrag.js";
 import { ResizeHandles } from "./ResizeHandles.js";
@@ -74,54 +74,6 @@ const SHAPES = /^(svg|path|g|circle|rect|line|polyline|polygon|ellipse|use|img|v
 /** The selection bar's height before it has measured (selection-bar.css › .ed-sbar). */
 const BAR_HEIGHT = 36;
 type ScreenRect = { x: number; y: number; width: number; height: number };
-type BaseRect = { left: number; top: number; width: number; height: number };
-
-/**
- * The selection ring and its chip on liquid.glide (master doc › V3-01 Motion › glide, M1, M7): one persistent marker
- * travels to the next element on snap, transform only, keeping its velocity when the selection moves again mid-flight.
- * Every other placement (a camera move, the first selection, reduced motion) goes through glide too, instantly, so the
- * kit's idea of where the marker is never goes stale. The target is the marker's own laid-out box moved by the screen
- * rect, at that box's size, so the scale stays 1 and the 2.5 px stroke never stretches; the ring's width and height
- * take the new element's size at once (no layout animation, M3).
- */
-function createRingGlide() {
-  const bases = new WeakMap<HTMLElement, BaseRect>();
-  const flights = new Map<HTMLElement, number>();
-  let gen = 0;
-  // The same box liquid.glide measures on its first call (its own transform cleared), read just before that call.
-  const baseOf = (node: HTMLElement): BaseRect => {
-    let b = bases.get(node);
-    if (!b) {
-      const saved = node.style.transform;
-      node.style.transform = "";
-      const r = node.getBoundingClientRect();
-      node.style.transform = saved;
-      b = { left: r.left, top: r.top, width: r.width || 1, height: r.height || 1 };
-      bases.set(node, b);
-    }
-    return b;
-  };
-  return {
-    /** True while `node` is on its way to the last target: a draw for anything but the camera leaves it alone. */
-    flying: (node: HTMLElement) => flights.has(node),
-    /** Moves `node` to screen point (x, y): on snap when `animate`, else at once (data-motion fade under reduced motion). */
-    to(node: HTMLElement, x: number, y: number, animate: boolean, reduced: boolean) {
-      const b = baseOf(node);
-      const target = { left: b.left + x, top: b.top + y, width: b.width, height: b.height };
-      const mine = ++gen;
-      if (!animate || reduced) {
-        flights.delete(node);
-        void liquid.glide(node, target, { reduce: true });
-        if (!reduced) node.dataset.motion = "snap";
-        return;
-      }
-      flights.set(node, mine);
-      void liquid.glide(node, target, { spring: "snap", reduce: false }).then(() => {
-        if (flights.get(node) === mine) flights.delete(node);
-      });
-    },
-  };
-}
 
 interface FrameBoxes {
   tree: BoxTree;
@@ -142,6 +94,8 @@ interface PendingPress {
   x: number;
   y: number;
   deep: boolean;
+  /** What was selected before it: a click goes into the selection it lands on (hit.ts `pick`). */
+  from: ElementRef | null;
   ref: ElementRef | null;
   answered: boolean;
   double?: { e: MouseEvent; on: ElementRef | null };
@@ -217,7 +171,6 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   const [closingSel, setClosingSel] = useState<readonly ElementRef[]>([]);
   const prevSelCount = useRef(0);
   const [marqueePreview, setMarqueePreview] = useState<MarqueePreview | null>(null);
-  const marqueeRectRef = useRef<ScreenRect | null>(null);
   // MO-SEL-10 "rings appear on release only": a press the marquee may grow from holds its select (`pendingSelect`) until
   // the marquee says it was a click; a drag drops it, so the element under the press never wears the ring mid-drag.
   const marqueeArmed = useRef(false);
@@ -394,9 +347,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     const el = layer.current;
     if (!el) return;
     let raf = 0;
-    let nextTimer = 0;
-    let lastNextKey = "";
-    const ring = createRingGlide();
+    /** A selection that follows another appears in its own place: a short fade, no travel (docs/polish.md). */
+    const fadeIn = (node: HTMLElement) => node.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: dur.fade, easing: "linear" });
     // What the last draw saw: the single selection's element (null for none or several) and the camera.
     let lastKey: string | null = null;
     let lastCam = view.getState().camera;
@@ -471,9 +423,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const ringNode = el.querySelector<HTMLElement>("[data-testid=editor-sel]");
       const memberNodes = el.querySelectorAll<HTMLElement>("[data-testid=editor-sel-bounds]");
       let primaryRect: ScreenRect | null = null;
-      // V3-03 T-SEL-03 / MO-SEL-3 / MO-SEL-10: one ring in the whole editor (around single element or union of multi);
-      // member rings sit inside for multi-selection. From nothing -> instant; selection -> next glides on snap;
-      // marquee release seeds glide from the marquee rect. Camera moves place at once.
+      // One ring in the whole editor, round the one element or round them all, with member rings inside for several. It
+      // is drawn where the selection is at once and fades in there: it never travels from one element to the next.
       const cam = view.getState().camera;
       const camMoved = cam !== lastCam;
       lastCam = cam;
@@ -499,18 +450,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
                   };
                 })();
           primaryRect = union;
-          const marq = marqueeRectRef.current;
-          marqueeRectRef.current = null;
-          if (marq && !reduced) {
-            ringNode.style.width = `${marq.width}px`;
-            ringNode.style.height = `${marq.height}px`;
-            ring.to(ringNode, marq.x, marq.y, false, true);
-          }
-          if (follows || camMoved || marq || !ring.flying(ringNode)) {
-            ringNode.style.width = `${union.width}px`;
-            ringNode.style.height = `${union.height}px`;
-            ring.to(ringNode, union.x, union.y, (follows && !camMoved) || (!!marq && !reduced), reduced);
-          }
+          place(ringNode, union);
+          if (follows && !camMoved && !reduced) fadeIn(ringNode);
         }
         if (sel.length > 1) {
           sel.forEach((e, i) => {
@@ -520,35 +461,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           });
         }
       }
-      const nextNode = el.querySelector<HTMLElement>("[data-testid=editor-next-ring]");
       const typingNow = textEditingOf(store).getState().editing !== null;
-      const single = !typingNow && sel.length === 1;
-      const nextKey = single ? `${selKey}@${cam.x},${cam.y},${cam.zoom}` : "";
-      if (nextKey !== lastNextKey) {
-        lastNextKey = nextKey;
-        window.clearTimeout(nextTimer);
-        if (nextNode) {
-          nextNode.hidden = true;
-          nextNode.dataset.state = "closed";
-        }
-        if (nextKey) {
-          nextTimer = window.setTimeout(() => {
-            const cur = store.getState().selection;
-            const n = el.querySelector<HTMLElement>("[data-testid=editor-next-ring]");
-            if (!n || cur.length !== 1 || textEditingOf(store).getState().editing !== null) return;
-            const firstEl = cur[0]!;
-            const tree = trees.current.get(firstEl.frameId)?.tree;
-            if (!tree) return;
-            const idx = indexOf(tree, firstEl);
-            const sib = idx !== null ? siblingOf(tree, idx, 1) : null;
-            const nr = sib !== null ? toScreen(firstEl.frameId, tree.nodes[sib]!.box) : null;
-            if (!nr) return;
-            place(n, nr);
-            n.hidden = false;
-            n.dataset.state = "open";
-          }, 80);
-        }
-      }
       if (chip && primaryRect) {
         const r = primaryRect;
         // The frame's top on screen: a selection near it wears the chip inside, off the header lane (V3-02 T-CV-06).
@@ -566,8 +479,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         );
         if (p.inside) chip.dataset.inside = "";
         else delete chip.dataset.inside;
-        // The ring's tab rides with it, on the same glide (V3-01 snap: "the selection ring and its tab").
-        if (follows || camMoved || !ring.flying(chip)) ring.to(chip, p.x ?? r.x, p.y, follows && !camMoved, reduced);
+        chip.style.transform = `translate(${p.x ?? r.x}px, ${p.y}px)`;
+        if (follows && !camMoved && !reduced) fadeIn(chip);
         if (p.below) chip.dataset.below = "";
         else delete chip.dataset.below;
       }
@@ -621,7 +534,6 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       offStore();
       offBoundary();
       if (raf) cancelAnimationFrame(raf);
-      window.clearTimeout(nextTimer);
       schedule.current = () => {};
     };
   }, [view, store, boundary]);
@@ -802,7 +714,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
             const tree = b ? buildTree(b.boxes as MarkBox[]) : trees.current.get(f.id)?.tree;
             if (b && tree) trees.current.set(f.id, { tree, asked: performance.now() });
             const hit = tree && hitTest(tree, x, y, true);
-            if (tree && hit && store.getState().interact) store.getState().select(confine(boundary.getState().inside, refOf(f.id, tree, hit.i)), add);
+            if (tree && hit && store.getState().interact) store.getState().select(refOf(f.id, tree, hit.i), add);
           });
         }
       });
@@ -930,9 +842,14 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     const el = layer.current;
     const root = el?.parentElement;
     if (!el || !root) return;
+    /** The one selected element while Edit is in hand: a click on it goes into it. */
+    const selectedOne = (): ElementRef | null => {
+      const sel = store.getState().selection;
+      return sel.length === 1 && view.getState().tool === "edit" ? sel[0]! : null;
+    };
     /** The frame the pointer is in, to tell when it comes into one. */
     let inFrame: string | null = null;
-    const at = (e: Pick<PointerEvent, "target" | "clientX" | "clientY">, deep: boolean, track = false): ElementRef | null => {
+    const at = (e: Pick<PointerEvent, "target" | "clientX" | "clientY">, deep: boolean, track = false, from = selectedOne()): ElementRef | null => {
       // Move picks pages, not what is on them (⌘ still reaches in).
       if (view.getState().tool === "move" && !deep) return null;
       const t = e.target as Element | null;
@@ -957,28 +874,30 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           inFrame = f.id;
         }
         const tree = trees.current.get(f.id)?.tree;
-        return tree ? hitIn(f.id, tree, wx - f.x, wy - f.y, deep) : null;
+        return tree ? hitIn(f.id, tree, wx - f.x, wy - f.y, deep, from) : null;
       }
       if (track) inFrame = null;
       return null;
     };
     /** The element at a point of a frame's tree (in the frame's px), as a press or hover there sees it. */
-    const hitIn = (frameId: string, tree: BoxTree, fx: number, fy: number, deep: boolean): ElementRef | null => {
-      const hit = hitTest(tree, fx, fy, deep);
+    const hitIn = (frameId: string, tree: BoxTree, fx: number, fy: number, deep: boolean, sel: ElementRef | null): ElementRef | null => {
+      const from = sel?.frameId === frameId ? indexOf(tree, sel) : null;
+      const hit = hitTest(tree, fx, fy, deep, from);
       if (!hit) return null;
-      const inside = boundary.getState().inside;
+      // The selection holds the point: the click goes into it, whatever it is.
+      const within = from !== null && holds(tree, from, hit.i);
       // C07 (#1413): a plain press inside an HTML/CSS shared section selects the section (its root, chip
       // `<site-header>`), before the shell rule: a section on every page is a choice to edit, not the page's frame.
-      const sec = !deep && !inside ? sectionHit(tree, hit.i, sectionsRef.current) : null;
-      if (sec) return { ...refOf(frameId, tree, sec.i), section: sec.section.name };
-      // SR-4: a plain press on the shell is a press on the screen (the canvas selects the frame); ⌘ reaches it.
-      const shared = !inside && shellCache.has(tree, hit.i);
-      if (shared && !deep) return null;
+      const sec = !deep ? sectionHit(tree, hit.i, sectionsRef.current) : null;
+      if (sec && !(from !== null && holds(tree, sec.i, from))) return { ...refOf(frameId, tree, sec.i), section: sec.section.name };
+      // SR-4: a plain press on the shell's blank area is a press on the screen (the canvas selects the frame); its links,
+      // words and icons are picked like any other, marked "on every screen", and ⌘ reaches the rest.
+      const shared = shellCache.has(tree, hit.i);
+      if (shared && !deep && !within && isBlank(hit)) return null;
       const ref = refOf(frameId, tree, hit.i);
-      // OV-10: inside a component, hover and selection stay within the instance.
-      return confine(inside, shared ? { ...ref, shared: true } : ref);
+      return shared ? { ...ref, shared: true } : ref;
     };
-    pressAgain.current = (press, tree) => hitIn(press.frameId, tree, press.x, press.y, press.deep);
+    pressAgain.current = (press, tree) => hitIn(press.frameId, tree, press.x, press.y, press.deep, press.from);
     let last: { frameId: string; i: number } | null = null;
     let lastMove: PointerEvent | null = null;
     /** Whether ⌘ (Ctrl) is down: from the last pointer move, and from the key itself when it changes with the pointer still. */
@@ -1026,16 +945,32 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       store.getState().setHover(null);
     };
     /** The press `e` as one to press again on newer boxes; null on a frame that isn't drawn live. */
-    const pressAt = (e: PointerEvent, ref: ElementRef | null, deepAt: boolean): PendingPress | null => {
+    const pressAt = (e: PointerEvent, ref: ElementRef | null, deepAt: boolean, from: ElementRef | null): PendingPress | null => {
       const id = (e.target as Element).closest<HTMLElement>("[data-frame]")?.dataset.frame;
       const f = framesRef.current.find((x) => x.id === id);
       if (!f?.src || f.draft || !frameDrawnLive(root, f.id)) return null;
       const r = root.getBoundingClientRect();
       const { x, y, zoom } = view.getState().camera;
-      return { frameId: f.id, x: (e.clientX - r.left - x) / zoom - f.x, y: (e.clientY - r.top - y) / zoom - f.y, deep: deepAt, ref, answered: false };
+      return { frameId: f.id, x: (e.clientX - r.left - x) / zoom - f.x, y: (e.clientY - r.top - y) / zoom - f.y, deep: deepAt, from, ref, answered: false };
+    };
+    /** Whether `e` is on the element `el` or on something in it. */
+    const onIt = (e: MouseEvent, el: Pick<ElementRef, "frameId" | "src" | "nth">): boolean => {
+      const deepest = at(e, true);
+      const tree = deepest ? trees.current.get(deepest.frameId)?.tree : undefined;
+      const [a, b] = tree && deepest!.frameId === el.frameId ? [indexOf(tree, el), indexOf(tree, deepest!)] : [null, null];
+      return !!tree && a !== null && b !== null && holds(tree, a, b);
+    };
+    /** A press on the selection, waiting to be a click: it goes into the selection on release; a drag moves the selection. */
+    let into: { x: number; y: number; hit: ElementRef; press: PendingPress | null } | null = null;
+    const onClick = (e: MouseEvent) => {
+      const p = into;
+      into = null;
+      // The second click of a double-click is the double-click's.
+      if (p && e.detail !== 2 && Math.hypot(e.clientX - p.x, e.clientY - p.y) < THRESHOLD) press(p.hit, false, p.press);
     };
     const onDown = (e: PointerEvent) => {
       pressed.current = null;
+      into = null;
       if (restore.current) {
         // The person went on without the element that is gone: a reload of the editor must not pick it again either.
         restore.current = null;
@@ -1051,13 +986,18 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       if (view.getState().historyViewing) return;
       const t = e.target as Element | null;
       if (!t?.closest?.(".ed-frame")) return;
-      const hit = at(e, e.metaKey || e.ctrlKey);
-      if (!hit && boundary.getState().inside?.frameId === (t.closest<HTMLElement>("[data-frame]")?.dataset.frame ?? null)) {
-        // Inside a component, a press outside the instance on its frame keeps the selection there (Esc leaves).
+      const deepAt = e.metaKey || e.ctrlKey;
+      const from = e.shiftKey ? null : selectedOne();
+      const hit = at(e, deepAt, false, from);
+      // OV-10: a press outside the entered component leaves it and picks what is there.
+      const inside = boundary.getState().inside;
+      if (inside && !onIt(e, inside)) boundary.getState().leave();
+      const p = e.shiftKey || view.getState().tool === "move" ? null : pressAt(e, hit, deepAt, from);
+      if (hit && from && !deepAt && !sameElement(hit, from) && onIt(e, from)) {
+        into = { x: e.clientX, y: e.clientY, hit, press: p };
         markHandled(e);
         return;
       }
-      const p = e.shiftKey || view.getState().tool === "move" ? null : pressAt(e, hit, e.metaKey || e.ctrlKey);
       // A press on a frame where no element is: the canvas selects the frame, and no element stays selected.
       if (!hit) store.getState().select(null);
       else markHandled(e);
@@ -1075,15 +1015,14 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     root.addEventListener("pointerleave", onLeave);
     root.addEventListener("pointerdown", onDown, true);
     // A double-click on the selection: on text it edits the text (OV-9); on a component instance that isn't text it
-    // enters it (OV-10; not in Simple, not on a header: that renames).
+    // enters it (OV-10; not in Simple, not on a header: that renames); on anything else it goes one level in.
     // Answers what it opened. `was`: what the same double-click opened already, on older boxes.
     const openDouble = (e: MouseEvent, was: ElementRef | null): ElementRef | null => {
       if (view.getState().tool !== "edit") return was;
       const sel = store.getState().selection;
       const t = e.target as Element | null;
       if (!t?.closest?.(".ed-frame, .ed-resize, .ed-spacing") || sel.length !== 1) return was;
-      const isSel = (h: ElementRef | null): h is ElementRef => !!h && h.frameId === sel[0]!.frameId && h.src === sel[0]!.src && h.nth === sel[0]!.nth;
-      const hit = at(e, false);
+      const on = onIt(e, sel[0]!);
       // OV-9 wins the double-click on text (#561's precedence): the text under the pointer is edited in place even when
       // it sits inside the component instance the first click selected (a page title inside its PageHeader).
       // Text is a leaf: nothing inside it to step into (a component's own leaf, like a StatusPill's span, counts too); the
@@ -1092,10 +1031,10 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const tree = text ? trees.current.get(text.frameId)?.tree : undefined;
       const node =
         text && tree?.nodes.find((n) => n.box.src === text.src && n.box.x === text.box.x && n.box.y === text.box.y && n.box.width === text.box.width);
-      if (text && tree && node && !node.children.length && !SHAPES.test(node.box.tag) && (isSel(hit) || isSel(text))) {
+      if (text && tree && node && !node.children.length && !SHAPES.test(node.box.tag) && on) {
         if (was && sameElement(was, text)) return was;
         markHandled(e);
-        if (!isSel(text)) store.getState().select(text);
+        if (!sameElement(text, sel[0]!)) store.getState().select(text);
         // Words passed in as a prop (`<h1>{title}</h1>`) are written where the instance is used: the call site of the
         // instance the leaf belongs to tells the host which one.
         let usage = text.usage;
@@ -1104,8 +1043,13 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         directRef.current.editText(text.frameId, text.src, usage);
         return text;
       }
-      if (!isSel(hit) || viewSimple.current || !canEnter(sel[0])) return was;
+      if (!on || (was && sameElement(was, sel[0]!))) return was;
       markHandled(e);
+      if (viewSimple.current || !canEnter(sel[0])) {
+        const hit = at(e, false);
+        if (hit) store.getState().select(hit);
+        return hit;
+      }
       boundary.getState().enter(sel[0]!);
       return sel[0]!;
     };
@@ -1115,6 +1059,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const on = openDouble(e, null);
       if (press) press.double = { e, on };
     };
+    root.addEventListener("click", onClick);
     root.addEventListener("dblclick", onDouble);
     window.addEventListener("keydown", onModifier);
     window.addEventListener("keyup", onModifier);
@@ -1125,6 +1070,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       root.removeEventListener("pointermove", onMove);
       root.removeEventListener("pointerleave", onLeave);
       root.removeEventListener("pointerdown", onDown, true);
+      root.removeEventListener("click", onClick);
       root.removeEventListener("dblclick", onDouble);
       window.removeEventListener("keydown", onModifier);
       window.removeEventListener("keyup", onModifier);
@@ -1157,14 +1103,12 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     <>
       <div ref={layer} className="ed-ov" aria-hidden="true" data-testid="editor-overlay">
         <div className="k-hover ed-ov-at" data-testid="editor-hover" hidden />
-        <div className="k-next ed-ov-at" data-testid="editor-next-ring" data-state="closed" hidden />
         {activeSel.length > 0 && (
           <div
             key="sel-ring"
             className="k-sel ed-ov-at"
             data-testid="editor-sel"
             data-name={first!.name}
-            data-glide="sel-ring"
             data-state={ringState}
             data-count={likeAll ? likeAll.count : activeSel.length}
             data-editing={typing ? "" : undefined}
@@ -1198,9 +1142,6 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           treeOf={treeOf}
           refOf={refOf}
           onPreview={setMarqueePreview}
-          onCommitRect={(r) => {
-            marqueeRectRef.current = r;
-          }}
           onArm={(armed) => {
             marqueeArmed.current = armed;
             pendingSelect.current = null;

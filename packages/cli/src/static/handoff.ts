@@ -510,7 +510,9 @@ export async function sendToEngineers(root: string, opts: SendOptions): Promise<
   if (repo && (repo !== saved.engineersRepo || mode !== (saved.mode ?? "issue"))) writeHandoffConfig(root, { engineersRepo: repo, mode });
 
   if (!opts.noSend && !opts.dryRun && (await run("gh", ["auth", "status"], { cwd: root })).code !== 0)
-    throw new HandoffSendError("GitHub isn't connected, so nothing was sent. Open Settings, then Agents and GitHub, and connect it. Then send this again.");
+    throw new HandoffSendError(
+      "GitHub isn't connected, so nothing was sent. Open Settings, then LLM connectors and GitHub, and connect it. Then send this again.",
+    );
 
   const pkg = await buildHandoffPackage(root, opts);
   say(`Wrote the hand-off package to ${pkg.rel}\n`);

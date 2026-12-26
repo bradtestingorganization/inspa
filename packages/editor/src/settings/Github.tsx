@@ -1,4 +1,4 @@
-/** GitHub in Agents and GitHub: is it connected, and connecting it with a code typed on github.com. No terminal. */
+/** GitHub in LLM connectors and GitHub: is it connected, and connecting it with a code typed on github.com. No terminal. */
 import "@inspa/kit/sheets.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckIcon } from "./Dialog.js";
