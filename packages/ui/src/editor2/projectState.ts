@@ -6,8 +6,10 @@
  * Keys that already carry the project or draft in their name (camera, draft scenes, dismissed checks) are not touched.
  */
 const OWNER_KEY = "inspa.editor.owner";
+/** The theme this person looks at the project's app in. */
+export const APP_THEME_KEY = "inspa.editor.appTheme";
 /** Per-project state stored under one fixed key: it would leak to the next project on this origin. */
-export const PROJECT_KEYS = ["inspa:last-selection", "inspa.editor.frameBoxes", "inspa.editor.spread", "inspa:canvas-scene"] as const;
+export const PROJECT_KEYS = ["inspa:last-selection", "inspa.editor.frameBoxes", "inspa.editor.spread", "inspa:canvas-scene", APP_THEME_KEY] as const;
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -31,5 +33,22 @@ function safe(): Store | null {
     return typeof localStorage === "undefined" ? null : localStorage;
   } catch {
     return null;
+  }
+}
+
+export function readAppTheme(): "light" | "dark" | null {
+  try {
+    const t = safe()?.getItem(APP_THEME_KEY);
+    return t === "light" || t === "dark" ? t : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveAppTheme(theme: "light" | "dark"): void {
+  try {
+    safe()?.setItem(APP_THEME_KEY, theme);
+  } catch {
+    /* kept for this visit only */
   }
 }

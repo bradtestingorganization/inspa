@@ -60,7 +60,7 @@ import { useLockKeys, useLocks } from "./useLockKeys.js";
 import { useDirectEdit } from "./useDirectEdit.js";
 import { EDITING_TEXT_CHIP, FINDING_TEXT_CHIP, textEditingOf } from "./text-editing.js";
 import { useStore } from "zustand";
-import { selectFrame, useFramesStore } from "../frames/facts.js";
+import { selectFrame, themeShown, useFramesStore } from "../frames/facts.js";
 import { frameWords } from "./announce.js";
 import { createShellCache, shellFiles } from "./shell.js";
 import { frameDrawnLive } from "./drawnLive.js";
@@ -573,7 +573,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const likeThis = first && tree ? likeCountOf(first) : 0;
       // "md, light": the frame's size and theme, in the words its header chips use (announce.ts).
       const facts = framesStore.getState();
-      const words = frame ? frameWords(frame, selectFrame(facts, frame.id), facts.viewports, viewSimple.current) : [];
+      const words = frame ? frameWords(frame, selectFrame(facts, frame.id), facts.viewports, viewSimple.current, themeShown(facts, frame.id)) : [];
       const msg = gone ? "The selected element is gone after a reload. Selection cleared." : announceText(s.selection, frame?.name, likeThis, words);
       node.textContent = msg;
       announce(msg);

@@ -4,6 +4,7 @@
  */
 import { OVERLAY_ATTRIBUTE } from "./constants.js";
 import type { MessageHandlers } from "./features.js";
+import { documentRootState } from "./hydration.js";
 import {
   FORCED_STATES,
   FORCE_ATTRIBUTE,
@@ -33,6 +34,16 @@ export interface ForceThemeHost {
   /** Re-place the overlay boxes. */
   schedule(): void;
 }
+
+/**
+ * The editor names a frame's window after the theme it shows it in. The name outlives a reload of the page, so a page
+ * that loads again comes up in that theme at once rather than in its own until the editor has told it.
+ */
+const WINDOW_NAME = /^inspa-theme:([A-Za-z0-9_-]{1,64})$/;
+/** Longest wait for React to take over the page before a theme is put on it. */
+const HYDRATION_WAIT_MS = 10_000;
+/** How often in a second an app may write its own theme over the forced one before it is left alone. */
+const MAX_REFORCED = 20;
 
 export type ForceTheme = ReturnType<typeof createForceTheme>;
 
@@ -137,7 +148,10 @@ export function createForceTheme(host: ForceThemeHost) {
   const themeRoots = () => ({ html: doc.documentElement, body: doc.body });
   const prefersDark = () => !!win.matchMedia?.("(prefers-color-scheme: dark)").matches;
   // The app switching its own theme (a toggle that sets a class on <html>): tell the UI which one shows now.
-  const rootWatch = typeof MutationObserver === "function" ? new MutationObserver(() => postThemes()) : null;
+  const rootWatch = typeof MutationObserver === "function" ? new MutationObserver(rootsChanged) : null;
+  const osScheme = win.matchMedia?.("(prefers-color-scheme: dark)");
+  const osChanged = () => themer.theme === null && postThemes();
+  osScheme?.addEventListener?.("change", osChanged);
   let watched: Element[] = [];
   function watchRoots() {
     const roots = [doc.documentElement, doc.body].filter((el): el is HTMLElement => !!el);
@@ -147,6 +161,28 @@ export function createForceTheme(host: ForceThemeHost) {
     watched = roots;
   }
 
+  /** On the canvas: where it is not, the page is having its picture taken, and what drives it counts as a person's press. */
+  const framed = () => win.parent !== win;
+  let reforced: number[] = [];
+  /**
+   * The app wrote its theme while another one is forced. On its own (a theme library as it starts, or after a hot
+   * reload) the forced one goes back; after a press in the page the person used the app's own switch, and it stays.
+   */
+  function rootsChanged() {
+    if (themer.theme === null) return postThemes();
+    if (themer.holds(themeInfo.mechanisms, themeRoots())) return;
+    if (framed() && win.navigator.userActivation?.isActive) {
+      themer.yield();
+      return postThemes(true);
+    }
+    const now = Date.now();
+    reforced = [...reforced.filter((t) => now - t < 1000), now];
+    if (reforced.length > MAX_REFORCED) return;
+    const theme = themer.theme;
+    themer.yield();
+    themer.apply(theme, themeInfo.mechanisms, themeRoots(), appSheets());
+  }
+
   /** Look at the app's stylesheets again (with the media rules as the app wrote them). */
   function detectTheme() {
     themer.restoreMedia();
@@ -154,7 +190,7 @@ export function createForceTheme(host: ForceThemeHost) {
   }
 
   /** Tell the hello origin about the theme mechanisms and the forced theme's property values, when they changed. */
-  function postThemes() {
+  function postThemes(picked = false) {
     const parentOrigin = host.parentOrigin();
     if (!parentOrigin) return;
     const msg: ThemesMessage = {
@@ -165,6 +201,7 @@ export function createForceTheme(host: ForceThemeHost) {
       forced: themer.theme,
       current: themer.theme ?? currentTheme(themeInfo.mechanisms, themeRoots(), prefersDark),
       // Only a forced theme's values are read (the UI only uses them then): System mode touches nothing.
+      ...(picked ? { picked: true } : {}),
       properties: themer.theme === null ? {} : readProperties([doc.body, doc.documentElement], win, themeInfo.properties),
     };
     const json = JSON.stringify(msg);
@@ -199,6 +236,8 @@ export function createForceTheme(host: ForceThemeHost) {
   function scheduleTheme() {
     if (themer.theme === null && themeInfo.mechanisms.length > 0) return;
     if (themeTimer !== undefined) clearTimeout(themeTimer);
+    // A page still loading in a forced theme takes it as its styles come in: waiting would show it in its own first.
+    const wait = themer.theme !== null && doc.readyState !== "complete" ? 0 : settleMs;
     themeTimer = setTimeout(() => {
       themeTimer = undefined;
       detectTheme();
@@ -206,7 +245,7 @@ export function createForceTheme(host: ForceThemeHost) {
         themer.refresh(themeInfo.mechanisms, themeRoots(), appSheets());
         afterTheme();
       } else postThemes();
-    }, settleMs);
+    }, wait);
   }
 
   /** Computed style again for every selected element (its values change in another state or theme). */
@@ -239,9 +278,51 @@ export function createForceTheme(host: ForceThemeHost) {
     },
     "inspa:force-theme": (data) => {
       const t = data.theme;
-      if (t === null || (typeof t === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(t))) setTheme(t);
+      if (t === null || (typeof t === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(t))) askTheme(t);
     },
   };
+
+  /**
+   * A page React is still hydrating is left alone: a class or attribute on <html> it did not render is an error to it.
+   * `asked` is the theme that waits; undefined: none does.
+   */
+  let asked: string | null | undefined;
+  let hydrationTimer: ReturnType<typeof setTimeout> | undefined;
+  const loading = () => {
+    const root = documentRootState(doc);
+    return root === "hydrating" || (root === "none" && doc.readyState !== "complete");
+  };
+  function askTheme(theme: string | null) {
+    asked = theme;
+    if (framed() && (!win.name || WINDOW_NAME.test(win.name))) win.name = theme === null ? "" : `inspa-theme:${theme}`;
+    if (hydrationTimer !== undefined) return;
+    const from = Date.now();
+    const tick = () => {
+      hydrationTimer = undefined;
+      if (loading() && Date.now() - from < HYDRATION_WAIT_MS) {
+        hydrationTimer = setTimeout(tick, 16);
+        return;
+      }
+      const next = asked;
+      asked = undefined;
+      watchRoots();
+      if (next !== undefined) setTheme(next);
+    };
+    tick();
+  }
+
+  const named = WINDOW_NAME.exec(win.name)?.[1];
+  if (named) askTheme(named);
+  // For a picture of the page (cli canvas-shot-api.ts): the theme it shows.
+  const meta = ((win as unknown as { __INSPA__?: object }).__INSPA__ ??= {});
+  Object.defineProperty(meta, "theme", {
+    configurable: true,
+    get: () => {
+      if (themer.theme !== null) return themer.theme;
+      detectTheme();
+      return currentTheme(themeInfo.mechanisms, themeRoots(), prefersDark);
+    },
+  });
 
   return {
     onMessage,
@@ -284,7 +365,9 @@ export function createForceTheme(host: ForceThemeHost) {
     destroy() {
       if (forceTimer !== undefined) clearTimeout(forceTimer);
       if (themeTimer !== undefined) clearTimeout(themeTimer);
+      if (hydrationTimer !== undefined) clearTimeout(hydrationTimer);
       rootWatch?.disconnect();
+      osScheme?.removeEventListener?.("change", osChanged);
       watched = [];
       themer.clear();
       forced = null;

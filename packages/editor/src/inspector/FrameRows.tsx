@@ -4,8 +4,8 @@
  * leaves out is disabled.
  */
 import type { Frame } from "../doc.js";
-import { useAppViewports, useFrameCommands, useFrameFacts } from "../frames/facts.js";
-import { canvasSizes, currentRow, hasThemeChip, sizeChipLine, sizeRows, THEMES, themeLabel } from "../frames/sizes.js";
+import { useAppViewports, useFrameCommands, useFrameFacts, useHasThemes } from "../frames/facts.js";
+import { canvasSizes, currentRow, sizeChipLine, sizeRows, THEMES, themeLabel } from "../frames/sizes.js";
 import { COMING_SOON } from "../frames/commands.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
 
@@ -22,6 +22,7 @@ export function FrameRows({ frame }: { frame: Frame }) {
   const facts = useFrameFacts(frame.id);
   const commands = useFrameCommands();
   const viewports = useAppViewports();
+  const hasThemes = useHasThemes();
   const simple = useView((s) => s.depth === "draft");
   const arrows = useDoc((s) => s.arrows);
   const frames = useDoc((s) => s.frames);
@@ -56,7 +57,7 @@ export function FrameRows({ frame }: { frame: Frame }) {
           ))}
         </select>
       </Row>
-      {hasThemeChip(viewports) && !frame.draft && (
+      {hasThemes && !frame.draft && (
         <Row label="Theme" id="theme">
           <select
             className="val"

@@ -9,7 +9,6 @@ import {
   currentRow,
   deviceName,
   sizeChipLine,
-  forcedTheme,
   hasThemeChip,
   parseCustomWidth,
   sizeLabel,
@@ -140,11 +139,9 @@ describe("FR-6 theme chip", () => {
     expect(hasThemeChip(V)).toBe(true);
     expect(hasThemeChip(DEFAULT_VIEWPORTS)).toBe(false);
   });
-  it("says the word, and forces a theme name or null for System", () => {
+  it("says the word", () => {
     expect(themeLabel("dark")).toBe("Dark");
-    expect(themeLabel("system")).toBe("System");
-    expect(forcedTheme("light")).toBe("light");
-    expect(forcedTheme("system")).toBeNull();
+    expect(themeLabel("system")).toBe("Same as canvas");
   });
 });
 
