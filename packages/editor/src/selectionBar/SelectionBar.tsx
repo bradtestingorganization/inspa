@@ -16,7 +16,7 @@ import { keyText } from "../keyText.js";
 import { compose } from "../composer/compose.js";
 import "@inspa/kit/menu.css";
 import "./selection-bar.css";
-import { dur, ease, liquid } from "@inspa/kit/motion";
+import { dur, ease } from "@inspa/kit/motion";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Layer, Scene, SceneOp, ValueRef } from "@inspa/protocol";
 import type { Frame } from "../doc.js";
@@ -247,7 +247,7 @@ export function SelectionBar(props: SelectionBarProps) {
   likeMatchesRef.current = likeMatches;
   const schedule = useRef<() => void>(() => {});
   const [typingScene, setTypingScene] = useState(false);
-  // MO-SEL-9: toggling inline text editing swaps the bar's controls. No FLIP on the bar: its glide owns the transform
+  // MO-SEL-9: toggling inline text editing swaps the bar's controls. No FLIP on the bar: its place is its transform
   // (a Web Animation over it would drop it at the origin) and a scale would stretch its text; the controls just swap.
   useEffect(() => {
     const el = root();
@@ -297,15 +297,9 @@ export function SelectionBar(props: SelectionBarProps) {
     let lastBelow: boolean | null = null;
     let camTimer: ReturnType<typeof setTimeout> | undefined;
     let flipTimer: ReturnType<typeof setTimeout> | undefined;
-    const placeBarAt = (b: HTMLElement, x: number, y: number, animate: boolean, isReduced: boolean) => {
-      // Translate only: the bar's width changes with its controls and kind, so the glide never scales it (a size cached
-      // on the first call would stretch the bar, and its text, when the controls change or it is clicked).
-      const to = { left: Math.round(x), top: Math.round(y), width: 0, height: 0 };
-      if (!animate || isReduced) {
-        void liquid.glide(b, to, { reduce: true, offset: true });
-      } else {
-        void liquid.glide(b, to, { spring: "snap", reduce: false, offset: true });
-      }
+    // Placed at once, never sliding from one selection to the next, on a transform with whole pixels.
+    const placeBarAt = (b: HTMLElement, x: number, y: number) => {
+      b.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     };
     const draw = () => {
       raf = 0;
@@ -353,12 +347,12 @@ export function SelectionBar(props: SelectionBarProps) {
       lastBelow = p.below;
 
       clearTimeout(flipTimer);
-      if (flipped && !isReduced && !camMoved) {
+      if (flipped && !follows && !isReduced && !camMoved) {
         // MO-SEL-6: fade out 80ms, move, fade in 140ms on the other side with translateY(+-4px -> 0).
         const animOut = b.animate([{ opacity: 1 }, { opacity: 0 }], { duration: dur[1], easing: "linear" });
         flipTimer = setTimeout(() => {
           animOut.cancel();
-          placeBarAt(b, p.x, p.y, false, isReduced);
+          placeBarAt(b, p.x, p.y);
           b.animate(
             [
               { opacity: 0, translate: `0 ${p.below ? -4 : 4}px` },
@@ -368,7 +362,7 @@ export function SelectionBar(props: SelectionBarProps) {
           );
         }, dur[1]);
       } else {
-        placeBarAt(b, p.x, p.y, follows && !camMoved, isReduced);
+        placeBarAt(b, p.x, p.y);
       }
       if (p.below) b.dataset.below = "";
       else delete b.dataset.below;

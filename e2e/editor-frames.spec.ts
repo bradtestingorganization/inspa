@@ -261,6 +261,16 @@ test("double-click renames the canvas label; the draft has its chip; hover and s
   await expect.poll(() => ring("s2")).not.toBe(rest);
   await frame(page, "s2").locator(".ed-frame").click();
   await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+  // One click outlines the page in the selection blue, 2 px on screen, and the other pages stay as they are.
+  const blue = await page.evaluate(() => {
+    const p = document.body.appendChild(document.createElement("i"));
+    p.style.color = "var(--sel)";
+    const c = getComputedStyle(p).color;
+    p.remove();
+    return c;
+  });
+  await expect.poll(() => ring("s2")).toContain(blue);
+  await expect.poll(async () => (await ring("s1")).includes(blue)).toBe(false);
 
   const after = git(["status", "--porcelain"]).split("\n").filter(Boolean);
   const before = gitBefore.split("\n").filter(Boolean);

@@ -45,7 +45,7 @@ function contains(outer: ElementRef["box"], inner: ElementRef["box"]): boolean {
 }
 
 /**
- * While inside, hover and selection stay within the instance: an element of another frame, or outside the instance's
+ * While inside, the keys' walks (↵ ⇧↵ Tab) stay within the instance: an element of another frame, or outside the instance's
  * box, is nothing. The instance itself counts as within.
  */
 export function confine(inside: Inside | null, e: ElementRef | null): ElementRef | null {

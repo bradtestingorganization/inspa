@@ -306,7 +306,6 @@ export function Canvas({ snapshots, runs }: { snapshots?: SnapshotSource; runs?:
   }, [frames, view, safe, glideFit]);
 
   const focusedAny = useView((s) => s.focusedFrame !== null);
-  const several = useView((s) => s.selection.length > 1);
   const placed = useView((s) => s.placed);
   const debugSafe = useMemo(() => typeof location !== "undefined" && new URLSearchParams(location.search).get("debug") === "safe", []);
   return (
@@ -320,7 +319,6 @@ export function Canvas({ snapshots, runs }: { snapshots?: SnapshotSource; runs?:
       data-region="canvas"
       data-testid="editor-canvas"
       data-focused-any={focusedAny ? "" : undefined}
-      data-several={several ? "" : undefined}
       data-placed={placed ? "" : undefined}
     >
       <div ref={marquee} className="ed-marquee" aria-hidden="true" data-testid="editor-marquee" hidden />

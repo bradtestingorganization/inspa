@@ -269,9 +269,8 @@
    flipTo(pick, rectBefore) for the pick. Under reduced motion they appear and disappear at once. */
 .k-option-out { opacity: 0; transform-origin: top; pointer-events: none; }
 
-/* Motion (V3-01): a selection that follows another glides there in script (liquid.glide on snap, transform only, the
-   ring marked data-glide="sel-ring"), so no CSS transition here fights its inline transform; from nothing selected it
-   appears at once. The chip rides with the box and its label crossfades; its width changes at once. Hover never
+/* Motion: a selection that follows another is drawn in its own place at once and fades in there; it never slides from
+   one element to the next. Its place is an inline transform, so no CSS transition here. The chip's label crossfades; its width changes at once. Hover never
    animates. The agent's aura drifts
    through the spark colours, 3.2 s each way, and fades out in 320 ms when it lands. A skeleton bar breathes (opacity
    65 to 100%, 1.8 s each way); it never sweeps. A loading frame's skeleton waits 300 ms; its content crossfades in over 120 ms. */

@@ -109,8 +109,45 @@ function meant(tree: BoxTree, at: BoxNode): BoxNode {
   return to;
 }
 
-/** The element under (x, y): the deepest one with `deep` (⌘ held), else what a click there means. */
-export function hitTest(tree: BoxTree, x: number, y: number, deep = false): BoxNode | null {
+/** Whether node `a` is node `b` or holds it. */
+export function holds(tree: BoxTree, a: number, b: number): boolean {
+  for (let n: BoxNode | null = tree.nodes[b] ?? null; n; n = up(tree, n)) if (n.i === a) return true;
+  return false;
+}
+
+/** One step from `from` towards `at` inside it: the next component on the way, else the element pointed at (an icon whole). */
+function stepIn(tree: BoxTree, from: BoxNode, at: BoxNode): BoxNode {
+  const path: BoxNode[] = [];
+  for (let n: BoxNode | null = at; n && n !== from; n = up(tree, n)) path.unshift(n);
+  const svg = path.findIndex((n) => n.box.tag === "svg");
+  if (svg >= 0) path.length = svg + 1;
+  return path.find((n) => isInstance(tree, n)) ?? path[path.length - 1] ?? from;
+}
+
+/**
+ * What a plain click on `at` picks while `from` is selected, as in Figma: nothing selected round it, what a click there
+ * means (`meant`). With the selection holding the point, the click goes into it: the next component inside it, or the
+ * element itself, so each click reaches one level further. With the selection beside the point in the same thing (the
+ * label of a button whose icon is clicked), the one beside it is picked, not the whole thing again.
+ */
+export function pick(tree: BoxTree, at: BoxNode, from: number | null): BoxNode {
+  const to = meant(tree, at);
+  if (from === null || !holds(tree, to.i, from)) return to;
+  let shared = tree.nodes[from]!;
+  while (!holds(tree, shared.i, at.i)) shared = up(tree, shared)!;
+  if (shared === at || (shared.i === from && shared.box.tag === "svg")) return shared;
+  return stepIn(tree, shared, at);
+}
+
+/** Page furniture with nothing of its own at the point: a click there is a click on the screen, not on the app round the page. */
+export function isBlank(n: BoxNode): boolean {
+  const { tag, height } = n.box;
+  if (CONTROL.test(tag) || TEXT_BLOCK.test(tag) || tag === "a" || tag === "svg" || tag === "img") return false;
+  return n.children.length > 0 || height > PILL_PX;
+}
+
+/** The element under (x, y): the deepest one with `deep` (⌘ held), else what a click there picks while `from` is selected. */
+export function hitTest(tree: BoxTree, x: number, y: number, deep = false, from: number | null = null): BoxNode | null {
   let at: BoxNode | null = null;
   let level = tree.roots;
   for (;;) {
@@ -127,7 +164,7 @@ export function hitTest(tree: BoxTree, x: number, y: number, deep = false): BoxN
     at = next;
     level = next.children;
   }
-  return !at || deep ? at : meant(tree, at);
+  return !at || deep ? at : pick(tree, at, from);
 }
 
 /** ⇧↵: the parent. */

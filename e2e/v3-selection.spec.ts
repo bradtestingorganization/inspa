@@ -1,7 +1,7 @@
 // V3-03 Selection (master doc › Canvas screens › V3-03), the e2e half on the ledgerly demo with the fake agent, one
 // Invoices frame: T-SEL-05 (one ring, the bar 8 px below it, off the header), T-SEL-06 (the frame's root: the tab
-// inside the ring, the bar below the frame's top), T-SEL-07 (motion on: Tab glides the same ring on snap and the bar
-// never replays its enter), T-SEL-08 (⌘⇧A selects every pill like this one), T-SEL-09 (measure is magenta, never
+// inside the ring, the bar below the frame's top), T-SEL-07 (motion on: Tab puts the same ring round the next element at once, fading in there,
+// and the bar never replays its enter), T-SEL-08 (⌘⇧A selects every pill like this one), T-SEL-09 (measure is magenta, never
 // blue) and T-SEL-12 (the announcement). The unit half is barModel.test.ts (T-SEL-01, T-SEL-02).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -130,7 +130,7 @@ test.describe("reduced motion", () => {
   test("T-SEL-05: a click on a pill: exactly one ring; the bar sits 8 px below it and off the frame's header", async ({ page }) => {
     await open(page);
     await select(page, ".pill", "StatusPill");
-    await expect(page.locator('[data-glide="sel-ring"]')).toHaveCount(1);
+    await expect(page.getByTestId("editor-sel")).toHaveCount(1);
     const ring = await rectOf(page, "editor-sel");
     await expect(page.getByTestId("editor-selbar")).toBeVisible();
     await expect(page.getByTestId("editor-selbar")).toHaveAttribute("data-side", "below");
@@ -445,28 +445,31 @@ test.describe("reduced motion", () => {
 test.describe("motion on", () => {
   test.use({ reducedMotion: "no-preference" });
 
-  test("T-SEL-07: Tab glides the same ring on snap, transform only, and the bar never replays its enter", async ({ page }) => {
+  test("T-SEL-07: Tab puts the same ring round the next element at once, never sliding there, and the bar never replays its enter", async ({ page }) => {
     await open(page);
     await select(page, ".pill", "StatusPill");
     await expect(page.getByTestId("editor-selbar")).toBeVisible();
     await page.waitForTimeout(600);
-    // Mark the ring and the bar nodes, then Tab: the same nodes, the ring moving on transform only.
+    // The pill is alone in its cell; the cell has others beside it for Tab.
+    await page.keyboard.press("Shift+Enter");
+    await page.waitForTimeout(600);
+    // Mark the ring and the bar nodes, then Tab: the same nodes, the ring only ever at the old place or the new one.
     await page.evaluate(() => {
-      (document.querySelector('[data-glide="sel-ring"]') as HTMLElement & { __mark?: number }).__mark = 1;
+      (document.querySelector('[data-testid="editor-sel"]') as HTMLElement & { __mark?: number }).__mark = 1;
       (document.querySelector('[data-testid="editor-selbar"]') as HTMLElement & { __mark?: number }).__mark = 1;
     });
     const seen = page.evaluate(
       () =>
-        new Promise<{ props: string[]; motion: string | null; barFade: boolean; same: boolean }>((resolve) => {
+        new Promise<{ props: string[]; places: string[]; barFade: boolean; same: boolean }>((resolve) => {
           const props = new Set<string>();
           let barFade = false;
-          let motion: string | null = null;
+          const places = new Set<string>();
           const t0 = performance.now();
           const tick = () => {
-            const ring = document.querySelector<HTMLElement>('[data-glide="sel-ring"]');
+            const ring = document.querySelector<HTMLElement>('[data-testid="editor-sel"]');
             const bar = document.querySelector<HTMLElement>('[data-testid="editor-selbar"]');
             if (ring) {
-              motion = ring.dataset.motion ?? motion;
+              places.add(ring.style.transform);
               for (const a of ring.getAnimations())
                 for (const k of (a.effect as KeyframeEffect).getKeyframes())
                   for (const p of Object.keys(k)) if (!["offset", "easing", "composite", "computedOffset"].includes(p)) props.add(p);
@@ -477,7 +480,7 @@ test.describe("motion on", () => {
             if (performance.now() - t0 > 700)
               return resolve({
                 props: [...props],
-                motion,
+                places: [...places],
                 barFade,
                 same: (ring as (HTMLElement & { __mark?: number }) | null)?.__mark === 1 && (bar as (HTMLElement & { __mark?: number }) | null)?.__mark === 1,
               });
@@ -489,8 +492,8 @@ test.describe("motion on", () => {
     await page.keyboard.press("Tab");
     const r = await seen;
     expect(r.same, "the ring and the bar are the same nodes").toBe(true);
-    expect(r.motion).toBe("snap");
-    for (const p of r.props) expect(["transform", "translate", "scale"]).toContain(p);
+    expect(r.places.length, `the ring's places: ${r.places.join(" ")}`).toBe(2);
+    expect(r.props).toEqual(["opacity"]);
     expect(r.barFade, "the bar does not fade in again").toBe(false);
   });
 
