@@ -4,32 +4,29 @@
  * store's `historyOpen` (runs, toasts and ⇧H open it on a step), so the two are kept the same here.
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
-import type { CanvasId, ViewStore } from "../view.js";
+import type { ViewStore } from "../view.js";
 
-/** `insert`: the components to put on a page. It has no button in the rail: the library and Draw open it. */
-export type PanelId = "chat" | "history" | "insert";
+export type PanelId = "chat" | "assets" | "history";
 
 export interface PanelDef {
   id: PanelId;
   label: string;
   /** ⌘ and this number. */
-  key?: number;
+  key: number;
 }
 
-/** What shows in the canvas area, above the line in the rail: one is always on. */
-export const CANVASES: ReadonlyArray<{ id: CanvasId; label: string; key: number }> = Object.freeze([
-  { id: "frames", label: "Frames", key: 1 },
-  { id: "library", label: "Library", key: 2 },
+/** What opens in the left panel, in the rail's order. */
+export const PANELS: readonly PanelDef[] = Object.freeze([
+  { id: "chat", label: "Chat", key: 1 },
+  { id: "assets", label: "Assets", key: 2 },
+  { id: "history", label: "History", key: 3 },
 ]);
 
-/** What opens in the left panel, below the line in the rail. */
-export const PANELS: readonly PanelDef[] = Object.freeze([
-  { id: "chat", label: "Chat", key: 3 },
-  { id: "history", label: "History", key: 4 },
-]);
+/** The parts a window has: the library has no Assets, as it is where they come from. */
+export const panelsIn = (library: boolean): readonly PanelDef[] => (library ? PANELS.filter((p) => p.id !== "assets") : PANELS);
 
 export function panelDef(id: PanelId): PanelDef {
-  return PANELS.find((p) => p.id === id) ?? { id, label: "Put on a page" };
+  return PANELS.find((p) => p.id === id)!;
 }
 
 /** 340 px, 280 to 440 by dragging the edge. */
@@ -122,7 +119,7 @@ export interface PanelState extends PanelData {
   setOpen: (id: PanelId | null) => void;
   /** `\`: closes whichever is open. */
   close: () => void;
-  /** Leaves History or the components to put on a page, for the part they covered. */
+  /** Leaves History, for the part it covered. */
   back: () => void;
   /** Sets the width (clamped) and remembers it. */
   setWidth: (w: number) => void;
@@ -139,7 +136,7 @@ export interface PanelStoreOptions {
 
 /** The panel store of one editor window, joined to its view store. */
 export function createPanelStore(view: ViewStore, opts: PanelStoreOptions = {}): PanelStore {
-  /** What History, or the components to put on a page, covered. */
+  /** What History covered. */
   let before: PanelId | null = "chat";
   const store = createStore<PanelState>((set) => ({
     open: loadOpen(opts.storage),
@@ -164,7 +161,7 @@ export function createPanelStore(view: ViewStore, opts: PanelStoreOptions = {}):
   });
   store.subscribe((s, prev) => {
     if (s.open === prev.open) return;
-    if ((s.open === "history" || s.open === "insert") && (prev.open === "chat" || prev.open === null)) before = prev.open;
+    if (s.open === "history") before = prev.open;
     // A part the fold order put away is still the person's open one.
     if (!s.folded) saveOpen(s.open, opts.storage);
     const v = view.getState();

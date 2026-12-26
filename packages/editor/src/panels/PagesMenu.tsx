@@ -25,12 +25,12 @@ export function PagesButton({ snapshots }: { snapshots?: SnapshotSource }) {
   // Over the second bar, while there is one: what to do with the picked pages, the drawing tools, or your edits.
   const above = useView((s) => picking(s) || s.draw !== null || s.drawSelection.length > 0 || editingByHand(s));
 
-  // It gives way to what was picked in it: a page alone, a window, the message box, the library.
+  // It gives way to what was picked in it: a page alone, a window, the message box.
   useEffect(() => {
     if (!open) return;
     const close = () => setOpen(false);
     const offView = view.subscribe((s, prev) => {
-      if (s.focusedFrame !== prev.focusedFrame || s.sheet !== prev.sheet || s.canvas !== prev.canvas || s.chromeHidden) close();
+      if (s.focusedFrame !== prev.focusedFrame || s.sheet !== prev.sheet || s.chromeHidden) close();
     });
     const onFocus = (e: FocusEvent) => (e.target as Element | null)?.closest?.(".ed-side") && close();
     document.addEventListener("focusin", onFocus);

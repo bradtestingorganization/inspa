@@ -299,6 +299,7 @@ html,body{margin:0!important;padding:0!important;min-height:0!important;overflow
 .ip-cell{position:absolute;overflow:hidden;contain:strict;display:flex;align-items:center;justify-content:center;border-radius:10px}
 .ip-cell[data-dark]{${DARK}}
 .ip-cell[data-free]{contain:none;overflow:visible;border-radius:0}
+.ip-cell[data-bare]{contain:none;overflow:visible;border-radius:0;background:none}
 .ip-fit{width:max-content;max-width:420px;flex:none;transform-origin:center;transform:translateZ(0)}
 </style>
 <style id="clear">html,body{background:transparent!important;color-scheme:light!important}</style>
@@ -444,12 +445,13 @@ function cell(key) {
     if (!on || !spec || gone) return;
     // A picture with none to show.
     if (last === true && target?.tagName === "IMG" && target.complete && !target.naturalWidth) return fail();
-    const pad = box.clientHeight < 60 ? 6 : 22;
-    fit.style.transform = "scale(" + Math.min(1, (box.clientWidth - pad) / (w || 1), (box.clientHeight - pad) / (h || 1)) + ")";
+    // Bare: the part alone at the size its box asks for, as it would be on a page.
+    const pad = spec.bare ? 0 : box.clientHeight < 60 ? 6 : 22;
+    fit.style.transform = "scale(" + Math.min(spec.bare ? 9 : 1, (box.clientWidth - pad) / (w || 1), (box.clientHeight - pad) / (h || 1)) + ")";
     if (!target || w < 1 || h < 1) return void (last === true && fail());
     if (spec.state && spec.state !== "disabled") target.setAttribute("data-inspa-force", spec.state);
     else target.removeAttribute("data-inspa-force");
-    say("drawn", { look: look(target) });
+    say("drawn", { look: look(target), width: w, height: h });
   };
   const sizes = new ResizeObserver(() => measure());
   sizes.observe(fit);
@@ -476,7 +478,7 @@ function cell(key) {
   return {
     set(next) {
       Object.assign(box.style, { left: next.x + "px", top: next.y + "px", width: next.w + "px", height: next.h + "px", visibility: next.away ? "hidden" : "" });
-      box.toggleAttribute("data-dark", !!next.dark); box.toggleAttribute("data-free", !!next.free);
+      box.toggleAttribute("data-dark", !!next.dark); box.toggleAttribute("data-free", !!next.free); box.toggleAttribute("data-bare", !!next.bare);
       // What opens over the page is put on the page itself, so there the whole page is dark.
       const all = document.documentElement;
       for (const e of next.free ? [box, all] : [box]) e.classList.toggle("dark", !!next.dark || (e === all && wasDark));

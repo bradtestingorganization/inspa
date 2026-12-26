@@ -68,6 +68,8 @@ export interface EditorProps {
   commands?: EditorCommands;
   /** The depth, which follows the file (SY-3): Simple for a draft (HTML/CSS, new), Pro for a repo. The host says which. */
   depth?: Depth;
+  /** The project's library is open, not a design. */
+  library?: boolean;
   /** The frame facts the host feeds and the frame commands it offers (#486); by default none. */
   frames?: FramesProp;
   /** Where the frames' snapshot tiles come from (SH-3); by default none, so frames out of the live budget are blocks. */
@@ -91,6 +93,7 @@ export function Editor({
   view: viewProp,
   commands: hostCommands = NO_COMMANDS,
   depth = "repo",
+  library = false,
   frames,
   snapshots,
   openAt,
@@ -102,7 +105,7 @@ export function Editor({
   const role = useStore(session, (s) => roleOf(s.you?.role));
   const allowed = useMemo(() => restrictCommands(role, hostCommands), [role, hostCommands]);
   const overlay = useMemo(() => restrictOverlay(role, hostOverlay), [role, hostOverlay]);
-  const [ownView] = useState(() => viewProp ?? createViewStore({ depth, shipCode: readShipCode() }));
+  const [ownView] = useState(() => viewProp ?? createViewStore({ depth, library, shipCode: readShipCode() }));
   const [ownDoc] = useState(() => docProp ?? createDocStore());
   const view = viewProp ?? ownView;
   const doc = docProp ?? ownDoc;

@@ -72,6 +72,7 @@ export function ProjectIsland({ runs }: { runs?: RunsStore }) {
   const hidden = useView((s) => s.chromeHidden);
   const draft = useView((s) => s.depth === "draft");
   const running = useSession((s) => s.app.state === "running");
+  const library = useView((s) => s.library);
   const view = useViewApi();
   const menu = usePopoverButton("menu");
   const name = usePopoverButton("project-menu");
@@ -142,7 +143,13 @@ export function ProjectIsland({ runs }: { runs?: RunsStore }) {
           <span className="ed-quiet" aria-hidden="true">
             /
           </span>
-          <DesignCrumb />
+          {library ? (
+            <b className="ed-in-library" data-testid="editor-library">
+              Library
+            </b>
+          ) : (
+            <DesignCrumb />
+          )}
           <PageCrumb />
           {running ? null : <AppStatus />}
         </>

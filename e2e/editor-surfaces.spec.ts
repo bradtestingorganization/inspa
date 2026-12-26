@@ -77,7 +77,7 @@ test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then 
   await expect(page.getByTestId("editor-project")).toHaveText("Ledgerly", { timeout: 30_000 });
   await expect(page.getByTestId("editor-app-state")).toHaveCount(0, { timeout: 60_000 });
   const tip = page.getByTestId("editor-tooltip");
-  const rail = page.getByTestId("rail-library");
+  const rail = page.getByTestId("rail-assets");
   const mark = page.getByTestId("editor-mark");
   // No native title alongside it: one tooltip, not two.
   await expect(rail).not.toHaveAttribute("title");
@@ -85,7 +85,7 @@ test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then 
   // Timed in the page: from the pointer arriving on the control to the tooltip appearing.
   await page.evaluate(() => {
     const w = window as unknown as { __over?: number; __shown?: number };
-    document.querySelector('[data-testid="rail-library"]')?.addEventListener("pointerover", () => (w.__over ??= performance.now()));
+    document.querySelector('[data-testid="rail-assets"]')?.addEventListener("pointerover", () => (w.__over ??= performance.now()));
     new MutationObserver(() => {
       if (document.querySelector('[data-testid="editor-tooltip"]')) w.__shown ??= performance.now();
     }).observe(document.body, { childList: true, subtree: true });
@@ -98,7 +98,7 @@ test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then 
     return (w.__shown ?? 0) - (w.__over ?? 0);
   });
   expect(waited).toBeGreaterThanOrEqual(290);
-  await expect(tip).toHaveText(/^Library(⌘|Ctrl\+)2$/);
+  await expect(tip).toHaveText(/^Assets(⌘|Ctrl\+)2$/);
   await expect(tip.locator("kbd")).toHaveText(/^(⌘|Ctrl\+)2$/);
   // To the right of the vertical rail.
   const t = await box(tip);

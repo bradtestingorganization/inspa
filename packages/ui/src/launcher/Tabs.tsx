@@ -51,7 +51,7 @@ export function TabsWindow({
   state: Tabs;
   dispatch: Dispatch<TabsAction>;
   /** A tab asks for something else to be opened. */
-  onGo: (from: Tab, to: TabTarget) => void;
+  onGo: (from: Tab, to: TabTarget, tell: (tab: string, message: ToTab) => void) => void;
   /** At the end of the strip, while Home is in front. */
   end: ReactNode;
   /** Home. */
@@ -104,7 +104,7 @@ export function TabsWindow({
         if (m.about.working && !win.__TAURI__ && typeof Notification !== "undefined" && Notification.permission === "default")
           void Notification.requestPermission();
         if (win.__INSPA_UPDATE_READY__ === true) acts.current.tell(id, { type: "inspa:window-update", ready: true });
-      } else if (m?.type === "inspa:tab-go") now.current.onGo(from, m.target);
+      } else if (m?.type === "inspa:tab-go") now.current.onGo(from, m.target, acts.current.tell);
       else if (m?.type === "inspa:tab-key") acts.current.press(m.key);
       else if (m?.type === "inspa:tab-ready-to-close") {
         if (leaving.current.has(id)) acts.current.gone(id);

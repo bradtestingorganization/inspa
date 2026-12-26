@@ -25,7 +25,9 @@ export type TabTarget =
   /** Another project, by its folder; without one, the person picks it. */
   | { to: "project"; folder?: string }
   /** A design of this project. `tab`: the id its server has it open under already. */
-  | { to: "design"; slug: string; name: string; tab: string };
+  | { to: "design"; slug: string; name: string; tab: string }
+  /** This project's library, on the component with this id when there is one. */
+  | { to: "library"; component?: string };
 
 export type FromTab =
   | { type: "inspa:tab-about"; about: TabAbout }
@@ -43,6 +45,8 @@ export type ToTab =
   | { type: "inspa:window-theme"; theme: Appearance }
   /** A new version of the desktop app is ready. */
   | { type: "inspa:window-update"; ready: boolean }
+  /** The library is wanted on this component. */
+  | { type: "inspa:window-library"; component: string }
   /** A notification this tab asked for was clicked. */
   | { type: "inspa:window-notified"; tag: string };
 
@@ -61,6 +65,17 @@ export const newTabId = (): string => crypto.randomUUID();
 
 /** This page's tab, or null. */
 export const THIS_TAB: string | null = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("tab");
+
+/** This page has its project's library open (`?file=library`), not a design. */
+export const IN_LIBRARY: boolean = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("file") === "library";
+
+/** An editor's address with its project's library open, on `component` when there is one. */
+export function libraryUrl(editorUrl: string, component?: string): string {
+  const url = new URL("/", editorUrl);
+  url.searchParams.set("file", "library");
+  if (component) url.searchParams.set("component", component);
+  return url.toString();
+}
 
 /** An address of this computer. */
 export const isLocal = (origin: string): boolean => {

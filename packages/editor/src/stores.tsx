@@ -39,6 +39,8 @@ export interface EditorCommands {
   notify?: (note: { title: string; body: string; tag: string }, onClick: () => void) => void;
   /** The mark's menu: back to your projects (the launcher). */
   home?: () => void;
+  /** Opens the project's library, on the component with this id when there is one. */
+  openLibrary?: (component?: string) => void;
   /** The mark's menu (SH-8): Connections, Settings, Keyboard shortcuts, Help, Quit. */
   connections?: () => void;
   settings?: () => void;

@@ -6,6 +6,7 @@
 // Why the Library too: the error that started this (audit #1647, #1667) was not in a frame state but in the Library's
 // single render of InvoiceTable (`/__inspa/component?...&single=1`), which only runs once the Library is open.
 import { expect, type ConsoleMessage, type Frame, type Locator, type Page } from "@playwright/test";
+import { libraryUrl } from "./helpers";
 
 /**
  * Errors we ignore, each named with the open ticket that will fix it. An entry goes when its ticket closes: the
@@ -264,13 +265,12 @@ export async function visitStates(page: Page, errors: PageErrors, ids: readonly 
 }
 
 /**
- * Open the Library (⌘2) and bring every component's live drawing into view until it has settled: drawn, or said to show
+ * Open the library, which has a page of its own, and bring every component's live drawing into view until it has settled: drawn, or said to show
  * only inside a page. Returns how many were drawn.
  */
 export async function visitLibrary(page: Page, errors: PageErrors): Promise<number> {
   errors.step = "Library";
-  await page.mouse.click(720, 880);
-  await page.keyboard.press("ControlOrMeta+2");
+  await page.goto(libraryUrl(page.url()));
   await expect(page.getByTestId("library-parts")).toBeVisible({ timeout: 30_000 });
   const parts = page.getByTestId("library-part");
   // The parts come after their section. A project may have none.

@@ -8,7 +8,8 @@ import type { LibTokenDefinition, LibTokenRef } from "../panels/commands.js";
 import { bytesOf, hexOf, useLibrary, useLibraryApi, useLivePages, useStyles } from "./libraryView.js";
 import { useLiveTokenPreview } from "./livePreview.js";
 import { contrast, editTarget, modesOf, pxOf, words } from "./model.js";
-import { Aside, Seg } from "./LibraryStage.js";
+import { Aside } from "./LibraryStage.js";
+import { Seg } from "./PartFields.js";
 import { LibraryBack } from "./StageBar.js";
 
 export function StylePanel({ name }: { name: string }) {

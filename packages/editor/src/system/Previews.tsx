@@ -4,7 +4,7 @@
  * what it drew. A part that can't be drawn on its own says so in its box.
  */
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { useLibrary, useLibraryApi } from "./libraryView.js";
+import { useLibrary, useLibraryApi, type PartSize } from "./libraryView.js";
 
 export interface PreviewCell {
   /** One per box in a `Previews`. */
@@ -17,6 +17,8 @@ export interface PreviewCell {
   dark?: boolean;
   /** Drawn, but not to be seen yet. */
   away?: boolean;
+  /** The part alone, with nothing behind it, as big as its box says. The only one in its preview. */
+  bare?: boolean;
   /** Has the whole preview to itself, so what it opens shows. */
   free?: boolean;
 }
@@ -46,7 +48,7 @@ export function Previews({
   children: ReactNode;
   className?: string;
   onLook?: (key: string, look: PreviewLook) => void;
-  onDrawn?: (key: string, status: Drawn["status"]) => void;
+  onDrawn?: (key: string, status: Drawn["status"], size?: PartSize) => void;
   /** The parts can be used: clicked, typed in, opened. */
   live?: boolean;
 }) {
@@ -71,8 +73,11 @@ export function Previews({
       if (!ready || !frame.current) return;
       const at = el.getBoundingClientRect();
       const cells = [...el.querySelectorAll<HTMLElement>("[data-cell]")].map((t) => {
+        const cell = JSON.parse(t.dataset.cell!) as PreviewCell;
+        // It may be drawn scaled, which its page must not count twice.
+        if (cell.bare) return { ...cell, x: 0, y: 0, w: el.offsetWidth, h: el.offsetHeight };
         const r = t.getBoundingClientRect();
-        return { ...(JSON.parse(t.dataset.cell!) as PreviewCell), x: r.left - at.left, y: r.top - at.top, w: r.width, h: r.height };
+        return { ...cell, x: r.left - at.left, y: r.top - at.top, w: r.width, h: r.height };
       });
       const message = { type: "inspa-library", height: el.offsetHeight, cells };
       const text = JSON.stringify(message);
@@ -83,7 +88,7 @@ export function Previews({
     const soon = () => (raf ||= requestAnimationFrame(send));
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow || e.data?.type !== "inspa-library") return;
-      const m = e.data as { ready?: boolean; failed?: boolean; key?: string; status?: Drawn["status"]; look?: PreviewLook };
+      const m = e.data as { ready?: boolean; failed?: boolean; key?: string; status?: Drawn["status"]; look?: PreviewLook; width?: number; height?: number };
       if (m.ready) {
         ready = true;
         sent = "";
@@ -96,7 +101,7 @@ export function Previews({
         const { key, status } = m;
         setDrawn((d) => ({ ...d, [key]: { status, ...(m.look ? { look: m.look } : {}) } }));
         if (m.look) look.current?.(key, m.look);
-        told.current?.(key, status);
+        told.current?.(key, status, m.width && m.height ? { w: m.width, h: m.height } : undefined);
       }
     };
     window.addEventListener("message", onMessage);

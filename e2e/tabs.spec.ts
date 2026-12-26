@@ -86,3 +86,24 @@ test("two projects and two designs are open side by side, each as it was left", 
   expect(await running(page)).toEqual([projects[0]]);
   expect(await tabs(page).first().getAttribute("title")).toContain(basename(projects[0]!));
 });
+
+test("a project's library is first in its box on Home and has one tab", async ({ page }) => {
+  test.setTimeout(240_000);
+  page.setDefaultTimeout(30_000);
+  await page.goto(launcher.url);
+  await openFolder(page, projects[0]!);
+  await expect(canvas(page).getByTestId("editor-frame").first()).toBeVisible({ timeout: 180_000 });
+  const before = await tabs(page).count();
+  await canvas(page).getByTestId("rail-assets").click();
+  await canvas(page).locator('[data-testid="library-card"][data-name="Button"]').click();
+  await canvas(page).getByTestId("assets-main").click();
+  await expect(tabs(page)).toHaveCount(before + 1);
+  await expect(tabs(page).last()).toContainText("Library");
+  await expect(canvas(page).getByTestId("library-component")).toBeVisible({ timeout: 60_000 });
+
+  await page.getByTestId("tab-home").click();
+  await page.getByTestId("home-library").first().click();
+  await expect(tabs(page)).toHaveCount(before + 1);
+  await expect(tabs(page).last()).toHaveAttribute("aria-selected", "true");
+  await expect(canvas(page).getByTestId("library-component")).toBeVisible();
+});

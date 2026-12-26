@@ -149,7 +149,6 @@ export { TakeChip } from "./drafts/TakeChip.js";
 export { ProposalChip } from "./drafts/ProposalChip.js";
 export { SHOW_FRAMES_EVENT } from "./drafts/lookAt.js";
 export { type BlankCommands } from "./drafts/blank.js";
-export { COMPONENT_DRAG_TYPE } from "./scene/draw.js";
 export { drawnBoxes } from "./scene/canvasScene.js";
 export { announceDrawing } from "./scene/redraw.js";
 export { FrameMenuChip, frameMenuItems, type FrameMenuItem } from "./frames/FrameMenu.js";
@@ -270,6 +269,7 @@ export {
 } from "./overlay/drawModel.js";
 export { HISTORY_MOVED_EVENT } from "./overlay/useDirectEdit.js";
 export type { NoticeOffer, OverlayCommands, OverlayFeed, OverlayRect, OverlayRedline, OverlayTarget } from "./overlay/commands.js";
+export { showInLibrary } from "./system/libraryView.js";
 export type { KnownLibrary, LibraryApi, LibraryData, LibraryEdits, LibraryPart, Repeat } from "./system/commands.js";
 export { confirm, type ConfirmOptions } from "./surfaces/Overlays.js";
 export { QUESTIONS_CHANGED } from "./panels/OutsideQuestions.js";

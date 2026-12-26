@@ -13,7 +13,7 @@
 import { execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { type APIRequestContext, expect, type Request, test, type Page } from "@playwright/test";
-import { designDir, killTree, makeDemoCopy, openInsert, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, openAssets, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -290,10 +290,10 @@ test("a marquee picks drawn layers with the frames it touches; ⇧ adds", async 
   await expect(page.locator("[data-layer][data-selected]")).toHaveCount(2);
 });
 
-test("a Library card dropped on the empty canvas becomes a component layer", async ({ page }) => {
+test("a component from Assets dropped on the empty canvas becomes a component layer", async ({ page }) => {
   await open(page);
-  const card = await openInsert(page);
-  // Drop on empty canvas below s1 (s1/s2 positions depend on the V3-02 safe-area fit once Library is open).
+  const card = await openAssets(page);
+  // Drop on empty canvas below s1 (s1/s2 positions depend on the V3-02 safe-area fit once Assets is open).
   const fb = await page.locator('[data-frame="s1"]').boundingBox();
   if (!fb) throw new Error("no frame");
   await card.dragTo(page.getByTestId("editor-canvas"), { targetPosition: { x: Math.round(fb.x + fb.width / 2), y: Math.round(fb.y + fb.height) + 32 } });

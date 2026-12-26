@@ -1,17 +1,18 @@
 /** This editor as a tab of Inspa's window: it says what it shows, and hears when it is closed. */
-import { isLive, originalName, type RunsStore, type SessionStore } from "@inspa/editor";
+import { LIBRARY } from "@inspa/protocol";
+import { isLive, originalName, showInLibrary, type RunsStore, type SessionStore } from "@inspa/editor";
 import { useEffect } from "react";
 import { getAppearance, setAppearance } from "../kit/appearance.js";
-import { tabKeyOf, type TabAbout, type TabLink } from "../shell/tabLink.js";
+import { IN_LIBRARY, tabKeyOf, type TabAbout, type TabLink } from "../shell/tabLink.js";
 import { saved } from "./hostInspector.js";
 import { UPDATE_READY_EVENT } from "./hostUpdate.js";
 
-export function aboutOf(store: SessionStore, runs: Pick<RunsStore, "getState">): TabAbout {
+export function aboutOf(store: SessionStore, runs: Pick<RunsStore, "getState">, library = IN_LIBRARY): TabAbout {
   const { project, designs, agent } = store.getState();
   return {
     project,
-    slug: designs?.open ?? null,
-    name: designs ? (designs.designs.find((d) => d.slug === designs.open)?.name ?? originalName(designs)) : null,
+    slug: library ? LIBRARY : (designs?.open ?? null),
+    name: library ? "Library" : designs ? (designs.designs.find((d) => d.slug === designs.open)?.name ?? originalName(designs)) : null,
     working: agent === "working" || runs.getState().runs.some(isLive),
   };
 }
@@ -34,6 +35,7 @@ export function useTab(link: TabLink | null, store: SessionStore, runs: Pick<Run
       link.on((m) => {
         if (m.type === "inspa:window-close") void saved().finally(() => link.send({ type: "inspa:tab-ready-to-close" }));
         if (m.type === "inspa:window-theme" && m.theme !== getAppearance()) setAppearance(m.theme);
+        if (m.type === "inspa:window-library") showInLibrary(m.component);
         if (m.type === "inspa:window-update") {
           (window as { __INSPA_UPDATE_READY__?: unknown }).__INSPA_UPDATE_READY__ = m.ready;
           window.dispatchEvent(new Event(UPDATE_READY_EVENT));

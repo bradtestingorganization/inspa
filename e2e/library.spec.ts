@@ -4,11 +4,11 @@
 // what adding a well-known library would do. Nothing here installs anything.
 import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { fakeHold, type FakeHold } from "./fake-hold";
-import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, libraryUrl, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 let app = "";
 let inspa: ChildProcess | undefined;
@@ -49,9 +49,7 @@ const undo = (page: Page) =>
 
 async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(baseUrl);
-  await expect(page.getByTestId("editor-frame")).toHaveCount(1, { timeout: 30_000 });
-  await page.keyboard.press("ControlOrMeta+2");
+  await page.goto(libraryUrl(baseUrl));
   await expect(stage(page)).toBeVisible({ timeout: 30_000 });
 }
 
@@ -81,9 +79,10 @@ test("shows the project's real parts, and one with every kind it comes in", asyn
   expect(errors).toEqual([]);
 });
 
-test("the library stays beside the chat: a message is about the open component, and Frames brings the pages back", async ({ page }) => {
+test("the library has the chat beside it, and its own changes, apart from the designs", async ({ page }) => {
   await open(page);
-  await expect(page.getByTestId("rail-library")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("editor-library")).toHaveText("Library");
+  await expect(page.getByTestId("rail-assets")).toHaveCount(0);
   await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "chat");
   await page.locator('[data-testid="library-part"][data-name="Button"]').click();
   await expect(page.getByTestId("composer-chip-component-Button")).toBeVisible();
@@ -93,40 +92,17 @@ test("the library stays beside the chat: a message is about the open component, 
   expect((await sent).postData()).toContain("component Button");
   await expect(page.getByTestId("chat-entry").last()).toHaveAttribute("data-status", /landed|done/, { timeout: 60_000 });
   await expect(page.getByTestId("library-component")).toBeVisible();
-  // History opens in the panel, over nothing.
   await page.getByTestId("rail-history").click();
   await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "history");
   await expect(page.getByTestId("library-component")).toBeVisible();
-  await page.keyboard.press("ControlOrMeta+1");
-  await expect(stage(page)).toHaveCount(0);
-  await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "history");
-  await expect.poll(() => undo(page)).toBe(200);
-});
+  expect(readdirSync(join(app, ".inspa/worktrees/designs"))).toEqual(["library"]);
 
-test("a component goes on a page the way it was set, by clicking the place, and undo takes it off", async ({ page }) => {
-  await open(page);
-  const button = page.locator('[data-testid="library-part"][data-name="Button"]');
-  await expect(button).toBeVisible({ timeout: 30_000 });
-  await button.click();
-  const aside = page.getByTestId("library-part-aside");
-  await aside.getByRole("textbox", { name: "Label" }).fill("Set in the library");
-  await expect(page.getByTestId("library-component")).toContainText(">Set in the library</Button>");
-  await page.getByTestId("library-put").click();
-  await expect(page.getByTestId("library-placing")).toContainText("Click where Button goes");
-  const frame = page.getByTestId("editor-frame");
-  const box = (await frame.boundingBox())!;
-  const to = { x: box.x + Math.min(box.width, 600) / 2, y: box.y + Math.min(box.height, 300) / 2 };
-  await page.mouse.move(to.x - 40, to.y - 40);
-  await page.mouse.move(to.x, to.y, { steps: 4 });
-  await expect(page.getByTestId("library-ghost")).toBeVisible();
-  await expect(page.locator(".ed-ld > [data-on]").first()).toBeVisible({ timeout: 15_000 });
-  await page.mouse.click(to.x, to.y);
-  await expect(page.getByTestId("library-note")).toContainText("Button is on the page", { timeout: 60_000 });
-  await expect(page.getByTestId("library-placing")).toHaveCount(0);
-  const shown = page.frameLocator('[data-testid="editor-frame"] iframe.ed-app').getByText("Set in the library");
-  await expect(shown.first()).toBeVisible({ timeout: 60_000 });
-  expect(await undo(page)).toBe(200);
-  await expect(shown).toHaveCount(0, { timeout: 60_000 });
+  // A page it is used on opens over it, and Back comes back to the component.
+  await page.getByTestId("library-component").getByTitle("Open Invoices").click();
+  await expect(stage(page)).toHaveCount(0);
+  await page.getByTestId("open-page-back").click();
+  await expect(page.getByTestId("library-component")).toBeVisible();
+  await expect.poll(() => undo(page)).toBe(200);
 });
 
 test("a color changes on the page before it is saved, saving writes one line, and undo puts it back", async ({ page }) => {

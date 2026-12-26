@@ -73,6 +73,7 @@ section[aria-busy="true"] { opacity: 0.5; pointer-events: none; }
 .hm-card:hover .hm-pic { box-shadow: 0 0 0 1px var(--line-strong), var(--sh-1); }
 .hm-card:focus-visible .hm-pic { box-shadow: var(--focus-ring); }
 .hm-pic img { width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.hm-library { width: 58px; height: 58px; fill: var(--component); }
 .hm-name { overflow: hidden; font-size: var(--fs-body); line-height: 20px; font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
 .hm-line { display: flex; align-items: center; gap: 6px; font-size: var(--fs-ui); line-height: 18px; color: var(--muted); }
 .hm-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }

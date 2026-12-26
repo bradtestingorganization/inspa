@@ -1,7 +1,7 @@
 /**
  * The Library's screens, in place of the pages and beside whatever the left panel shows. The library at a glance, one
- * component, a repeat and a new component cover the canvas; a color (StylePanel.tsx) and Insert leave the pages in view. Mounted once in the editor: it also reads
- * the library when it is first opened and again after every step.
+ * component, a repeat and a new component cover the canvas; a color (StylePanel.tsx) leaves the pages in view. Only the
+ * library's own tab shows them. Mounted once in every editor, for the Add a library window.
  */
 import { componentJsx } from "@inspa/protocol";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -13,15 +13,15 @@ import { useThumb } from "../inspector/thumbs.js";
 import { VariantForm } from "../inspector/VariantForm.js";
 import { overlayLink } from "../layers/overlayLink.js";
 import { panelLink } from "../panels/panelLink.js";
-import { cardProps } from "../panels/libraryInsert.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
 import { AddLibrary } from "./AddLibrary.js";
 import type { LibraryPart } from "./commands.js";
 import { LibraryLogo } from "./LibraryLogo.js";
-import { bytesOf, hexOf, useLibrary, useLibraryApi, type ChosenLook, usePart, useStyles } from "./libraryView.js";
+import { bytesOf, hexOf, inLibrary, useLibrary, useLibraryApi, useLibraryData, useShownInLibrary, type ChosenLook, usePart, useStyles } from "./libraryView.js";
 import { MakeComponent } from "./MakeComponent.js";
-import { kindTitle, kindWord, setProps, textName, usual, words, type LibraryStyle } from "./model.js";
+import { cardProps, kindTitle, kindWord, setProps, textName, usual, words, type LibraryStyle } from "./model.js";
+import { PartFields, Seg } from "./PartFields.js";
 import { RepeatList, StageBar } from "./StageBar.js";
 import { Diamond, LibraryScreen, PartTiles, usesLine } from "./PartTiles.js";
 import { Previews, Tile, type PreviewCell, type PreviewLook } from "./Previews.js";
@@ -31,26 +31,21 @@ import { StylePanel } from "./StylePanel.js";
 export function LibraryStage() {
   const api = useLibraryApi();
   const view = useViewApi();
-  const { library, panels } = useCommands();
-  const open = useView((s) => s.canvas === "library");
-  const inserting = useLibrary((s) => s.at.at === "insert");
+  const { library } = useCommands();
+  const open = useView((s) => s.library);
+  const over = useView(inLibrary);
   const at = useLibrary((s) => s.at);
   const group = useLibrary((s) => (s.at.at === "library" ? s.data?.groups.find((g) => g.id === (s.at as { id: string }).id) : undefined));
   const making = useLibrary((s) => s.making);
   const adding = useLibrary((s) => s.adding);
   const ready = useLibrary((s) => !!s.data);
-  const error = useLibrary((s) => s.error);
   const step = useSession((s) => `${s.steps.length}:${s.cur}`);
   const home = useView((s) => s.sheet === "home");
-  const wanted = open || inserting;
+  useLibraryData(open);
+  useShownInLibrary();
   useEffect(() => {
-    if (!wanted || !library || error) return;
+    if (!open || !library) return;
     let live = true;
-    const load = panels?.loadTokens?.() ?? Promise.resolve({ tokens: [] });
-    Promise.all([library.load(), load]).then(
-      ([data, { tokens }]) => live && api.setState({ data, tokens }),
-      (e: unknown) => live && api.setState({ error: e instanceof Error ? e.message : String(e) }),
-    );
     library.repeats().then(
       (repeats) => live && api.setState({ repeats }),
       () => live && api.setState({ repeats: [] }),
@@ -58,25 +53,18 @@ export function LibraryStage() {
     return () => {
       live = false;
     };
-  }, [api, library, panels, wanted, step, error]);
+  }, [api, library, open, step]);
 
-  const covers = open && !making && at.at !== "style" && !inserting;
-  // A page picked from the chat, History or a search is on the frames.
+  const covers = over && !making && at.at !== "style";
+  // A page picked from the chat or a search opens over the library, alone; leaving it comes back here.
   useEffect(() => {
     if (!covers) return;
+    overlayLink(view)?.store.getState().select(null);
+    view.getState().select(null);
     return view.subscribe((s, prev) => {
-      if (
-        (s.selected && s.selected !== prev.selected) ||
-        (s.focusedFrame && s.focusedFrame !== prev.focusedFrame) ||
-        (s.historyViewing && s.historyViewing !== prev.historyViewing)
-      )
-        s.setCanvas("frames");
+      if (s.selected && s.selected !== prev.selected && !s.focusedFrame) s.focusFrame(s.selected);
     });
   }, [view, covers]);
-  // Going back to the frames ends picking part of one.
-  useEffect(() => {
-    if (!open) api.setState({ making: false });
-  }, [api, open]);
 
   if (!library || home) return null;
   return (
@@ -103,7 +91,7 @@ export function LibraryStage() {
           ) : null}
         </div>
       )}
-      {open && at.at === "style" && !making && <StylePanel key={at.name} name={at.name} />}
+      {over && at.at === "style" && !making && <StylePanel key={at.name} name={at.name} />}
       {making && <MakeComponent />}
       {adding && <AddLibrary />}
     </>
@@ -266,28 +254,6 @@ const STATES: ReadonlyArray<{ label: string; state?: PreviewCell["state"] }> = [
   { label: "Off", state: "disabled" },
 ];
 
-export function Seg<T extends string>({
-  label,
-  options,
-  value,
-  onPick,
-}: {
-  label: string;
-  options: ReadonlyArray<{ id: T; label: string }>;
-  value: T | undefined;
-  onPick: (id: T) => void;
-}) {
-  return (
-    <div className="v-seg ed-lib-seg" role="group" aria-label={label} data-many={options.length > 3 ? "" : undefined}>
-      {options.map((o) => (
-        <button key={o.id} type="button" aria-pressed={o.id === value} onClick={() => onPick(o.id)}>
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** The frame that shows `route`, which may be a pattern (`/invoices/:id`, `/invoices/$id`). */
 export function frameOn(frames: readonly Frame[], route: string): Frame | undefined {
   const live = frames.filter((f) => !f.draft && !f.stateOf);
@@ -295,14 +261,11 @@ export function frameOn(frames: readonly Frame[], route: string): Frame | undefi
   return live.find((f) => f.route === route) ?? live.find((f) => pattern.test(f.route));
 }
 
-/** Leaves the library for a page, with the use of the part on it picked. */
+/** Opens a page over the library, with the use of the part on it picked. */
 function useOpenPage() {
   const view = useViewApi();
-  const api = useLibraryApi();
   return (frame: Frame, places: readonly string[]) => {
     const v = view.getState();
-    v.setCanvas("frames");
-    api.setState({ at: { at: "everything" } });
     v.setTool("edit");
     v.focusFrame(frame.id);
     const pick = (tries: number) => {
@@ -314,12 +277,6 @@ function useOpenPage() {
     pick(24);
   };
 }
-
-/** The words and numbers of one of the project's own components that are worth a field: what it says, not how it is wired. */
-const fieldsOf = (part: LibraryPart) =>
-  part.props.filter(
-    (p) => /^\s*(string|number)\s*$/.test(p.type) && !p.values?.length && !/^(children|className|id|key|name|style|href|src|to|htmlFor|type)$/.test(p.name),
-  );
 
 /** Its code as it is set now: its example, or the plain tag, with what was picked. */
 function codeOf(part: LibraryPart, chosen: ChosenLook): string {
@@ -342,7 +299,7 @@ function Component({ id }: { id: string }) {
     return (
       <div className="ed-stage-in">
         <p className="ed-lc-none">
-          That component isn't in the project any more.{" "}
+          This component isn't in the library. It was taken out, or it is only in one design so far.{" "}
           <button type="button" className="ed-lib-btn" onClick={() => go({ at: "everything" })}>
             Back to your library
           </button>
@@ -503,7 +460,7 @@ function WhenToUse({ part }: { part: LibraryPart }) {
   );
 }
 
-const placesLine = (part: LibraryPart) =>
+export const placesLine = (part: LibraryPart) =>
   `${part.uses} ${part.uses === 1 ? "place" : "places"}${part.pages.length ? ` on ${part.pages.length} ${part.pages.length === 1 ? "page" : "pages"}` : ""}`;
 
 function WhereUsed({ part }: { part: LibraryPart }) {
@@ -645,10 +602,7 @@ function PartAside({
   const [tab, setTab] = useState("Component");
   const [adding, setAdding] = useState(false);
   const made = useMadeFrom(look);
-  const said = chosen.words ?? part.words;
-  const set = (prop: string, value: string | number | boolean) => choose({ props: { ...chosen.props, [prop]: value } });
   const changed = chosen.words !== undefined || Object.keys(chosen.props).length > 0;
-  const fields = fieldsOf(part);
   const first = part.pages.map((p) => frameOn(frames, p.route)).find(Boolean);
   return (
     <Aside label={part.name} tabs={["Component", "Code"]} tab={tab} onTab={setTab} testId="library-part-aside">
@@ -675,55 +629,7 @@ function PartAside({
       ) : (
         <>
           <div className="ed-la-scroll">
-            {part.kinds.map((k) => (
-              <div key={k.prop} className="ed-la-sec">
-                <h4>{kindTitle(k.prop)}</h4>
-                <Seg
-                  label={kindTitle(k.prop)}
-                  options={k.values.map((v) => ({ id: v, label: kindWord(v) }))}
-                  value={String(chosen.props[k.prop] ?? k.default ?? "")}
-                  onPick={(v) => set(k.prop, v)}
-                />
-              </div>
-            ))}
-            {(said !== null || !!fields.length) && (
-              <div className="ed-la-sec">
-                <h4>Words</h4>
-                {said !== null && (
-                  <label className="ed-la-field">
-                    <span>Label</span>
-                    <input value={said} onChange={(e) => choose({ words: e.target.value })} />
-                  </label>
-                )}
-                {fields.map((f) => {
-                  const number = /number/.test(f.type);
-                  return (
-                    <label key={f.name} className="ed-la-field">
-                      <span>{words(f.name)}</span>
-                      <input
-                        type={number ? "number" : "text"}
-                        value={String(chosen.props[f.name] ?? f.default ?? "")}
-                        onChange={(e) => set(f.name, number ? e.target.valueAsNumber || 0 : e.target.value)}
-                      />
-                    </label>
-                  );
-                })}
-              </div>
-            )}
-            {!!part.flags.length && (
-              <div className="ed-la-sec">
-                <h4>On or off</h4>
-                {part.flags.map((f) => {
-                  const on = (chosen.props[f] ?? part.props.find((p) => p.name === f)?.default === "true") === true;
-                  return (
-                    <div key={f} className="ed-la-flag">
-                      <span>{words(f)}</span>
-                      <button type="button" role="switch" className="v-tg" aria-checked={on} aria-label={words(f)} onClick={() => set(f, !on)} />
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+            <PartFields part={part} chosen={chosen} choose={choose} />
             {changed && (
               <div className="ed-la-sec">
                 <button type="button" className="ed-lib-btn ed-lib-btn--sm" onClick={() => choose({ props: {}, words: undefined })}>
@@ -764,14 +670,9 @@ function PartAside({
           </div>
           {libraryEdits && (
             <div className="ed-la-foot">
-              <p>
-                {`What you set here is how it goes on a page.${
-                  part.from || !part.uses ? "" : ` Asking Claude changes ${part.uses === 1 ? "the 1 place it is used" : `all ${part.uses} places it is used`}.`
-                }`}
-              </p>
-              <button type="button" className="ed-lib-btn ed-lib-btn--ink" onClick={() => go({ at: "insert", id: part.id })} data-testid="library-put">
-                Put it on a page
-              </button>
+              {!part.from && !!part.uses && (
+                <p>{`A change here is for ${part.uses === 1 ? "the 1 place it is used" : `all ${part.uses} places it is used`}. Designs take it from their Assets.`}</p>
+              )}
               {first ? (
                 <button type="button" className="ed-lib-btn" onClick={() => openPage(first, part.places)}>
                   Edit it on a page
@@ -874,9 +775,6 @@ function NewComponent({ ask, before, since }: { ask: string; before: readonly st
           </figure>
         ))}
       </Previews>
-      <button type="button" className="ed-lib-btn ed-lc-try" onClick={() => go({ at: "insert", id: part.id })}>
-        Try it on a page
-      </button>
     </div>
   );
 }

@@ -6,7 +6,7 @@
  */
 .ed-stage { position: absolute; inset: 0; z-index: 1; overflow: hidden auto; background-color: var(--canvas); background-image: radial-gradient(color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 1px); background-size: 20px 20px; color: var(--ink); font: 400 var(--fs-ui) / 19px var(--sans); }
 /* A screen of its own: the page tools and the bars about the pages have nothing to act on here. */
-.ed:has(.ed-stage) :is(.ed-tools, .e-tr, .ed-insp, .ed-first-hint, .ed-empty-card) { visibility: hidden; }
+.ed:has(.ed-stage) :is(.ed-tools, .ed-insp, .ed-first-hint, .ed-empty-card) { visibility: hidden; }
 .ed-stage-in { box-sizing: border-box; padding: 0 24px 16px calc(var(--ed-side, 396px) + 24px); display: flex; flex-direction: column; gap: 14px; }
 .ed-stage-in--aside { padding-right: 320px; }
 .ed-stage-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; box-sizing: border-box; min-height: 58px; margin-bottom: 14px; padding: 72px 24px 10px calc(var(--ed-side, 396px) + 24px); background: var(--canvas); }
@@ -127,7 +127,6 @@ button.ed-lc-style:hover code { color: var(--ink); }
 .ed-lc-kinds figure { margin: 0; }
 .ed-lc-kinds figcaption { margin-bottom: 5px; font: 600 var(--fs-small) / 18px var(--sans); }
 .ed-lc-kinds .ed-pv { height: 122px; border-radius: var(--r-2); background: var(--white); box-shadow: var(--sh-1, var(--sh-isl)); }
-.ed-lc-try { align-self: flex-start; background: var(--float); }
 
 .ed-la { position: fixed; top: 64px; right: 12px; bottom: 12px; z-index: 2; box-sizing: border-box; display: flex; flex-direction: column; width: 296px; border-radius: var(--r-4); background: var(--float); color: var(--ink); box-shadow: var(--sh-isl); font: 400 var(--fs-ui) / 19px var(--sans); overflow: hidden; }
 .ed-la-tabs { display: flex; flex: none; gap: 4px; padding: 8px; border-bottom: 1px solid var(--line); }

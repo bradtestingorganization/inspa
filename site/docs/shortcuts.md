@@ -65,7 +65,7 @@ On Windows and Linux, [[⌘]] is [[Ctrl]] and [[⌥]] is [[Alt]].
 
 | | |
 | --- | --- |
-| Frames, Library, Chat, History | [[⌘1]] to [[⌘4]] |
+| Chat, Assets, History | [[⌘1]] to [[⌘3]] |
 | Close the side panel | [[\]] |
 | Hide all panels | [[⌘\]] |
 | History | [[⇧H]] |

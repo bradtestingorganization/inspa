@@ -4,7 +4,7 @@ description: The components, colors and text styles your app already has.
 ---
 ![The library, with the app's own Flower, Nav and Seed card components and how often each is used](app-library)
 
-**Library**, the second button on the left, shows your components in place of your pages. **Frames**, above it, brings the pages back. The library is read from your code. There is nothing to import and nothing that can drift: when the code changes, so does this.
+A project has one library, next to its designs. It is the first card of the project on **Home** and opens in a tab of its own. It is read from your code. There is nothing to import and nothing that can drift: when the code changes, so does this.
 
 ## Work on it with the chat
 
@@ -12,7 +12,9 @@ The chat stays open beside the library. Open a component and your messages are a
 
 ## Use a component
 
-Open it, press **Put it on a page** and click the place. The real component goes into your code, not a copy of its looks.
+In a design, press **Assets** on the left. Drag a component onto a page and drop it where the line shows. Or click it to choose its kind and words first, then press **Put it on a page** and click the place. The real component goes into your code, not a copy of its looks.
+
+**Go to main component** opens it in the library. What you change there reaches a design when you press **Update** in its Assets.
 
 ## Make a component
 

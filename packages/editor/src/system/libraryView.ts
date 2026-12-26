@@ -1,9 +1,9 @@
 /**
  * What the Library screens show, one store per editor window: the open screen, and the project's parts, styles and
  * repeats, read once and again after every change to the code. The screens over the canvas
- * (LibraryStage.tsx) and the components to put on a page (panels/InsertPanel.tsx) both read it.
+ * (LibraryStage.tsx) and the Assets panel (panels/AssetsPanel.tsx) both read it.
  */
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { zoomCameraTo, type Camera } from "../camera.js";
@@ -13,10 +13,9 @@ import { overlayLink } from "../layers/overlayLink.js";
 import { LIVE_FROM } from "../lod.js";
 import type { LibToken } from "../panels/commands.js";
 import { createPanelCamera } from "../panels/flights.js";
-import { panelLink } from "../panels/panelLink.js";
 import type { Mention } from "../composer/mentions.js";
-import { useDocApi, useView, useViewApi } from "../stores.js";
-import type { ViewStore } from "../view.js";
+import { useCommands, useDocApi, useSession, useView, useViewApi } from "../stores.js";
+import type { ViewState, ViewStore } from "../view.js";
 import type { LibraryData, LibraryPart, Repeat } from "./commands.js";
 import { libraryStyles, words, type LibraryStyles } from "./model.js";
 
@@ -30,14 +29,17 @@ export type LibraryAt =
   /** A color, a text size, a space or a corner, with the pages in view. */
   | { at: "style"; name: string }
   | { at: "repeats"; id?: string }
-  /** Put a component on a page. */
-  | { at: "insert"; id?: string }
   /** A new component: the parts and steps there were when it was asked for. */
   | { at: "new"; ask: string; before: readonly string[]; since: number };
 
 export interface ChosenLook {
   props: Readonly<Record<string, string | number | boolean>>;
   words?: string;
+}
+
+export interface PartSize {
+  w: number;
+  h: number;
 }
 
 export interface LibraryView {
@@ -54,6 +56,10 @@ export interface LibraryView {
   repeats: Repeat[] | null;
   /** Which parts can be drawn on their own, as the last look at each said. */
   drawn: Readonly<Record<string, "drawn" | "alone">>;
+  /** How big each part came out, in px of a page. */
+  sizes: Readonly<Record<string, PartSize>>;
+  /** The component whose details the Assets panel shows. */
+  asset: string | null;
   /** How each part was last set on its screen, which is how it goes on a page. */
   chosen: Readonly<Record<string, ChosenLook>>;
   error: string | null;
@@ -74,19 +80,16 @@ export function libraryStore(view: ViewStore): StoreApi<LibraryView> {
       tokens: [],
       repeats: null,
       drawn: {},
+      sizes: {},
+      asset: null,
       chosen: {},
       error: null,
       go: (at) => {
-        // Only Insert is about what is picked on a page: elsewhere its bar and panel would lie over this one.
-        if (at.at !== "insert") {
-          overlayLink(view)?.store.getState().select(null);
-          view.getState().select(null);
-        }
+        // What is picked on a page has its bar and panel over this.
+        overlayLink(view)?.store.getState().select(null);
+        view.getState().focusFrame(null);
+        view.getState().select(null);
         set({ at, making: false, query: "" });
-        const panels = panelLink(view)?.getState();
-        if (at.at === "insert") panels?.setOpen("insert");
-        else if (panels?.open === "insert") panels.back();
-        view.getState().setCanvas(at.at === "insert" ? "frames" : "library");
       },
     }));
     stores.set(view, s);
@@ -96,6 +99,66 @@ export function libraryStore(view: ViewStore): StoreApi<LibraryView> {
 
 export const useLibraryApi = (): StoreApi<LibraryView> => libraryStore(useViewApi());
 export const useLibrary = <T>(pick: (s: LibraryView) => T): T => useStore(useLibraryApi(), pick);
+
+/** The library's own screens are what shows, not one of its pages opened alone or a step of History. */
+export const inLibrary = (s: Pick<ViewState, "library" | "focusedFrame" | "historyViewing" | "sheet">): boolean =>
+  s.library && !s.focusedFrame && !s.historyViewing && s.sheet !== "compare";
+
+const SHOW = "inspa:show-in-library";
+/** The host: the library shows the component with this id. Kept for a library that is still opening. */
+export function showInLibrary(component: string): void {
+  wanted = component;
+  window.dispatchEvent(new Event(SHOW));
+}
+let wanted: string | null = null;
+/** Goes where {@link showInLibrary} says. */
+export function useShownInLibrary(): void {
+  const api = useLibraryApi();
+  useEffect(() => {
+    const show = () => {
+      if (!wanted) return;
+      api.getState().go({ at: "component", id: wanted });
+      wanted = null;
+    };
+    show();
+    window.addEventListener(SHOW, show);
+    return () => window.removeEventListener(SHOW, show);
+  }, [api]);
+}
+
+/** Reads the project's parts and styles, and again after every step, while something on screen needs them. */
+export function useLibraryData(wanted: boolean): void {
+  const api = useLibraryApi();
+  const { library, panels } = useCommands();
+  const error = useLibrary((s) => s.error);
+  const step = useSession((s) => `${s.steps.length}:${s.cur}`);
+  useEffect(() => {
+    if (!wanted || !library || error) return;
+    let live = true;
+    const load = panels?.loadTokens?.() ?? Promise.resolve({ tokens: [] });
+    Promise.all([library.load(), load]).then(
+      ([data, { tokens }]) => live && api.setState({ data, tokens }),
+      (e: unknown) => live && api.setState({ error: e instanceof Error ? e.message : String(e) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, library, panels, wanted, step, error]);
+}
+
+/** Remembers whether a part could be drawn on its own, and how big it came out. */
+export function useDrawnParts(): (id: string, status: "drawn" | "alone", size?: PartSize) => void {
+  const api = useLibraryApi();
+  return useCallback(
+    (id, status, size) => {
+      const { drawn, sizes } = api.getState();
+      const was = sizes[id];
+      if (drawn[id] === status && (!size || (was?.w === size.w && was.h === size.h))) return;
+      api.setState({ drawn: { ...drawn, [id]: status }, ...(size ? { sizes: { ...sizes, [id]: size } } : {}) });
+    },
+    [api],
+  );
+}
 
 /** Whether a part is worth a place in a list: it can be drawn on its own, or nothing has looked yet and it likely can. */
 export const showsAlone = ({ drawn, data }: Pick<LibraryView, "drawn" | "data">, part: LibraryPart): boolean =>
@@ -113,11 +176,11 @@ export function useShownParts(): readonly LibraryPart[] {
  * style that is open. Null while the pages are what shows, or what is being picked from.
  */
 export function useLibraryTopic(): { name: string | null; mention: Mention | null } | null {
-  const on = useView((s) => s.canvas === "library");
+  const on = useView(inLibrary);
   const at = useLibrary((s) => (on && !s.making ? s.at : null));
   const part = usePart(at?.at === "component" ? at.id : undefined);
   return useMemo(() => {
-    if (!at || at.at === "insert") return null;
+    if (!at) return null;
     if (at.at === "component" && part) return { name: words(part.name), mention: { kind: "component", id: part.name, label: part.name } };
     if (at.at === "style") return { name: at.name.replace(/^--/, ""), mention: { kind: "token", id: at.name, label: at.name.replace(/^--/, "") } };
     return { name: null, mention: null };
@@ -164,7 +227,10 @@ export function hexOf(css: string): string {
 export function useLivePages(): void {
   const view = useViewApi();
   const doc = useDocApi();
+  // The library opens before its pages do, and their first fit would take the camera back out.
+  const placed = useView((s) => s.placed);
   useEffect(() => {
+    if (!placed) return;
     const canvas = document.querySelector<HTMLElement>('[data-testid="editor-canvas"]');
     const before = view.getState().camera;
     if (!canvas || before.zoom >= LIVE_FROM) return;
@@ -176,7 +242,7 @@ export function useLivePages(): void {
       const now = view.getState().camera;
       if (Math.abs(now.x - to.x) + Math.abs(now.y - to.y) < 1 && now.zoom === to.zoom) move.shift(before);
     };
-  }, [view, doc]);
+  }, [view, doc, placed]);
 }
 
 /** The panel on the right, its margin and a gap. */

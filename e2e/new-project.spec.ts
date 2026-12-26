@@ -106,11 +106,7 @@ test("it opens empty with the chat ready; a ready-made page becomes /; undo and 
   await page.keyboard.type("A");
   await expect(page.getByTestId("composer")).not.toHaveAttribute("data-asked");
   await page.keyboard.press("Backspace");
-  // The Library covers the canvas, and an empty canvas has no minimap.
-  await page.getByTestId("rail-library").click();
-  await expect(card(page)).toBeHidden();
-  await page.getByTestId("rail-frames").click();
-  await expect(card(page)).toBeVisible();
+  // An empty canvas has no minimap.
   await page.getByTestId("editor-canvas").click({ position: { x: 700, y: 60 } });
   await page.keyboard.press("m");
   await expect(page.getByTestId("editor-minimap")).toHaveCount(0);

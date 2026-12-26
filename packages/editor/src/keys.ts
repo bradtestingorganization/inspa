@@ -138,7 +138,7 @@ export const SHORTCUT_GROUPS: ReadonlyArray<{
     rows: [
       { label: "Hide all panels", keys: ["⌘\\"] },
       { label: "Close side panel", keys: ["\\"] },
-      { label: "Frames · Library · Chat · History", keys: ["⌘1", "to", "⌘4"] },
+      { label: "Chat · Assets · History", keys: ["⌘1", "to", "⌘3"] },
       { label: "History", keys: ["⇧H"] },
       { label: "Next part of the window", keys: ["F6"] },
       { label: "Next tab · Previous tab", keys: ["⌃⇥", "⌃⇧⇥"] },

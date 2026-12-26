@@ -10,10 +10,12 @@ import { makeItReal } from "./drafts/makeItReal.js";
 import { RollingCount } from "./ProjectIsland.js";
 import { useCanvasTheme, useFrameCommands, useHasThemes } from "./frames/facts.js";
 import { useCommands, useSession, useView, useViewApi } from "./stores.js";
+import { inLibrary } from "./system/libraryView.js";
 
 export function PeopleIsland() {
   const hidden = useView((s) => s.chromeHidden);
   const draft = useView((s) => s.depth === "draft");
+  const library = useView(inLibrary);
   return (
     <div
       className="e-isl e-tr ed-isl ed-isl--top"
@@ -24,9 +26,13 @@ export function PeopleIsland() {
       data-hidden={hidden ? "" : undefined}
       inert={hidden}
     >
-      <ThemeButton />
-      <ZoomButton />
-      <span className="ed-div" aria-hidden="true" />
+      {!library && (
+        <>
+          <ThemeButton />
+          <ZoomButton />
+          <span className="ed-div" aria-hidden="true" />
+        </>
+      )}
       <CompareButton />
       {draft ? null : <ShareButton />}
       {draft ? <MakeReal /> : <ExportButton />}

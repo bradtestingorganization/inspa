@@ -51,9 +51,19 @@ async function api<T = Record<string, never>>(method: string, path: string, body
   });
   return { status: res.status, body: (await res.json()) as T, design: res.headers.get("x-inspa-design") };
 }
+/** The same, from one tab of the window. */
+const inTab = async <T>(tab: string, method: string, path: string, body?: unknown) => {
+  const res = await fetch(new URL(path, inspa!.url), {
+    method,
+    headers: { "content-type": "application/json", "x-inspa-token": inspa!.inspa.token, "x-inspa-tab": tab },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  return { status: res.status, body: (await res.json()) as T, design: res.headers.get("x-inspa-design") };
+};
 type List = {
   open: string | null;
   designs: { slug: string; name: string; changes: number; url?: string }[];
+  library?: { slug: string; name: string; changes: number };
   original: { uncommitted: string[]; baseRef: string };
 };
 const list = async () => (await api<List>("GET", "/api/designs")).body;
@@ -159,14 +169,6 @@ it("serves two designs at once, each with its own edits, and never writes to the
 it("keeps a design open for each tab of the window, each with its own requests, events and first change", { timeout: 120_000 }, async () => {
   await launch();
   const before = users();
-  const inTab = async <T>(tab: string, method: string, path: string, body?: unknown) => {
-    const res = await fetch(new URL(path, inspa!.url), {
-      method,
-      headers: { "content-type": "application/json", "x-inspa-token": inspa!.inspa.token, "x-inspa-tab": tab },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    return { status: res.status, body: (await res.json()) as T, design: res.headers.get("x-inspa-design") };
-  };
   const openIn = async (tab: string) => (await inTab<List>(tab, "GET", "/api/designs")).body.open;
   await api("POST", "/api/designs", { name: "One" });
   await inTab("a", "POST", "/api/designs/open", { slug: "one" });
@@ -196,6 +198,40 @@ it("keeps a design open for each tab of the window, each with its own requests, 
   // Deleting a design leaves its tabs on the original app.
   expect((await inTab("c", "POST", "/api/designs/delete", { slug: "one" })).status).toBe(200);
   expect([await openIn("a"), await openIn("b")]).toEqual(["original", made.design]);
+});
+
+it("keeps one library for the project, apart from its designs, until all of it is in the app", { timeout: 120_000 }, async () => {
+  await launch();
+  const before = users();
+  const edit = (tab: string, title: string) => inTab<{ ok: boolean }>(tab, "POST", "/api/text-edit", { src: "index.html:4:5", text: title });
+  const seen = async (tab: string) => (await inTab<List>(tab, "GET", "/api/designs")).body;
+  // Until something in it was changed it is the original app, and a tab that is asked for more than once stays.
+  expect((await inTab<{ open: string }>("lib", "POST", "/api/designs/open", { slug: "@library", ifNone: true })).body.open).toBe("original");
+  await inTab("app", "POST", "/api/designs/open", { slug: "original" });
+  expect((await seen("lib")).library).toBeUndefined();
+
+  const made = await edit("lib", "From the library");
+  expect(made).toMatchObject({ status: 200, design: "library" });
+  expect(await seen("lib")).toMatchObject({ open: "library", designs: [{ slug: "library" }], library: { name: "Library", changes: 1 } });
+  // Other tabs see it as the library, not as a design, and their own changes go elsewhere.
+  expect(await seen("app")).toMatchObject({ open: "original", designs: [], library: { slug: "library", changes: 1 } });
+  expect((await edit("app", "From the app")).design).toBe("new-design");
+  expect((await seen("app")).designs).toMatchObject([{ slug: "new-design" }]);
+  // Another tab gets the same one.
+  expect((await inTab<{ open: string }>("lib2", "POST", "/api/designs/open", { slug: "@library" })).body.open).toBe("library");
+  // A tab that goes on to something else is no longer the library's.
+  await inTab("lib2", "POST", "/api/designs/open", { slug: "original" });
+  expect((await edit("lib2", "Also")).design).toBe("new-design-2");
+  expect(users()).toEqual(before);
+
+  // Merged into the app: the next change starts from there.
+  writeFileSync(join(root, "index.html"), page("From the library"));
+  git("commit", "-qam", "merge the library");
+  const after = await seen("app");
+  expect(after.library).toBeUndefined();
+  expect(after.designs.map((d) => d.slug)).toContain("library");
+  await inTab("lib3", "POST", "/api/designs/open", { slug: "@library" });
+  expect((await edit("lib3", "The next one")).design).toBe("library-2");
 });
 
 it("puts the first change on the original app in a new design", { timeout: 60_000 }, async () => {

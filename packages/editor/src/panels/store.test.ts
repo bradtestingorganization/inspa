@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { createViewStore } from "../view.js";
 import { panelKeyAction } from "./panelKeys.js";
-import { CANVASES, clampWidth, createPanelStore, loadWidth, PANEL_MAX, PANEL_MIN, PANEL_WIDTH, PANELS, saveWidth, snapWidth, WIDTH_KEY } from "./store.js";
+import { clampWidth, createPanelStore, loadWidth, PANEL_MAX, PANEL_MIN, PANEL_WIDTH, PANELS, panelsIn, saveWidth, snapWidth, WIDTH_KEY } from "./store.js";
 
 function memory() {
   const m = new Map<string, string>();
@@ -10,13 +10,13 @@ function memory() {
 }
 
 describe("the rail's panels (PN-1)", () => {
-  it("the canvas's two on ⌘1 and ⌘2, then the panel's two on ⌘3 and ⌘4", () => {
-    expect([...CANVASES, ...PANELS].map((p) => [p.id, p.label, p.key])).toEqual([
-      ["frames", "Frames", 1],
-      ["library", "Library", 2],
-      ["chat", "Chat", 3],
-      ["history", "History", 4],
+  it("Chat, Assets and History, on ⌘1 to ⌘3; the library has no Assets", () => {
+    expect(PANELS.map((p) => [p.id, p.label, p.key])).toEqual([
+      ["chat", "Chat", 1],
+      ["assets", "Assets", 2],
+      ["history", "History", 3],
     ]);
+    expect(panelsIn(true).map((p) => p.id)).toEqual(["chat", "history"]);
   });
 
   it("one open at a time: toggle opens, toggles shut, and switches", () => {
@@ -58,17 +58,12 @@ describe("the rail's panels (PN-1)", () => {
     expect(s.getState().open).toBe("chat");
   });
 
-  it("the components to put on a page give back the part they covered, also after History", () => {
-    const view = createViewStore();
-    const s = createPanelStore(view, { storage: memory() });
-    s.getState().setOpen("insert");
+  it("History gives back Assets when it covered them", () => {
+    const s = createPanelStore(createViewStore(), { storage: memory() });
+    s.getState().setOpen("assets");
     s.getState().toggle("history");
     s.getState().back();
-    expect(s.getState().open).toBe("chat");
-    s.getState().close();
-    s.getState().setOpen("insert");
-    s.getState().back();
-    expect(s.getState().open).toBeNull();
+    expect(s.getState().open).toBe("assets");
   });
 });
 
@@ -109,11 +104,12 @@ describe("the rail's keys (SY-1)", () => {
     ({ code, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, target: null, ...init }) as KeyboardEvent;
   const field = { closest: () => null, tagName: "INPUT", type: "text", isContentEditable: false } as unknown as EventTarget;
 
-  it("⌘1 and ⌘2 show the frames or the library, ⌘3 and ⌘4 toggle a part (Ctrl on Windows and Linux), also from a text field", () => {
-    for (const [i, to] of [{ canvas: "frames" }, { canvas: "library" }, { toggle: "chat" }, { toggle: "history" }].entries()) {
-      expect(panelKeyAction(ev(`Digit${i + 1}`, { metaKey: true }), null)).toEqual(to);
-      expect(panelKeyAction(ev(`Numpad${i + 1}`, { ctrlKey: true, target: field }), "chat")).toEqual(to);
+  it("⌘1 to ⌘3 toggle a part (Ctrl on Windows and Linux), also from a text field", () => {
+    for (const [i, to] of ["chat", "assets", "history"].entries()) {
+      expect(panelKeyAction(ev(`Digit${i + 1}`, { metaKey: true }), null)).toEqual({ toggle: to });
+      expect(panelKeyAction(ev(`Numpad${i + 1}`, { ctrlKey: true, target: field }), "chat")).toEqual({ toggle: to });
     }
+    expect(panelKeyAction(ev("Digit2", { metaKey: true }), null, true)).toBeNull();
     expect(panelKeyAction(ev("Digit5", { metaKey: true }), null)).toBeNull();
     expect(panelKeyAction(ev("Digit1", { metaKey: true, shiftKey: true }), null)).toBeNull();
     expect(panelKeyAction(ev("Digit1"), null)).toBeNull();

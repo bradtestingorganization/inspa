@@ -40,6 +40,7 @@ import {
   type Step,
   startsDesign,
   sampleData,
+  showInLibrary,
 } from "@inspa/editor";
 import { changesInApp } from "@inspa/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -53,7 +54,7 @@ import { pinnedFrames, screenRoute, screenTitle, stateFrames, type WorkspaceDoc 
 import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
 import { claimProjectState } from "./projectState.js";
-import { tabLink } from "../shell/tabLink.js";
+import { IN_LIBRARY, libraryUrl, newTabId, tabLink } from "../shell/tabLink.js";
 import { useTab } from "./tabHost.js";
 import { launcherLink, nativeFolderPicker } from "../shell/launcherLink.js";
 import { followSampleWriting, SAMPLE_CHANGED } from "./dataCommands.js";
@@ -530,6 +531,13 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
   const commands = useMemo<EditorCommands>(
     () => ({
       home: () => void toLauncher(),
+      openLibrary: (component) => {
+        if (link) return link.send({ type: "inspa:tab-go", target: { to: "library", ...(component ? { component } : {}) } });
+        // Alone in a browser: a page beside this one, with a tab id of its own, so both can have something open.
+        const url = new URL(libraryUrl(window.location.href, component));
+        url.searchParams.set("tab", newTabId());
+        window.open(url, "_blank", "noopener");
+      },
       // Another project opens through Home, fresh: the desktop app asks for the folder in its own dialog, a browser on Home.
       switchProject: (id) => (id ? void toLauncher(id) : void chooseFolder()),
       openFolder: (folder) => (folder?.path ? void toLauncher(folder.path) : void chooseFolder()),
@@ -612,6 +620,11 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
     }),
     [api, commands, imports, ops.commands, refreshDrafts],
   );
+  // `&component=<id>`: the library opens on it. A reload shows it again.
+  useEffect(() => {
+    const component = IN_LIBRARY && new URLSearchParams(query).get("component");
+    if (component) showInLibrary(component);
+  }, [query]);
   useHostBuildState(frames.store, store);
   useHostFrameUpdates(frames.store);
   // FR-8 Simple: on a draft file a crashed frame gets one fix by itself before the card asks the designer.
@@ -663,6 +676,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
   return (
     <Editor
       depth={depth}
+      library={IN_LIBRARY}
       session={store}
       doc={doc}
       commands={editorCommands}

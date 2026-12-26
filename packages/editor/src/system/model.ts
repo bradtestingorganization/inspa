@@ -172,6 +172,18 @@ export function setProps(
   );
 }
 
+/** The props a component can't do without (a choice's first value, a number, a placeholder), so a render or an insert never crashes. */
+export function cardProps(c: Pick<LibraryPart, "props">): Record<string, string | number> {
+  const props: Record<string, string | number> = {};
+  for (const p of c.props) {
+    if (p.optional || p.default !== undefined || p.name === "children" || /^on[A-Z]/.test(p.name)) continue;
+    if (p.values?.length) props[p.name] = p.values[0]!;
+    else if (/^\s*number\s*$/.test(p.type)) props[p.name] = 1;
+    else if (/string/.test(p.type)) props[p.name] = p.name;
+  }
+  return props;
+}
+
 /** WCAG contrast of two colors' bytes. */
 export function contrast(a: readonly number[], b: readonly number[]): number {
   const lum = (c: readonly number[]) => {

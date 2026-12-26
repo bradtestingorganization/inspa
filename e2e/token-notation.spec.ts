@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, libraryUrl, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -85,9 +85,8 @@ async function openTokens(page: Page) {
     }),
   );
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(new URL("/", baseUrl).toString());
+  await page.goto(libraryUrl(baseUrl));
   await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
-  await page.keyboard.press("ControlOrMeta+2");
   await expect(page.getByTestId("library-colors-card")).toBeVisible();
 }
 
