@@ -1,12 +1,12 @@
-// Playwright project `editor-frame-states` (derived from this file, see e2e/projects.mjs): the state chip and its menu
+// Playwright project `editor-frame-states` (derived from this file, see e2e/projects.mjs): the open page's state menu
 // (#560 FR-3; master doc › E04 Frames, anatomy callout 2) on examples/ledgerly, behind ?editor=2, INSPA_AGENT=fake:
-//   1. the chip shows the state showing and how many states there are;
-//   2. the menu lists the states, fixtures first, with the current one marked;
+//   1. there is a state menu only on a page open alone;
+//   2. it lists the states the page has, fixtures first, with the current one marked;
 //   3. picking Empty changes only that frame (its neighbour is unchanged), and it survives a reload;
-//   4. → then ← cycle the selected frame's states;
+//   4. → then ← cycle the open page's states;
 //   5. ⌘⇧S pins the selected frame's state (FR-10): a Pinned frame that survives a reload, and a replay that breaks
 //      says "Couldn't reach this state" with Re-record, which records the same pin again (no new pin);
-//   6. the pin is listed under Pinned in the screen's state menu, after the fixtures; picking it restores it in that
+//   6. the pin is listed in the page's state menu, after the fixtures; picking it restores it in that
 //      frame only (not saved), and picking a fixture again drops it.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -60,12 +60,21 @@ test.afterAll(async () => {
 });
 
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
-const chip = (page: Page, id: string) => frame(page, id).getByTestId("editor-frame-state");
-/** V3-02 T-CV-07: a frame's header chips are hidden at rest and show on hover; hover its header lane. */
-const showChips = (page: Page, id: string) =>
-  frame(page, id)
-    .getByTestId("editor-frame-header")
-    .hover({ position: { x: 4, y: 12 } });
+/** The state menu's button, in the bar over a page that is open alone. */
+const state = (page: Page) => page.getByTestId("open-page-state");
+const stateMenu = (page: Page) => page.getByTestId("open-page-state-menu");
+/** Opens Invoices alone and waits until its states are known. */
+async function openAlone(page: Page, id = "s2") {
+  await frame(page, id).locator(".ed-frame").click();
+  await expect(frame(page, id)).toHaveAttribute("data-selected", "");
+  await page.keyboard.press("f");
+  await expect(frame(page, id)).toHaveAttribute("data-focused", "");
+  await expect(state(page)).toBeVisible({ timeout: 30_000 });
+}
+const allPages = async (page: Page) => {
+  await page.getByTestId("open-page-back").click();
+  await expect(page.getByTestId("open-page-bar")).toHaveCount(0);
+};
 const iframeSrc = (page: Page, id: string) => frame(page, id).locator("iframe").getAttribute("src");
 
 const savedScreen = (id: string) => {
@@ -81,88 +90,45 @@ async function open(page: Page) {
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, {
     timeout: 30_000,
   });
-  // Fit both frames, and wait for the app to declare its fixture states (Ledgerly: ?state=empty|error) in inspa:ready.
   await page.keyboard.press("Shift+!");
-  // With Move, a picked page has a checkbox in the place of its chips.
-  await page.keyboard.press("e");
-  await expect(chip(page, "s2").locator(".c")).toHaveText("· 1 of 5", {
-    timeout: 30_000,
-  });
+  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
 }
 
-/** The ids of the menu's state rows, in order, and which group each sits in. */
+/** The menu's rows, in order. */
 async function menuRows(page: Page) {
-  const menu = page.getByTestId("editor-frame-state-menu");
-  await expect(menu).toBeVisible();
-  return menu.locator('[role="menuitemradio"]').evaluateAll((els) =>
-    els.map((el) => ({
-      id: el.getAttribute("data-item"),
-      group: el.closest("[data-group]")?.getAttribute("data-group"),
-      on: el.getAttribute("aria-checked") === "true",
-      text: el.querySelector("span:not(.v-tn):not(.r)")?.textContent,
-    })),
-  );
+  await expect(stateMenu(page)).toBeVisible();
+  return stateMenu(page)
+    .locator('[role="menuitemradio"]')
+    .evaluateAll((els) => els.map((el) => ({ id: el.getAttribute("data-item"), on: el.getAttribute("aria-checked") === "true", text: el.textContent })));
 }
 
-test("the chip's count never jumps while the app loads: no count until its states are known, then 1 of 5 (AU-14, #1450)", async ({ page }) => {
-  // Record every count any state chip shows, from the first paint (before a frame has said inspa:ready).
-  await page.addInitScript(() => {
-    const seen: string[] = [];
-    (window as unknown as { __chipCounts: string[] }).__chipCounts = seen;
-    const look = () => {
-      for (const el of Array.from(document.querySelectorAll('[data-frame="s2"] [data-testid="editor-frame-state"]'))) {
-        const t = el.querySelector(".c")?.textContent?.trim() ?? "(none)";
-        if (seen.at(-1) !== t) seen.push(t);
-      }
-    };
-    new MutationObserver(look).observe(document, { subtree: true, childList: true, characterData: true });
-  });
+test("states are only on the open page: each one it has, by name and once, with the one showing marked", async ({ page }) => {
   await open(page);
-  const seen = await page.evaluate(() => (window as unknown as { __chipCounts: string[] }).__chipCounts);
-  // The chip may first show no count; once it shows one, it is the whole list's.
-  expect(seen.filter((t) => t !== "(none)")).toEqual(["· 1 of 5"]);
-  expect(seen.at(-1)).toBe("· 1 of 5");
-});
-
-test("the chip shows the state and the count; the menu lists fixtures first and marks the current one", async ({ page }) => {
-  await open(page);
-  const c = chip(page, "s2");
-  await expect(c).toHaveAttribute("data-state", "");
-  await expect(c).toContainText("Normal");
-  // AU-4 (#1193): the state and its place, "Normal · 1 of 5", never "Normal 5".
-  await expect(c.locator(".c")).toHaveText("· 1 of 5");
-  await expect(c).toHaveAttribute("aria-label", "State: Normal · 1 of 5");
-
-  await showChips(page, "s2");
-  await c.click();
-  const rows = await menuRows(page);
-  // Ledgerly declares empty and error; the held request states follow. No pinned states are fed yet (FR-10).
-  expect(rows.map((r) => r.id)).toEqual(["", "empty", "loading", "error", "request-error"]);
-  expect(rows.map((r) => r.text)).toEqual(["Normal", "Empty", "Loading", "Error", "Request error"]);
-  // Fixtures come before pinned: every fixture row sits in the fixtures group, and no fixture follows a pinned row.
-  const groups = rows.map((r) => r.group);
-  expect(groups.every((g) => g === "fixtures" || g === "pinned")).toBe(true);
-  expect(groups.lastIndexOf("fixtures")).toBeLessThan(groups.includes("pinned") ? groups.indexOf("pinned") : Infinity);
-  expect(rows.filter((r) => r.on).map((r) => r.id)).toEqual([""]);
-  // The count on the chip is the number of rows.
-  expect(rows.length).toBe(5);
-  if (process.env.INSPA_SHOTS)
-    await page.screenshot({
-      path: join(process.env.INSPA_SHOTS, "state-menu.png"),
-    });
-  // Esc closes the menu and gives the keyboard back to the chip.
+  await frame(page, "s2").locator(".ed-frame").click();
+  await expect(state(page)).toHaveCount(0);
+  await openAlone(page);
+  await expect(state(page)).toHaveText("Normal");
+  await state(page).click();
+  // Ledgerly declares empty and error; its Error stands for a failed request too.
+  expect(await menuRows(page)).toEqual([
+    { id: "", on: true, text: "Normal" },
+    { id: "empty", on: false, text: "Empty" },
+    { id: "loading", on: false, text: "Loading" },
+    { id: "error", on: false, text: "Error" },
+  ]);
+  // Esc closes the menu, gives the keyboard back to its button, and the page stays open.
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("editor-frame-state-menu")).toHaveCount(0);
-  await expect(c).toBeFocused();
+  await expect(stateMenu(page)).toHaveCount(0);
+  await expect(state(page)).toBeFocused();
+  await expect(page.getByTestId("open-page-bar")).toBeVisible();
 });
 
-test("the menu shows the daemon's pictures: Data, Empty and Error within 3 s, then Loading and Request error (FR-3, #1450, #1456, #1955)", async ({ page }) => {
+test("the menu shows the daemon's pictures: Data, Empty and Error within 3 s, then Loading (FR-3, #1450, #1456, #1955)", async ({ page }) => {
   test.setTimeout(90_000);
   await open(page);
-  const c = chip(page, "s2");
-  await showChips(page, "s2");
-  await c.click();
-  const menu = page.getByTestId("editor-frame-state-menu");
+  await openAlone(page);
+  await state(page).click();
+  const menu = stateMenu(page);
   await expect(menu).toBeVisible();
   const opened = Date.now();
   const pic = (id: string) => menu.locator(`[data-item="${id}"] img.v-tn`);
@@ -181,85 +147,70 @@ test("the menu shows the daemon's pictures: Data, Empty and Error within 3 s, th
     await loaded(id);
   }
   console.log(`state thumbnail: Empty and Error pictured ${Date.now() - opened} ms after the menu opened`);
-  // The held request states: the daemon renders them after the declared ones; until then the row keeps the loading fill.
-  for (const id of ["loading", "request-error"]) {
+  // The held request: the daemon renders it after the declared ones; until then the row keeps the loading fill.
+  for (const id of ["loading"]) {
     const row = menu.locator(`[data-item="${id}"]`);
     await expect(row.locator(".v-tn")).toHaveCount(1);
     await expect(pic(id)).toHaveAttribute("src", thumbUrl(id), { timeout: 45_000 });
     await loaded(id);
     await expect(row.locator(".v-tn--loading")).toHaveCount(0);
   }
-  console.log(`state thumbnail: Loading and Request error pictured ${Date.now() - opened} ms after the menu opened`);
+  console.log(`state thumbnail: Loading pictured ${Date.now() - opened} ms after the menu opened`);
   // Each row shows its own picture.
-  const srcs = await Promise.all(["", "empty", "error", "loading", "request-error"].map((id) => pic(id).getAttribute("src")));
-  expect(new Set(srcs).size).toBe(5);
+  const srcs = await Promise.all(["", "empty", "error", "loading"].map((id) => pic(id).getAttribute("src")));
+  expect(new Set(srcs).size).toBe(4);
   if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "state-menu-thumbnail.png") });
 });
 
-test("picking Empty changes only that frame, and it is saved", async ({ page }) => {
+test("picking Empty changes only that page, and it is saved", async ({ page }) => {
   await open(page);
   const s1Before = await iframeSrc(page, "s1");
-  const s2Before = await iframeSrc(page, "s2");
-  expect(s2Before).not.toContain("state=");
-
-  await showChips(page, "s2");
-  await chip(page, "s2").click();
-  await page.getByTestId("editor-frame-state-menu").locator('[data-item="empty"]').click();
-  await expect(page.getByTestId("editor-frame-state-menu")).toHaveCount(0);
-  await expect(chip(page, "s2")).toHaveAttribute("data-state", "empty");
-  await expect(chip(page, "s2")).toContainText("Empty");
+  await openAlone(page);
+  expect(await iframeSrc(page, "s2")).not.toContain("state=");
+  await state(page).click();
+  await stateMenu(page).locator('[data-item="empty"]').click();
+  await expect(stateMenu(page)).toHaveCount(0);
+  await expect(state(page)).toHaveText("Empty");
   await expect.poll(() => iframeSrc(page, "s2")).toContain("state=empty");
-  // The app inside the frame renders its empty state.
   await expect(frame(page, "s2").frameLocator("iframe").getByText("No invoices yet")).toBeVisible({ timeout: 30_000 });
-  // The neighbour is unchanged: same src, same state.
-  expect(await iframeSrc(page, "s1")).toBe(s1Before);
-  await expect(chip(page, "s1")).toHaveAttribute("data-state", "");
   await expect.poll(() => savedScreen("s2").dataState).toBe("empty");
   expect(savedScreen("s1").dataState).toBeUndefined();
+  await allPages(page);
+  await expect.poll(() => iframeSrc(page, "s1")).toBe(s1Before);
 
   // It survives a reload.
   await page.reload();
-  await expect(page.getByTestId("editor-frame")).toHaveCount(2, {
-    timeout: 30_000,
-  });
-  await expect(chip(page, "s2")).toHaveAttribute("data-state", "empty", {
-    timeout: 30_000,
-  });
+  await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
+  await openAlone(page);
+  await expect(state(page)).toHaveAttribute("data-value", "empty", { timeout: 30_000 });
   await expect.poll(() => iframeSrc(page, "s2"), { timeout: 30_000 }).toContain("state=empty");
-  await expect(chip(page, "s1")).toHaveAttribute("data-state", "");
 
   // Back to the live data, so the next test starts where it expects.
-  await showChips(page, "s2");
-  await chip(page, "s2").click();
-  await page.getByTestId("editor-frame-state-menu").locator('[data-item=""]').click();
-  await expect(chip(page, "s2")).toHaveAttribute("data-state", "");
+  await state(page).click();
+  await stateMenu(page).locator('[data-item=""]').click();
+  await expect(state(page)).toHaveAttribute("data-value", "");
   await expect.poll(() => savedScreen("s2").dataState).toBeUndefined();
 });
 
-test("→ then ← cycle the selected frame's states; the neighbour stays put", async ({ page }) => {
+test("→ and ← cycle the open page's states, and do nothing on the canvas", async ({ page }) => {
   await open(page);
-  // Select Invoices by its body (any zoom) with nothing else holding the keyboard.
   await frame(page, "s2").locator(".ed-frame").click();
   await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
-  const c = chip(page, "s2");
-  await expect(c).toHaveAttribute("data-state", "");
-
   await page.keyboard.press("ArrowRight");
-  await expect(c).toHaveAttribute("data-state", "empty");
+  await openAlone(page);
+  const at = (id: string) => expect(state(page)).toHaveAttribute("data-value", id);
+  await at("");
+  for (const id of ["empty", "loading"]) {
+    await page.keyboard.press("ArrowRight");
+    await at(id);
+  }
+  for (const id of ["empty", "", "error"]) {
+    await page.keyboard.press("ArrowLeft");
+    await at(id);
+  }
+  await expect.poll(() => savedScreen("s2").dataState).toBe("error");
   await page.keyboard.press("ArrowRight");
-  await expect(c).toHaveAttribute("data-state", "loading");
-  await page.keyboard.press("ArrowLeft");
-  await expect(c).toHaveAttribute("data-state", "empty");
-  await page.keyboard.press("ArrowLeft");
-  await expect(c).toHaveAttribute("data-state", "");
-  // Wraps round: ← from the first state lands on the last.
-  await page.keyboard.press("ArrowLeft");
-  await expect(c).toHaveAttribute("data-state", "request-error");
-  // Saved, so the next save is the one waited for below.
-  await expect.poll(() => savedScreen("s2").dataState).toBe("request-error");
-  await page.keyboard.press("ArrowRight");
-  await expect(c).toHaveAttribute("data-state", "");
-  await expect(chip(page, "s1")).toHaveAttribute("data-state", "");
+  await at("");
   await expect.poll(() => savedScreen("s2").dataState).toBeUndefined();
 });
 
@@ -279,8 +230,6 @@ const pinnedFrame = (page: Page) => page.locator('[data-frame^="s2~pin-"]');
 async function zoomTo(page: Page, f: ReturnType<Page["locator"]>) {
   await page.keyboard.press("Escape");
   await page.keyboard.press("Shift+!");
-  // With Move, a picked page has a checkbox in the place of its chips.
-  await page.keyboard.press("e");
   await f.locator(".ed-frame").click();
   await expect(f).toHaveAttribute("data-selected", "");
   await page.keyboard.press("Shift+@");
@@ -405,7 +354,7 @@ test("⌘⇧S pins the selected frame's current state: a Pinned frame that survi
   }
 });
 
-test("a pin is listed under Pinned in its screen's state menu; picking it restores it in that frame only", async ({ page }) => {
+test("a pin is listed last in its page's state menu; picking it restores it in that frame only", async ({ page }) => {
   const restores = await listenForRestores(page);
   try {
     await open(page);
@@ -423,72 +372,37 @@ test("a pin is listed under Pinned in its screen's state menu; picking it restor
     await expect.poll(() => savedPins("s2").length).toBe(1);
     const pinId = savedPins("s2")[0]!.id;
 
-    // After a reload (the pin comes from the saved layout), Invoices' chip counts it and its menu lists it last, under Pinned.
+    // After a reload (the pin comes from the saved layout) Invoices' menu lists it last.
     await page.reload();
     await expect(pinnedFrame(page)).toHaveCount(1, { timeout: 30_000 });
-    // Zoomed to Invoices so its app is live and declares its fixtures (inspa:ready).
-    await zoomTo(page, frame(page, "s2"));
-    const c = chip(page, "s2");
-    await expect(c.locator(".c")).toHaveText("· 1 of 6", { timeout: 30_000 });
-    await showChips(page, "s2");
-    await c.click();
+    const s1Before = await iframeSrc(page, "s1");
+    await openAlone(page);
+    await state(page).click();
     const rows = await menuRows(page);
-    expect(rows.map((r) => [r.id, r.group])).toEqual([
-      ["", "fixtures"],
-      ["empty", "fixtures"],
-      ["loading", "fixtures"],
-      ["error", "fixtures"],
-      ["request-error", "fixtures"],
-      [pinId, "pinned"],
-    ]);
+    expect(rows.map((r) => r.id)).toEqual(["", "empty", "loading", "error", pinId]);
     expect(rows.at(-1)!.text).toBe("Export pressed");
     expect(rows.filter((r) => r.on).map((r) => r.id)).toEqual([""]);
-    // Its picture is the daemon's (#1456): the loading fill until the pin is pictured, then that picture. Never another's.
-    const pinRow = page.getByTestId("editor-frame-state-menu").locator(`[data-item="${pinId}"]`);
+    // Its picture is the daemon's (#1456): the loading fill until the pin is pictured. Never another's.
+    const pinRow = stateMenu(page).locator(`[data-item="${pinId}"]`);
     await expect(pinRow.locator(".v-tn")).toHaveCount(1);
-    const pinPic = await pinRow
-      .locator("img.v-tn")
-      .getAttribute("src", { timeout: 100 })
-      .catch(() => null);
-    if (pinPic) expect(pinPic).toMatch(new RegExp(`^/api/frames/s2/states/${pinId}/thumb\\.png\\?v=`));
-    if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "state-menu-pinned.png") });
 
-    // Picking it restores the pin in Invoices' own frame: the chip names it, the app replays the click, nothing is saved.
-    const s1Before = await iframeSrc(page, "s1");
+    // Picking it restores the pin in Invoices' own frame: the app replays the click, nothing is saved.
     await pinRow.click();
-    await expect(page.getByTestId("editor-frame-state-menu")).toHaveCount(0);
-    await expect(c).toHaveAttribute("data-state", pinId);
-    await expect(c).toContainText("Export pressed");
+    await expect(state(page)).toHaveAttribute("data-value", pinId);
+    await expect(state(page)).toHaveText("Export pressed");
     await expect.poll(restores, { timeout: 30_000 }).toContainEqual(expect.objectContaining({ id: "restore-s2", ok: true }));
-    // Still Invoices: no Pinned chip on the screen itself, and the neighbour is untouched.
-    await expect(frame(page, "s2").getByTestId("editor-frame-header").getByTestId("editor-frame-pinned")).toHaveCount(0);
-    expect(await iframeSrc(page, "s1")).toBe(s1Before);
-    await expect(chip(page, "s1")).toHaveAttribute("data-state", "");
     expect(savedScreen("s2").dataState).toBeUndefined();
-    if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "state-picked-pin.png") });
 
     // Picking a fixture again leaves the pin: Empty loads in that frame and is saved, as before.
-    await showChips(page, "s2");
-    await c.click();
-    await page.getByTestId("editor-frame-state-menu").locator('[data-item="empty"]').click();
-    await expect(c).toHaveAttribute("data-state", "empty");
+    await state(page).click();
+    await stateMenu(page).locator('[data-item="empty"]').click();
     await expect.poll(() => iframeSrc(page, "s2")).toContain("state=empty");
     await expect(frame(page, "s2").frameLocator("iframe").getByText("No invoices yet")).toBeVisible({ timeout: 30_000 });
     await expect.poll(() => savedScreen("s2").dataState).toBe("empty");
-
-    // ⌥-picking the pin asks for no new frame: it already is one, and it never lands in the screen's saved states.
-    await showChips(page, "s2");
-    await c.click();
-    await page
-      .getByTestId("editor-frame-state-menu")
-      .locator(`[data-item="${pinId}"]`)
-      .click({ modifiers: ["Alt"] });
-    await page.waitForTimeout(500);
-    expect(savedScreen("s2").states ?? []).not.toContain(pinId);
-    await expect(page.locator('[data-frame^="s2~state-pin"]')).toHaveCount(0);
+    await allPages(page);
+    await expect.poll(() => iframeSrc(page, "s1")).toBe(s1Before);
 
     // Spread (⇧S) fans out the fixture states only: no spread frame for the pin; ⇧S again collapses.
-    await page.keyboard.press("Escape");
     await frame(page, "s2").getByTestId("editor-frame-header").locator("b").click();
     await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
     await page.keyboard.press("Shift+S");

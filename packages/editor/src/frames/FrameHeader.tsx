@@ -9,9 +9,9 @@
  * then the header captures the pointer at the press and writes the frame's place to the DOM until release, when it
  * asks the host to `move` it. Double-click the name to rename the canvas label (`rename`); the route never changes.
  *
- * Chips: the other frame tickets add theirs with `registerFrameChip` (state FR-3, size FR-5, theme FR-6, menu FR-11)
+ * Chips: the other frame tickets add theirs with `registerFrameChip` (size FR-5, theme FR-6, menu FR-11)
  * and never edit this file. Under 440 px of frame on screen the chips that `collapses` (size, theme) hide, so the
- * chips never run into the next frame's header at low zoom (AU-4 #1193); under 260 px only the `state` chip; under 15%
+ * chips never run into the next frame's header at low zoom (AU-4 #1193); under 260 px only a `state` chip; under 15%
  * zoom none does. A chip's
  * `Host` part is mounted in every header at every size, so what it holds (the frame menu a right-click opens) still
  * works where its chip hides.
@@ -35,7 +35,7 @@ const MOVE_SLOP = 4;
 
 export interface FrameChip {
   id: string;
-  /** Lower comes first. The state chip is 10, size 20, theme 30, the frame menu 90. */
+  /** Lower comes first. Sample data is 5, size 20, theme 30, the frame menu 90. */
   order: number;
   /** "state" stays when the frame is narrow (under 260 px on screen). */
   kind: "state" | "other";
@@ -86,8 +86,7 @@ function useAllChips(): readonly FrameChip[] {
 function chipsShown<C extends Pick<FrameChip, "kind" | "collapses">>(all: readonly C[], shown: ChipsShown): readonly C[] {
   if (shown === "all") return all;
   if (shown === "compact") return all.filter((c) => !c.collapses);
-  // Narrower still (#1412) the state chip draws itself as its badge (StateChip.tsx reads the same mode).
-  return shown === "state" || shown === "badge" ? all.filter((c) => c.kind === "state") : [];
+  return shown === "state" ? all.filter((c) => c.kind === "state") : [];
 }
 
 export function FrameHeader({ frame: f }: { frame: Frame }) {
@@ -287,7 +286,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
       )}
       {/* SR-6: a new screen's route, the one Make it real gives its page; the designer can change it here. */}
       {draft && !facts?.take && facts?.route !== undefined && mode.route && <ProposedRoute id={f.id} route={facts.route} propose={commands.proposeRoute} />}
-      {/* A pinned frame (FR-10); a screen showing one of its pins through the state chip is still its screen. */}
+      {/* A pinned frame (FR-10); a screen showing one of its pins through its state menu is still its screen. */}
       {f.recipe !== undefined && f.stateOf && (
         <span className="v-chip v-chip--pin" data-testid="editor-frame-pinned">
           Pinned

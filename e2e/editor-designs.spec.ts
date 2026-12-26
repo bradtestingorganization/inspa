@@ -70,6 +70,17 @@ test("History shows an earlier point, and goes back to it in one new step", asyn
   await expect(page.getByTestId("history-viewing")).toContainText("You're looking at");
   await page.getByTestId("history-back-to-now").click();
   await expect(page.getByTestId("history-viewing")).toHaveCount(0);
+  // With another page open alone, a step opens the page it changed.
+  await page.getByTestId("rail-screens").click();
+  await row(page, "Customers").dblclick();
+  await expect(frame(page, "Customers")).toHaveAttribute("data-focused", "");
+  await page.getByTestId("rail-history").click();
+  await steps.nth(1).click();
+  await expect(frame(page, "Invoices")).toHaveAttribute("data-focused", "");
+  await page.getByTestId("history-back-to-now").click();
+  await expect(frame(page, "Invoices")).toHaveAttribute("data-focused", "");
+  await page.getByTestId("open-page-back").click();
+  await expect(page.locator("[data-focused]")).toHaveCount(0);
   await steps.nth(1).click();
   await page.getByTestId("history-banner-restore").click();
   await expect(steps).toHaveCount(4, { timeout: 30_000 });
@@ -133,13 +144,21 @@ test("pages are picked with their checkboxes, and one opens alone while the othe
   await page.mouse.click(below.x + 20, (below.y + below.height + canvas.y + canvas.height) / 2);
   await expect(source).toHaveCount(0);
   await expect(page.getByTestId("open-page-bar")).toBeVisible();
-  await page.getByTestId("open-page-size").getByRole("radio", { name: "Phone" }).click();
-  await expect(page.getByTestId("open-page-w")).toHaveValue("390");
+  const size = page.getByTestId("open-page-size");
+  await expect(size).toHaveText("Desktop1280 × 800");
+  await size.click();
+  await page.getByTestId("open-page-size-menu").getByRole("menuitemradio", { name: "Phone 390 × 844" }).click();
+  await expect(size).toHaveText("Phone390 × 844");
+  await size.click();
   await page.getByTestId("open-page-w").fill("1920");
   await page.getByTestId("open-page-w").press("Enter");
   await expect.poll(async () => (await frame(page, "Invoices").getAttribute("style")) ?? "").toContain("width: 1920px");
-  await page.getByTestId("open-page-w").blur();
+  await expect(size).toHaveText("Custom1920 × 844");
+  // The first Esc is the menu's, the next one the page's.
   await page.keyboard.press("Escape");
+  await expect(page.getByTestId("open-page-size-menu")).toHaveCount(0);
+  await expect(page.getByTestId("open-page-bar")).toBeVisible();
+  await page.getByTestId("open-page-back").click();
   await expect(page.getByTestId("open-page-bar")).toHaveCount(0);
 });
 

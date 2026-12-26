@@ -1,5 +1,5 @@
 /**
- * The top-left bar: the mark (the inspa menu; its ring winds in the spark colours while any run works), Home, the
+ * The top-left bar: with one page open alone, Back; the mark (the inspa menu; its ring winds in the spark colours while any run works), Home (Back takes its place), the
  * project (its menu), and the design you are on (or "Original app"), which opens the designs. The
  * app's status shows only when it isn't simply running, and a draft says Draft.
  */
@@ -8,7 +8,7 @@ import { keyText } from "./keyText.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { originalName } from "./designs/model.js";
-import { PageCrumb } from "./frames/OpenPage.js";
+import { BackToPages, PageCrumb } from "./frames/OpenPage.js";
 import { Chevron, External, HomeGrid } from "./icons.js";
 import { statusKind } from "./islands.js";
 import { Mark } from "./Mark.js";
@@ -72,6 +72,7 @@ export function ProjectIsland({ runs }: { runs?: RunsStore }) {
   const hidden = useView((s) => s.chromeHidden);
   const draft = useView((s) => s.depth === "draft");
   const running = useSession((s) => s.app.state === "running");
+  const alone = useView((s) => s.focusedFrame !== null);
   const view = useViewApi();
   const root = useRef<HTMLDivElement>(null);
   // Where this bar ends, so what sits beside it (Your edits) keeps clear.
@@ -97,6 +98,12 @@ export function ProjectIsland({ runs }: { runs?: RunsStore }) {
       data-hidden={hidden ? "" : undefined}
       inert={hidden}
     >
+      {alone && (
+        <>
+          <BackToPages />
+          <span className="ed-div" aria-hidden="true" />
+        </>
+      )}
       <button
         type="button"
         className="ed-tb ed-press ed-mark-btn"
@@ -112,16 +119,18 @@ export function ProjectIsland({ runs }: { runs?: RunsStore }) {
         </span>
         <Mark working={winding} />
       </button>
-      <button
-        type="button"
-        className="ed-tb ed-press ed-home"
-        {...tip("Home", "⌘⇧H")}
-        data-testid="editor-home"
-        onClick={() => view.getState().openSheet("home")}
-      >
-        <HomeGrid />
-        Home
-      </button>
+      {!alone && (
+        <button
+          type="button"
+          className="ed-tb ed-press ed-home"
+          {...tip("Home", "⌘⇧H")}
+          data-testid="editor-home"
+          onClick={() => view.getState().openSheet("home")}
+        >
+          <HomeGrid />
+          Home
+        </button>
+      )}
       <span className="ed-div" aria-hidden="true" />
       <button
         type="button"

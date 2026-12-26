@@ -33,7 +33,6 @@ const EDITS = [
   "spreadGrid",
   "spreadThemes",
   "deletePinned",
-  "designState",
   "pinState",
   "rerecordState",
   "makeReal",

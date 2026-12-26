@@ -15,19 +15,24 @@
 /* Open alone: only that page is on the canvas; its name is in the top bar, so its header goes too. */
 .ed-canvas[data-focused-any] :is(.ed-fr:not([data-focused]), .ed-fr[data-focused] > .v-fh, .ed-note, .ed-conn) { visibility: hidden; }
 .ed-canvas[data-focused-any] .ed-fr:not([data-focused]) { pointer-events: none; }
-.ed-canvas[data-focused-any] .ed-fr[data-focused][data-selected] > .ed-frame { box-shadow: var(--sh-1); }
+/* The room goes dark round it, with no dots, and it stands on that like a sheet: the open page is never mistaken for the canvas. */
+.ed-canvas[data-focused-any] { background-color: color-mix(in srgb, var(--canvas) 86%, black); background-image: none; }
+.ed-canvas[data-focused-any] .ed-fr[data-focused] > .ed-frame, .ed-canvas[data-focused-any] .ed-fr[data-focused][data-selected] > .ed-frame { box-shadow: 0 0 0 calc(1 * var(--ed-px, 1px)) color-mix(in srgb, black 16%, transparent), 0 calc(16 * var(--ed-px, 1px)) calc(48 * var(--ed-px, 1px)) color-mix(in srgb, black 24%, transparent); }
 .ed-isl.pg-open { position: absolute; top: 64px; left: calc((var(--ed-side, 56px) + 100% - var(--ed-insp-cur, 0px)) / 2); z-index: 1; display: flex; flex-wrap: wrap; height: auto; min-height: 44px; width: max-content; max-width: calc(100% - var(--ed-side, 56px) - var(--ed-insp-cur, 0px) - 24px); transform: translateX(-50%); padding: 6px; border-radius: var(--r-4); background: var(--float); box-shadow: var(--sh-isl); white-space: nowrap; }
 .pg-open, .ed-tools .pg-bar { animation: k-fade var(--dur-fade) linear; }
-.pg-open .ds-seg { width: auto; }
-.pg-open .ds-seg > button { padding: 0 9px; }
 .pg-size { display: flex; align-items: center; gap: 4px; margin-left: 6px; color: var(--muted); font-size: var(--fs-small); }
 .pg-size > input { box-sizing: border-box; width: 48px; height: 28px; margin: 0; padding: 0 4px; border: 0; border-radius: var(--r-2); background: var(--fill); color: var(--ink); font: var(--fw-regular) var(--fs-label) / 1 var(--mono); text-align: center; outline: none; }
 .pg-size > input:hover { background: var(--fill-hover); }
 .ed .pg-size > input:focus { background: var(--float); box-shadow: inset 0 0 0 1.5px var(--sel); }
+.pg-bar .pg-drop { gap: 8px; padding: 0 9px 0 11px; font-weight: var(--fw-semibold); }
+.pg-bar .pg-drop[aria-expanded="true"] { background: var(--fill); }
+.pg-res { color: var(--muted); font: var(--fw-regular) var(--fs-label) / 1 var(--mono); }
+.pg-custom { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 4px 8px; font-size: var(--fs-small); }
 .pg-w { padding: 0 8px; color: var(--muted); font-size: var(--fs-small); }
 .pg-bar .pg-all { height: 32px; border-radius: var(--r-3); background: var(--fill); }
 .pg-bar .pg-all:hover { background: var(--fill-hover); }
 .ed-tool:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.ed-back svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .pg-crumb { appearance: none; field-sizing: content; max-width: 200px; height: 32px; margin: 0; padding: 0 28px 0 8px; border: 0; border-radius: var(--r-3); background: var(--chevron) no-repeat right 8px center / 12px; color: var(--ink); font: var(--fw-semibold) var(--fs-ui) / 1 var(--sans); text-overflow: ellipsis; }
 .pg-crumb:hover { background-color: var(--fill); }
 .pg-crumb option { background: var(--float); color: var(--ink); }

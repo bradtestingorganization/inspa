@@ -107,12 +107,12 @@ export function withStates(
       return thumbnail || missing ? { ...s, ...(thumbnail ? { thumbnail } : {}), ...(missing ? { missing } : {}) } : s;
     });
     const waits = pending || (page ? page.pending : asking);
-    if (JSON.stringify(f.states) === JSON.stringify(states) && !!f.statesPending === waits && f.loads === page?.loads) {
+    if (JSON.stringify(f.states) === JSON.stringify(states) && !!f.statesPending === waits) {
       out[id] = f;
       continue;
     }
-    const { statesPending: _was, loads: _loads, ...rest } = f;
-    out[id] = { ...rest, states, ...(page?.loads === undefined ? {} : { loads: page.loads }), ...(waits ? { statesPending: true } : {}) };
+    const { statesPending: _was, ...rest } = f;
+    out[id] = { ...rest, states, ...(waits ? { statesPending: true } : {}) };
   }
   return out;
 }
@@ -132,7 +132,6 @@ export interface PageReport {
   missing: Readonly<Record<string, NonNullable<StateFact["missing"]>>>;
   /** States only this page has: one per status of the thing it shows, a 404. */
   more: readonly StateFact[];
-  loads?: boolean;
   /** Pictures are still being taken, so the list may change. */
   pending: boolean;
 }
@@ -141,7 +140,7 @@ export type PageReports = Readonly<Record<string, PageReport>>;
 const OWN_STATE = /^(?:sample-is-|not-found$|no-access$)/;
 
 export function pageReportOf(report: unknown): PageReport {
-  const r = report as { states?: unknown; loads?: unknown; pending?: unknown } | null;
+  const r = report as { states?: unknown; pending?: unknown } | null;
   const states = (Array.isArray(r?.states) ? r.states : []) as { id?: unknown; name?: unknown; missing?: unknown }[];
   const known = states.filter(
     (s): s is { id: string; name: string; missing?: StateFact["missing"] } => typeof s?.id === "string" && typeof s.name === "string",
@@ -151,7 +150,6 @@ export function pageReportOf(report: unknown): PageReport {
     has: known.map((s) => s.id),
     missing: Object.fromEntries(known.flatMap((s) => (s.missing ? [[s.id, s.missing] as const] : []))),
     more: known.filter((s) => OWN_STATE.test(s.id)).map((s) => ({ id: s.id, label: s.name, kind: "fixture", count: 0 })),
-    ...(typeof r?.loads === "boolean" ? { loads: r.loads } : {}),
     pending: r?.pending === true,
   };
 }

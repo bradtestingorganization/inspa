@@ -59,10 +59,12 @@ export function HistoryPanel() {
   const latest = entries.find((e) => !e.undone)?.id ?? 0;
   const viewed = viewing === null ? undefined : entries.find((e) => e.id === viewing);
   const since = viewing === null || viewed?.undone ? 0 : entries.filter((e) => !e.undone && e.id > viewing).length;
-  const look = (n: number, time: number | undefined, changed: readonly string[]) =>
-    view
-      .getState()
-      .viewStep(n === latest ? null : { n, at: relativeTime(time, now).replace("just now", "a moment ago") || "an earlier point", frames: changed });
+  const look = (n: number, time: number | undefined, changed: readonly string[]) => {
+    const { focusedFrame, focusFrame, viewStep } = view.getState();
+    // With one page open alone, a step on another page opens that page: the change would be on a page nobody sees.
+    if (focusedFrame && changed.length && !changed.includes(focusedFrame)) focusFrame(changed[0]!);
+    viewStep(n === latest ? null : { n, at: relativeTime(time, now).replace("just now", "a moment ago") || "an earlier point", frames: changed });
+  };
 
   return (
     <>

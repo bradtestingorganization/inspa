@@ -171,7 +171,6 @@ describe("hostStates (FR-3)", () => {
   it("lists only the states the daemon says a page has, and marks the ones it has no look for", () => {
     const state = (id: string, name: string, more = {}) => ({ id, name, kind: "data", source: { from: id === "live" ? "live" : "held" }, ...more });
     const page = pageReportOf({
-      loads: true,
       states: [
         state("live", "Normal"),
         state("loading", "Loading", { missing: "normal" }),
@@ -184,7 +183,7 @@ describe("hostStates (FR-3)", () => {
       { id: "sample-lots", label: "Lots of data" },
     ];
     const frames = { s1: facts("route"), s2: { ...facts("route"), current: "request-error" } };
-    const out = withStates(frames, null, {}, sample, false, { s1: page, s2: pageReportOf({ loads: false, states: [state("live", "Normal")] }) });
+    const out = withStates(frames, null, {}, sample, false, { s1: page, s2: pageReportOf({ states: [state("live", "Normal")] }) });
     expect(out.s1!.states.map((s) => [s.label, s.missing])).toEqual([
       ["Normal", undefined],
       ["Loading", "normal"],
@@ -193,8 +192,7 @@ describe("hostStates (FR-3)", () => {
     ]);
     // A page that loads nothing has only its normal look, and the one it is showing.
     expect(out.s2!.states.map((s) => s.id)).toEqual(["", "request-error"]);
-    expect(out.s2!.loads).toBe(false);
-    // Until the pictures are in, no count.
+    // Until the pictures are in, the list may change.
     expect(withStates(frames, null, {}, sample, false, { s1: { ...page, pending: true } }).s1!.statesPending).toBe(true);
   });
 

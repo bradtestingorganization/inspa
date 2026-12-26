@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FrameStateFact } from "./facts.js";
-import { chipLine, chipText, cycleState, fixtureStates, menuStates, orderedStates, simpleLabel, stateHint } from "./states.js";
+import { cycleState, fixtureStates, menuStates, orderedStates, shownState, stateName } from "./states.js";
 
 const fx = (id: string, label: string): FrameStateFact => ({ id, label, kind: "fixture", count: 0 });
 const pin = (id: string, label: string): FrameStateFact => ({ id, label, kind: "pinned", count: 0 });
@@ -19,16 +19,6 @@ describe("frame states (FR-3)", () => {
     expect(fixtureStates({ query: "s", values: ["loading"] }).filter((s) => s.id === "loading")).toHaveLength(1);
   });
 
-  it("reads the chip as the state showing, then its place among the states", () => {
-    const states = fixtureStates({ query: "state", values: ["empty", "error"] });
-    expect(chipText({ states, current: null }, false)).toEqual({ label: "Normal", index: 1, count: 5 });
-    expect(chipText({ states, current: "empty" }, false)).toEqual({ label: "Empty", index: 2, count: 5 });
-    expect(chipText({ states: [], current: null }, false)).toBeNull();
-    // AU-4 (#1193): the state and its place, "Overdue · 2 of 3", never "Data 5".
-    const ledgerly = [fx("", "Normal"), fx("overdue", "Overdue"), fx("empty", "Empty")];
-    expect(chipLine(chipText({ states: ledgerly, current: "overdue" }, false)!)).toBe("Overdue · 2 of 3");
-  });
-
   it("cycles → and ← with wraparound", () => {
     const facts = { states: [fx("", "Normal"), fx("empty", "Empty"), fx("loading", "Loading")], current: null };
     expect(cycleState(facts, 1)).toBe("empty");
@@ -38,31 +28,19 @@ describe("frame states (FR-3)", () => {
     expect(cycleState({ states: [fx("", "Normal")], current: null }, 1)).toBeNull();
   });
 
-  it("uses the Simple words: Looks like Normal, Empty, Loading, Problem", () => {
-    const states = fixtureStates({ query: "state", values: ["empty", "error"] });
-    expect(states.map(simpleLabel)).toEqual(["Normal", "Empty", "Problem", "Loading", "Problem"]);
-    // Simple shows one row per word.
-    expect(menuStates(states, true).map(simpleLabel)).toEqual(["Normal", "Empty", "Problem", "Loading"]);
-    expect(chipText({ states, current: "request-error" }, true)).toEqual({ label: "Problem", index: 3, count: 4 });
-    // A state Simple folds into another row still cycles from that row.
-    expect(cycleState({ states, current: "request-error" }, 1, true)).toBe("loading");
-    expect(simpleLabel(pin("p", "Send reminder"))).toBe("Send reminder");
+  it("names each state once, by what it is", () => {
+    const states = [...fixtureStates({ query: "state", values: ["empty", "error"] }), fx("error-banner", "Error banner"), pin("p", "Error")];
+    expect(menuStates(states).map(stateName)).toEqual(["Normal", "Empty", "Error", "Loading", "Error banner", "Error"]);
+    // A failed request shows as the app's own Error, and cycles from there.
+    expect(shownState({ states, current: "request-error" })?.id).toBe("error");
+    expect(shownState({ states, current: "p" })?.id).toBe("p");
+    expect(cycleState({ states, current: "request-error" }, 1)).toBe("loading");
+    expect(menuStates(fixtureStates(null)).map(stateName)).toEqual(["Normal", "Loading", "Error"]);
   });
 
-  it("hints where each state comes from", () => {
-    expect([fx("", "Normal"), fx("empty", "Empty"), fx("loading", "L"), fx("request-error", "R"), pin("p", "P")].map(stateHint)).toEqual([
-      "as it is now",
-      "sample data",
-      "still loading",
-      "didn't load",
-      "pinned",
-    ]);
-  });
-
-  it("doesn't count a state the page has no look for, and gives no place to an only look", () => {
+  it("leaves out a state the page has no look for", () => {
     const states = [fx("", "Normal"), { ...fx("loading", "Loading"), missing: "normal" as const }];
-    expect(menuStates(states, false).map((s) => s.id)).toEqual([""]);
-    expect(chipLine(chipText({ states, current: null }, false)!)).toBe("Normal");
+    expect(menuStates(states).map((s) => s.id)).toEqual([""]);
     expect(cycleState({ states, current: null }, 1)).toBeNull();
   });
 });

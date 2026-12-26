@@ -165,7 +165,7 @@ export {
   type SampleTable,
 } from "./frames/SampleChip.js";
 export { setFrameSlow, useFrameSlow } from "./frames/slow.js";
-export { StateChip, fixtureStates } from "./frames/StateChip.js";
+export { fixtureStates } from "./frames/states.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
 export {
   askToSignIn,
