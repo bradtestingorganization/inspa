@@ -71,9 +71,9 @@ async function centreOf(page: Page, id: string, sel: string) {
 
 /** Hovers then clicks the first `sel` of frame `id`, once the overlay names it `name`. */
 async function pick(page: Page, id: string, sel: string, name: string, shift = false) {
-  const p = await centreOf(page, id, sel);
-  // The page can still be settling: the pointer moves until what is under it is named.
+  // The frame can still be settling: the pointer follows it until what is under it is named.
   await expect(async () => {
+    const p = await centreOf(page, id, sel);
     await page.mouse.move(p.x + 1, p.y);
     await page.mouse.move(p.x, p.y);
     await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", name, { timeout: 1_000 });
