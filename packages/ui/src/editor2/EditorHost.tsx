@@ -562,7 +562,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
       deletes: deleteCommands(api, runs),
       ...handoffCommands(api),
       reviews,
-      ...exportCommands(api),
+      ...exportCommands(api, link),
       ...(api.exportImage ? shareCommands() : {}),
       // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
       ...(api.getTokens ? { getTokens: () => designTokens(api) } : {}),

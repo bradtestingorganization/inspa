@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen as page } from "@testing-library/react";
 import { useReducer } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { FromTab } from "../shell/tabLink.js";
+import { DESKTOP_TAB, type FromTab } from "../shell/tabLink.js";
 import { TabsWindow } from "./Tabs.js";
 import { NO_TABS, tabsReducer, type Tabs } from "./openTabs.js";
 
@@ -85,10 +85,32 @@ it("closes a tab once it has written its last change, or after a while when it d
   }
 });
 
-it("a theme picked in one tab is the whole window's", () => {
+it("a theme picked in one tab or on Home is the whole window's", async () => {
   const { says, told } = draw();
   says(0, { type: "inspa:tab-theme", theme: "dark" });
   expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
-  expect(told[1]).toHaveBeenCalledWith({ type: "inspa:window-theme", theme: "dark" }, ORIGIN);
-  expect(told[0]).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(told[1]).toHaveBeenCalledWith({ type: "inspa:window-theme", theme: "dark" }, ORIGIN));
+  // As Settings on Home does it.
+  document.documentElement.setAttribute("data-theme", "light");
+  localStorage.setItem("inspa:chrome-theme", "light");
+  await vi.waitFor(() => expect(told[0]).toHaveBeenCalledWith({ type: "inspa:window-theme", theme: "light" }, ORIGIN));
+});
+
+it("in the desktop app, opens the computer's folder dialog for a tab, and says when it can't", async () => {
+  const open = vi.fn(async (): Promise<string | null> => "/work/out");
+  vi.stubGlobal("__TAURI__", { dialog: { open } });
+  try {
+    const { says, told, frame } = draw();
+    expect(frame(0).name).toBe(DESKTOP_TAB);
+    says(1, { type: "inspa:tab-pick-folder", title: "Pick where it goes" });
+    await vi.waitFor(() => expect(told[1]).toHaveBeenLastCalledWith({ type: "inspa:window-folder", folder: "/work/out" }, ORIGIN));
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ title: "Pick where it goes" }));
+    open.mockRejectedValueOnce(new Error("refused"));
+    says(1, { type: "inspa:tab-pick-folder", title: "Pick where it goes" });
+    await vi.waitFor(() => expect(told[1]).toHaveBeenLastCalledWith({ type: "inspa:window-folder", folder: undefined }, ORIGIN));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  cleanup();
+  expect(draw().frame(0).name).toBe("");
 });
