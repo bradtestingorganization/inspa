@@ -71,10 +71,9 @@ test("History shows an earlier point, and goes back to it in one new step", asyn
   await page.getByTestId("history-back-to-now").click();
   await expect(page.getByTestId("history-viewing")).toHaveCount(0);
   // With another page open alone, a step opens the page it changed.
-  await page.getByTestId("rail-screens").click();
+  await page.getByTestId("pages-open").click();
   await row(page, "Customers").dblclick();
   await expect(frame(page, "Customers")).toHaveAttribute("data-focused", "");
-  await page.getByTestId("rail-history").click();
   await steps.nth(1).click();
   await expect(frame(page, "Invoices")).toHaveAttribute("data-focused", "");
   await page.getByTestId("history-back-to-now").click();
