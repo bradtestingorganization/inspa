@@ -56,6 +56,47 @@ export interface PropWrite {
   route?: string;
 }
 
+/** One prop that picks a component's look: one of `values`, or on and off. */
+export interface VariantRow {
+  name: string;
+  kind: "choice" | "switch";
+  values: string[];
+  /** Which of `values` are written as numbers. */
+  numbers?: string[];
+  /** What it is when nothing is written, where the code says. */
+  default?: string;
+  description?: string;
+  current?: WrittenProp;
+}
+
+/** What a place in the code writes for a prop. */
+export type WrittenProp = Pick<NonNullable<PropRow["current"]>, "kind" | "value">;
+
+/** A component at the picked place, and its variants. */
+export interface VariantGroupLite {
+  /** As written: `Button`. */
+  component: string;
+  /** Where a pick is written. */
+  src: string;
+  /** Props are also spread in there, so one left out may not be its default. */
+  spreads: boolean;
+  /** The component itself, `file#Name`, when it is the project's own. */
+  definition?: string;
+  props: VariantRow[];
+}
+
+export interface VariantWrite {
+  component: string;
+  src: string;
+  name: string;
+  value: { kind: "string"; value: string } | { kind: "number"; value: number } | { kind: "boolean"; value: boolean } | { kind: "remove" };
+  /** What is picked on the page, when that isn't `src`: a link in a `<Button asChild>`. */
+  within?: string;
+  /** What the code had when it was picked; null: nothing. */
+  expect: string | null;
+  route?: string;
+}
+
 /** One thing in a slot, as the Slots rows show it: a component (`<Badge>`), text, or code. */
 export interface SlotItemLite {
   kind: "element" | "text" | "expression";
@@ -83,6 +124,10 @@ export type SlotOpLite =
 
 declare module "../stores.js" {
   interface EditorCommands {
+    /** The variants of the component at `src`, and of the one it is drawn as (`<Button asChild>`). `component`: the one picked, when the page doesn't say where it is used. */
+    getVariants?: (src: string, component?: string) => Promise<VariantGroupLite[]>;
+    /** Write one variant where the component is used, one History step. Rejects with the reason, in words for people. */
+    setVariant?: (req: VariantWrite) => Promise<void>;
     /** IN-5 Slots: what the instance's slots hold (`/api/slots`) at its call site. */
     getSlots?: (site: string) => Promise<SlotDetail[]>;
     /** IN-5 Slots: one edit of a slot at the call site, one History step (`/api/slot-edit`). Rejects with the reason. */

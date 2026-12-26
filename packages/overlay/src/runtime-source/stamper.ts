@@ -265,15 +265,15 @@ export function installRuntimeStamper(doc: Document = document, options: Runtime
 
     // A DOM node React reuses for a different JSX element keeps our old stamps: they are rewritten here.
     const a = put(el, SRC_ATTRIBUTE, "src", source ? formatLocation(source) : used ? formatLocation(used) : undefined, mine, foreign);
-    const b = put(el, COMPONENT_ATTRIBUTE, "component", source ? source.component : used ? used.component : undefined, mine, foreign);
-    const c = put(el, USAGE_ATTRIBUTE, "usage", source?.usage ? formatLocation(source.usage) : undefined, mine, foreign);
+    const b = put(el, COMPONENT_ATTRIBUTE, "component", source ? source.component : used ? (used.by ?? used).component : undefined, mine, foreign);
+    const c = put(el, USAGE_ATTRIBUTE, "usage", source?.usage ? formatLocation(source.usage) : used?.by ? formatLocation(used.by) : undefined, mine, foreign);
     const d = put(el, USAGE_OF_ATTRIBUTE, "usageOf", used ? used.component : undefined, mine);
     noteMarks(
       el,
       source
         ? { ...(source.mark ? { mark: source.mark } : {}), ...(source.usage && source.usageMark ? { usageMark: source.usageMark } : {}) }
         : used?.mark
-          ? { mark: used.mark }
+          ? { mark: used.mark, ...(used.by?.mark ? { usageMark: used.by.mark } : {}) }
           : null,
     );
     const stale = answer === "stale" || usage === "stale" ? "src" : source?.usageStale ? "usage" : undefined;

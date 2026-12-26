@@ -42,15 +42,18 @@ export function installSelectionProof(ctx: OverlayContext): OverlayFeature {
   /** A page served by the local proxy (the runtime lookup) proves locations with tokens only. */
   const meta = (win as unknown as { __INSPA__?: { sourceRev?: unknown } }).__INSPA__;
   const runtime = typeof meta === "object" && meta !== null && typeof meta.sourceRev === "string" && !!meta.sourceRev;
-  /** The proof the UI last heard for the current selection: what the overlay's `inspa:select` said, or this feature's last post. */
-  let last: { where: string; proof: string } | null = null;
+  /**
+   * The proof the UI last heard for the current selection, by its locations: what the overlay's `inspa:select` said, or
+   * this feature's last post. By location, because a hot update can take the usage away for a moment and give it back.
+   */
+  const heard = new Map<string, string>();
   let lastSelected: Element | null = null;
 
   function check(): void {
     const selected = ctx.selected;
     if (selected !== lastSelected) {
       lastSelected = selected;
-      last = null;
+      heard.clear();
     }
     if (!selected) return;
     const found = [selected, ...ctx.extras].map((el) => proofOf(el, runtime));
@@ -62,13 +65,9 @@ export function installSelectionProof(ctx: OverlayContext): OverlayFeature {
     // A new selection, or one whose locations moved, is posted by the overlay itself (`inspa:select`,
     // also after a hot update: `restored`): its proof is what the UI has. Only a new proof of the same
     // locations (the page now runs another text of their files) is this feature's to post.
-    if (!last || last.where !== where) {
-      last = { where, proof };
-      return;
-    }
-    if (last.proof === proof) return;
-    last = { where, proof };
-    if (proof === "unproven") return;
+    const before = heard.get(where);
+    heard.set(where, proof);
+    if (before === undefined || before === proof || proof === "unproven") return;
     ctx.post({ type: "inspa:selection-proof", version: PROTOCOL_VERSION, element, extras });
   }
 

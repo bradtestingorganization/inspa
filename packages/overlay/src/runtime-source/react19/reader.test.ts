@@ -386,6 +386,26 @@ describe("the stamper on a real React 19 page", () => {
     expect(asked).toHaveLength(1);
   });
 
+  it("gives the element of a component that is all one package part the place that component is used", async () => {
+    const { capture, lib, jsxDEV, render } = page(createReact19Reader({ maps: { load: async () => lineMap() } }));
+    const { createElement } = lib.React;
+    // A package's part, and the project's own component made of it (`TabsTrigger`).
+    const Trigger = (props: Props) => createElement("button", props);
+    const TabsTrigger = (props: Props) => jsxDEV(Trigger, { ...props, className: "tab" });
+    let given: Props = {};
+    function App() {
+      const tab = jsxDEV(TabsTrigger, { id: "tab", children: "Files" }) as { props: Props };
+      given = tab.props;
+      return jsxDEV("main", { children: tab });
+    }
+    render(jsxDEV(App, {}));
+    await settle();
+    const { line } = frameOfStack((capture.lookup(given)!.element as { _debugStack: { stack: string } })._debugStack.stack) as StackFrame;
+    expect(attr("#tab", "component")).toBe("TabsTrigger");
+    expect(attr("#tab", "usage")).toBe(`src/App.tsx:${line}:1`);
+    expect(attr("#tab", "src")).not.toBe(attr("#tab", "usage"));
+  });
+
   it("places what a slot was handed where it is written, not where the slot is", async () => {
     const { capture, lib, jsxDEV, render } = page(createReact19Reader({ maps: { load: async () => lineMap() } }));
     const { cloneElement, createElement } = lib.React;

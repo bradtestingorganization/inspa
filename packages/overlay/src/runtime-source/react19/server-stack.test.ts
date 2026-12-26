@@ -118,6 +118,31 @@ describe("the React 19 reader on a Server Component's element (#1372)", () => {
     expect(reader.miss!(fiber, ROOT)).toBeNull();
   });
 
+  it("only the root of what a Server Component drew has the place another Server Component uses it", async () => {
+    w.__next_f = [];
+    const page = PAGE.replace("<h1>Invoices</h1>", '<Title text="Invoices" />');
+    const mapOf = (file: string, text: string) =>
+      JSON.stringify({ version: 3, sources: [`file://${ROOT}/${file}`], sourcesContent: [text], mappings: ";SAEI" });
+    const maps: MapLoader = {
+      load: async () => null,
+      loadMap: async (url) => decodeSourceMap(url.includes("Title") ? mapOf("components/Title.tsx", PAGE) : mapOf("app/page.tsx", page), url),
+    };
+    const reader = createReact19Reader({ maps });
+    const stack = [["Page", "webpack-internal:///(rsc)/./app/page.tsx", 2, 10, 1, 1, false]];
+    const title = { name: "Title", env: "Server", key: null, owner: null, stack };
+    const own = serverStack("Title (about://React/Server/webpack-internal:///(rsc)/./components/Title.tsx?3:2:10)");
+    const root = { ...serverFiber(own), _debugOwner: title };
+    // Another part of the same use, whose description came as a copy.
+    const inside = { ...serverFiber(own), _debugOwner: { ...title, stack: stack.map((f) => [...f]) }, return: root };
+    const updated = new Promise<void>((resolve) => reader.onUpdate!(resolve));
+    reader.read(root, ROOT);
+    await updated;
+    reader.read(root, ROOT); // its own place is known: the page's map is asked for
+    await new Promise((r) => setTimeout(r, 0));
+    expect(reader.read(root, ROOT)).toMatchObject({ file: "components/Title.tsx", component: "Title", usage: { file: "app/page.tsx", line: 3, column: 5 } });
+    expect(reader.read(inside, ROOT)).toMatchObject({ component: "Title", usage: null });
+  });
+
   it("the root of a Client Component that a Server Component uses has its place in the server file as its usage", async () => {
     w.__next_f = [];
     const page = PAGE.replace("<h1>Invoices</h1>", '<List title="Invoices" />');

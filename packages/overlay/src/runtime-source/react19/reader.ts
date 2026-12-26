@@ -90,7 +90,7 @@ import {
 import { noteOutside } from "../build-root.js";
 import { fileBaseName, outsideFile, relativeToRoot } from "../paths.js";
 import type { DefinedIn, MissReason, NoUsage, RuntimeSource, SourceLocation, SourceReader, StaleSource, UsageMemo, UsageSource } from "../types.js";
-import { nearestUsage } from "../usage.js";
+import { type InstanceLocation, nearestUsage, usedBy } from "../usage.js";
 import { sourceVersionsOf, type SourceVersions } from "../versions.js";
 import type { CapturedCall, CapturedModule, Capture } from "./capture.js";
 import { checkUses, proxyUses, vouches, type ArgumentCheck, type UsesLoader } from "./arguments.js";
@@ -411,10 +411,16 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
     return locate(call, root);
   }
 
+  /** The server's description of one use of a Server Component (React's `ReactComponentInfo`). */
+  type ServerInfo = Record<string, unknown>;
+  function isServerInfo(owner: unknown): owner is ServerInfo {
+    return isObject(owner) && typeof owner.tag !== "number" && (typeof owner.name === "string" || "env" in owner);
+  }
+
   /** A host element a Server Component made: its owner is the server's description of a component, not a fiber, or its stack says so. */
   function isServerElement(fiber: FiberLike): boolean {
     const owner = fiber._debugOwner;
-    if (isObject(owner) && typeof owner.tag !== "number" && (typeof owner.name === "string" || "env" in owner)) return true;
+    if (isServerInfo(owner)) return true;
     const stack = (fiber as { _debugStack?: unknown })._debugStack;
     return isObject(stack) && frameOfStack(stack.stack) === "server";
   }
@@ -502,7 +508,26 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
 
   /** The same for any fiber whose element the server made: a host element, or a Client Component a Server Component uses. */
   function locateServerElement(host: FiberLike, win: Window | null, root: string, hints?: ReadHints): Outcome {
-    const holder = ((elementOf(host, hints) ?? host) as { _debugStack?: unknown })._debugStack;
+    return locateServerStack(((elementOf(host, hints) ?? host) as { _debugStack?: unknown })._debugStack, host.type, win, root);
+  }
+
+  /**
+   * The Server Component that made `host`, when `host` is a root of what that component drew: nothing above it was made
+   * by the same use of the component. Its description keeps the stack of the element it was itself made from.
+   */
+  function serverRootOf(host: FiberLike, hints?: ReadHints): ServerInfo | null {
+    const made = (elementOf(host, hints) as { _owner?: unknown } | null)?._owner ?? host._debugOwner;
+    if (!isServerInfo(made)) return null;
+    const same = (other: unknown) =>
+      other === made ||
+      (isServerInfo(other) && other.name === made.name && other.key === made.key && !!made.stack && String(other.stack) === String(made.stack));
+    let parent = parentOf(host, hints);
+    for (let hops = 0; parent && hops < 300; hops++, parent = parentOf(parent, hints)) if (same(parent._debugOwner)) return null;
+    return made;
+  }
+
+  /** Where the server wrote the element whose stack `holder` is, of the type `type`. */
+  function locateServerStack(holder: unknown, type: unknown, win: Window | null, root: string): Outcome {
     if (!isObject(holder)) return "server";
     const known = serverSettled.get(holder);
     if (known && known.root === root) return known.outcome;
@@ -542,7 +567,7 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
     if (at && mapped > seen) return { ...at, contentHash: null };
     if (!at) return settle("server");
     // Not where this element is written: the map is another build's.
-    if (/\.[cm]?[jt]sx?$/.test(at.source.split("?")[0]!) && !(at.mark && tagFits(at.mark.tag, host.type))) return settle("server");
+    if (/\.[cm]?[jt]sx?$/.test(at.source.split("?")[0]!) && !(at.mark && tagFits(at.mark.tag, type))) return settle("server");
     // The map's URL names the module, not its version. A position is settled only through a map of
     // the file's text now; through a map of another text it is given unsettled (and `check` calls it
     // stale), and a stack not seen at the last fetch has the map fetched again: the server has sent
@@ -643,28 +668,28 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
       let usage: SourceLocation | null = null;
       let usageMark: SourceMark | undefined;
       let usageStale = false;
+      const place = (at: Outcome, versions: SourceVersions | null, byServer = false): void => {
+        const checked = typeof at === "string" ? null : check(at, root, versions, byServer);
+        if (checked === "stale") usageStale = true;
+        else if (checked && checked !== "pending") {
+          const { mark: found, ...usageAt } = checked;
+          usage = usageAt;
+          usageMark = found;
+        }
+      };
       const instance = owner ? instanceRootOf(host, owner, hints) : null;
       const call = instance && capture ? capture.lookup(instance.memoizedProps) : undefined;
       if (call && capture && isObject(call.element)) {
-        const at = locateCall(call, capture, root); // "pending": the element is stamped again when the map is in
-        const checked = typeof at === "string" ? null : check(at, root, versions);
-        if (checked === "stale") usageStale = true;
-        else if (checked && checked !== "pending") {
-          const { mark: found, ...usageAt } = checked;
-          usage = usageAt;
-          usageMark = found;
-        }
+        place(locateCall(call, capture, root), versions); // "pending": the element is stamped again when the map is in
       } else if (instance && isServerElement(instance)) {
         // A Client Component a Server Component uses: the server's stack names the place, as it does for a host element.
         const { versions, win } = pageOf(host.stateNode);
-        const at = locateServerElement(instance, win, root, hints);
-        const checked = typeof at === "string" ? null : check(at, root, versions, true);
-        if (checked === "stale") usageStale = true;
-        else if (checked && checked !== "pending") {
-          const { mark: found, ...usageAt } = checked;
-          usage = usageAt;
-          usageMark = found;
-        }
+        place(locateServerElement(instance, win, root, hints), versions, true);
+      } else if (server) {
+        // A Server Component another one uses: no instance is on the client, and its description says where it was used.
+        const info = serverRootOf(host, hints);
+        const { versions, win } = pageOf(host.stateNode);
+        if (info) place(locateServerStack(info.debugStack ?? info.stack, null, win, root), versions, true);
       }
       return { ...at, component, usage, ...(usageStale ? { usageStale } : {}), ...(mark ? { mark } : {}), ...(usageMark ? { usageMark } : {}) };
     } catch {
@@ -700,28 +725,25 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
       const none: NoUsage = { defined, ...(typeof outcome === "string" ? { reason: outcome } : {}) };
       if (!capture) return none;
       const host = committedHost(fiber, hints, true);
-      const found = nearestUsage(
-        host,
-        hints,
-        (instance) => {
-          const call = capture.lookup(instance.memoizedProps) ?? handedOver(instance, instance.memoizedProps, capture, hints);
-          if (!call || !isObject(call.element)) {
-            // A package's Client Component that a Server Component uses (`<Image>` of next/image, `<Link>`): the server's stack names the place.
-            if (!isServerElement(instance)) return null;
-            const { versions, win } = pageOf(host.stateNode);
-            const at = locateServerElement(instance, win, root, hints);
-            if (at === "pending") return "pending";
-            return typeof at === "string" ? null : check(at, root, versions, true);
-          }
-          const at = locateCall(call, capture, root); // by its argument on webpack and Turbopack (#1530)
+      const locateInstance = (instance: FiberLike): InstanceLocation => {
+        const call = capture.lookup(instance.memoizedProps) ?? handedOver(instance, instance.memoizedProps, capture, hints);
+        if (!call || !isObject(call.element)) {
+          // A package's Client Component that a Server Component uses (`<Image>` of next/image, `<Link>`): the server's stack names the place.
+          if (!isServerElement(instance)) return null;
+          const { versions, win } = pageOf(host.stateNode);
+          const at = locateServerElement(instance, win, root, hints);
           if (at === "pending") return "pending";
-          return typeof at === "string" ? null : check(at, root, versions);
-        },
-        memo,
-      );
+          return typeof at === "string" ? null : check(at, root, versions, true);
+        }
+        const at = locateCall(call, capture, root); // by its argument on webpack and Turbopack (#1530)
+        if (at === "pending") return "pending";
+        return typeof at === "string" ? null : check(at, root, versions);
+      };
+      const found = nearestUsage(host, hints, locateInstance, memo);
       if (found === null) return none;
       if (typeof found === "string") return found;
-      return { ...found, defined, ...(typeof outcome === "string" ? { ownMiss: outcome } : {}) };
+      const by = usedBy(found.instance, hints, locateInstance);
+      return { ...found, defined, ...(by ? { by } : {}), ...(typeof outcome === "string" ? { ownMiss: outcome } : {}) };
     } catch {
       return null;
     }

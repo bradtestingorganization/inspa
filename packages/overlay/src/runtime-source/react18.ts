@@ -55,7 +55,7 @@ import type { Capture } from "./react19/capture.js";
 import { loadMapFor, pageLoaded, type MapLoader } from "./react19/maps.js";
 import type { DecodedSourceMap } from "./react19/sourcemap.js";
 import type { DefinedIn, NoUsage, RuntimeSource, SourceLocation, SourceReader, StaleSource, UsageMemo, UsageSource } from "./types.js";
-import { nearestUsage } from "./usage.js";
+import { nearestUsage, usedBy } from "./usage.js";
 import { sourceVersionsOf, type SourceVersions } from "./versions.js";
 
 /** `fiber._debugSource` in React 18. Older JSX transforms leave `columnNumber` out. */
@@ -240,10 +240,12 @@ export function createReact18Reader(options: React18ReaderOptions = {}): SourceR
     const mine = check(own, root, page);
     if (mine !== null) return mine === "stale" ? "stale" : "pending";
     const defined: DefinedIn = (isObject(own) && typeof own.fileName === "string" && outsideFile(own.fileName, root)) || { from: "unknown" };
-    const found = nearestUsage(host, hints, (instance) => check(instance._debugSource, root, page), memo);
+    const locate = (instance: FiberLike) => check(instance._debugSource, root, page);
+    const found = nearestUsage(host, hints, locate, memo);
     if (found === null) return { defined };
     if (typeof found === "string") return found;
-    return { ...found, defined };
+    const by = usedBy(found.instance, hints, locate);
+    return { ...found, defined, ...(by ? { by } : {}) };
   }
 
   return {
