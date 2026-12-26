@@ -26,6 +26,7 @@ import { openProject, type OpenProgress, type StepReport } from "./open-project.
 import { OpenRepo } from "./open-repo/index.js";
 import { Opening, type OpenFailure } from "./Opening.js";
 import { OpenPage } from "./OpenPage.js";
+import { ProjectContext } from "./ProjectContext.js";
 import { steps as foundSteps, type LauncherStep } from "./steps/index.js";
 
 /** The longest another open waits for the steps that were left to stop what they started. */
@@ -44,7 +45,7 @@ interface Shown {
 }
 
 /** A dialog or page over Home. Opening a project replaces it. */
-type Over = "clone" | "new" | "folder" | "settings" | "help" | "agents" | "sign-in" | { page: HomeProject } | null;
+type Over = "clone" | "new" | "folder" | "settings" | "help" | "agents" | "sign-in" | { page: HomeProject } | { context: HomeProject } | null;
 
 export interface LauncherProps {
   /** Default: every step in steps/. */
@@ -336,6 +337,7 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
           onOpen={(p, to) => start(p.path, to)}
           onShowOpening={() => setHidden(false)}
           onOpenPage={(page) => setOver({ page })}
+          onContext={(context) => setOver({ context })}
           deleting={deleting}
           closing={closing}
           onClose={(p, opener) => void closeApp(p, opener)}
@@ -419,6 +421,8 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
           </Dialog>
         ) : over === "agents" ? (
           <AgentsDialog api={setup} project={current?.name ?? null} onClose={home} />
+        ) : over && "context" in over ? (
+          <ProjectContext project={over.context} onClose={home} />
         ) : over ? (
           <OpenPage api={api} project={over.page} onOpen={(to) => start(over.page.path, to)} onClose={home} />
         ) : null}

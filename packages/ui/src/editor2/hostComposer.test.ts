@@ -9,6 +9,12 @@ describe("promptContext", () => {
       "Screen: Invoices (/invoices)\nContext: token color.brand",
     );
   });
+
+  it("names saved context as something to read", () => {
+    expect(promptContext({ name: "Invoices", route: "/invoices" }, [{ kind: "context", id: "Kickoff call", label: "Kickoff call" }])).toContain(
+      'Context: the saved context "Kickoff call" (read it)',
+    );
+  });
 });
 
 describe("a prompt with no screen to change is an open run (#1134)", () => {

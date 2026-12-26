@@ -24,22 +24,17 @@ test.afterAll(async () => {
 });
 
 const crumb = (page: Page) => page.getByTestId("editor-session");
-const sheet = (page: Page) => page.getByTestId("context");
+const panel = (page: Page) => page.getByTestId("context");
+const dialog = (page: Page) => page.getByTestId("context-dialog");
 const item = (page: Page, title: string) => page.getByTestId("context-item").filter({ hasText: title });
-
-async function openSheet(page: Page) {
-  await page.getByTestId("composer-plus").click();
-  await page.getByTestId("composer-plus-context").click();
-  await expect(sheet(page)).toBeVisible();
-}
 
 test("context is saved for the project or one design, and a run reads both", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
   await page.goto(baseUrl);
   await expect(page.getByTestId("editor-frame").first()).toBeVisible({ timeout: 60_000 });
-  await openSheet(page);
-  await expect(sheet(page)).toContainText("Nothing saved yet");
-  await expect(sheet(page).getByText("Whole project")).toHaveCount(0); // no design is open, so there is no choice
+  await page.getByTestId("rail-context").click();
+  await expect(panel(page)).toContainText("Nothing saved yet");
+  await expect(panel(page).getByText("For the whole project")).toHaveCount(0); // no design is open, so there is no choice
   await page.getByTestId("context-files").setInputFiles({
     name: "Kickoff call.vtt",
     mimeType: "text/vtt",
@@ -47,26 +42,27 @@ test("context is saved for the project or one design, and a run reads both", asy
   });
   await expect(item(page, "Kickoff call")).toContainText("Call transcript");
   await item(page, "Kickoff call").getByRole("button").first().click();
-  await expect(sheet(page)).toContainText("Overdue invoices come first.");
-  await page.keyboard.press("Escape"); // back to the list
-  await expect(item(page, "Kickoff call")).toBeVisible();
+  await expect(dialog(page)).toContainText("Overdue invoices come first.");
   await page.keyboard.press("Escape");
-  await expect(sheet(page)).toHaveCount(0);
+  await expect(dialog(page)).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+3"); // back to Chat
   await expect(page.getByTestId("composer-context")).toHaveText("Context · 1");
   await expect(crumb(page)).toHaveText("Original app");
 
   // The first change starts a design; what is added now is that design's, until it is moved.
-  await page.getByTestId("composer-input").fill("Put overdue invoices first");
+  await page.getByTestId("composer-input").fill("Put overdue invoices first, as in @kick");
+  await page.getByRole("option", { name: /Kickoff call/ }).click();
+  await expect(page.getByTestId("composer-chip-context-Kickoff call")).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(crumb(page)).not.toHaveText("Original app", { timeout: 60_000 });
   const copy = () => join(app, ".inspa/worktrees/designs", readdirSync(join(app, ".inspa/worktrees/designs"))[0]!, ".inspa/context");
   await expect.poll(() => existsSync(join(copy(), "Kickoff call.vtt")), { timeout: 60_000 }).toBe(true);
 
-  await openSheet(page);
-  await sheet(page).getByRole("button", { name: "Paste text" }).click();
-  await sheet(page).getByLabel("Name").fill("Brief");
-  await sheet(page).getByLabel("Text", { exact: true }).fill("Keep it calm.");
-  await sheet(page).getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByTestId("composer-context").click();
+  await panel(page).getByRole("button", { name: "Write a note" }).click();
+  await panel(page).getByLabel("Name").fill("Brief");
+  await panel(page).getByLabel("Text", { exact: true }).fill("Keep it calm.");
+  await panel(page).getByRole("button", { name: "Save", exact: true }).click();
   await expect(item(page, "Brief")).toHaveAttribute("data-in", "design");
   await expect(item(page, "Kickoff call")).toHaveAttribute("data-in", "project");
   await item(page, "Brief").hover();
@@ -78,5 +74,14 @@ test("context is saved for the project or one design, and a run reads both", asy
   await page.getByRole("menuitem", { name: "Remove" }).click();
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(item(page, "Kickoff call")).toHaveCount(0);
+
+  await item(page, "Brief").getByTestId("context-more").click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  await dialog(page).getByLabel("Text", { exact: true }).fill("Keep it calm and short.");
+  await dialog(page).getByRole("button", { name: "Save" }).click();
+  await item(page, "Brief").getByRole("button").first().click();
+  await expect(dialog(page)).toContainText("Keep it calm and short.");
+  await dialog(page).getByRole("button", { name: "Mention in chat" }).click();
+  await expect(page.getByTestId("composer-chip-context-Brief")).toBeVisible();
   expect(git(app, "status", "--short")).toBe("");
 });

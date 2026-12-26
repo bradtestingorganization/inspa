@@ -13,8 +13,8 @@ import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState
 import { flushSync } from "react-dom";
 import { useStore } from "zustand";
 import "@inspa/kit/composer.css";
-import { saveForMessage } from "../context/context.js";
-import { ContextChip } from "../context/ContextSheet.js";
+import { contextMention, saveForMessage, useContextList } from "../context/editorContext.js";
+import { ContextChip } from "../context/ContextPanel.js";
 import "./composer.css";
 import type { Frame } from "../doc.js";
 import { createPanelCamera } from "../panels/flights.js";
@@ -428,10 +428,11 @@ export function Composer({
     if (hostMentions && hostMentions() !== hostRead.current) setHostRev((n) => n + 1);
     return off;
   }, [listing, onHostMentions, hostMentions]);
+  const saved = useContextList().items;
   const mention = useMemo(
-    () => (mq ? mentionRows(mentionables(frames, (hostRead.current = hostMentions?.() ?? [])), mq.query, s.mentions) : null),
+    () => (mq ? mentionRows([...saved.map(contextMention), ...mentionables(frames, (hostRead.current = hostMentions?.() ?? []))], mq.query, s.mentions) : null),
     // hostRev: hostMentions() has returned more since the last read.
-    [mq?.query, mq?.start, frames, hostMentions, s.mentions, hostRev],
+    [mq?.query, mq?.start, saved, frames, hostMentions, s.mentions, hostRev],
   );
   const menu = mention ? "mention" : s.menu === "mention" ? null : s.menu;
   const rows = useMemo(
@@ -790,7 +791,7 @@ export function Composer({
   );
   const pickFiles = useCallback(() => fileRef.current?.click(), []);
 
-  const openContext = () => view.getState().openSheet("context");
+  const openContext = () => panelLink(view)?.getState().setOpen("context");
   const closeThen = (fn: () => void) => () => {
     store.getState().setMenu(null);
     fn();
@@ -810,7 +811,7 @@ export function Composer({
     key: "@",
     run: openMention,
   });
-  if (commands.context && !reviewer) plusItems.push({ id: "context", label: "Context: calls, references, briefs", run: closeThen(openContext) });
+  if (commands.context && !reviewer) plusItems.push({ id: "context", label: "Context: calls, references, notes", run: closeThen(openContext) });
   if (commands.pasteReference)
     plusItems.push({
       id: "paste",

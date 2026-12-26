@@ -160,6 +160,8 @@ describe("the @ list (CM-3c, CM-5) and the agents (CM-8)", () => {
     expect(f.kind).toBe("file");
     expect(f.rows.map((m) => m.kind)).toEqual(["file"]);
     expect(mentionRows(all, "token:dan").rows.map((m) => m.id)).toEqual(["color.danger"]);
+    const call = { kind: "context", id: "Kickoff call", label: "Kickoff call" } as const;
+    expect(mentionRows([...all, call], "context:").rows).toEqual([call]);
     expect(mentionRows(all, "sett", [{ kind: "screen", id: "set", label: "Settings" }]).rows).toEqual([]);
   });
 

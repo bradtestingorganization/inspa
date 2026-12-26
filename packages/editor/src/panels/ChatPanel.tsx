@@ -27,7 +27,7 @@ import { Doing } from "../runs/WorkLine.js";
 import { createRunsStore, isLive, needsYou, SOLO, type Run } from "../runs/store.js";
 import { useRunsKeys } from "../runs/useRunsKeys.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
-import { keepChat } from "../context/context.js";
+import { keepChat } from "../context/editorContext.js";
 import { useCommands, useDoc, useSession, useView } from "../stores.js";
 import { RowMenu } from "../surfaces/RowMenu.js";
 import { Agents } from "./Agents.js";

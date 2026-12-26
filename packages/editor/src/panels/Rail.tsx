@@ -1,7 +1,7 @@
 /**
  * The left panel: one island on the left edge, 12 px in and from under the top bar to 12 px from the bottom. A 44 px
  * column of buttons and, beside it, the open part, one at a time. Frames and Library say what the canvas shows; under
- * the line, Chat and History open here, and Settings is at the bottom. ⌘1 to ⌘4 press them and
+ * the line, Chat, History and Context open here, and Settings is at the bottom. ⌘1 to ⌘5 press them and
  * `\` closes the panel (panelKeys.ts). Its edge drags; the width is remembered.
  *
  * Opening grows the island out of the buttons by clip-path on the glide spring and closing pulls it back
@@ -46,6 +46,7 @@ import { usePanelKeys } from "./panelKeys.js";
 import { linkPanels } from "./panelLink.js";
 import { InsertPanel } from "./InsertPanel.js";
 import { ChatPanel } from "./ChatPanel.js";
+import { ContextPanel } from "../context/ContextPanel.js";
 import { HistoryPanel } from "../history/HistoryPanel.js";
 import type { RunsHost } from "../runs/cards.js";
 import type { SnapshotSource } from "../snapshots.js";
@@ -77,7 +78,7 @@ export function Rail({ runs, snapshots }: { runs?: RunsHost; snapshots?: Snapsho
   const width = useStore(store, (s) => s.width);
   const canvas = useView((s) => s.canvas);
   const library = useLibraryApi();
-  const hasLibrary = !!useCommands().library;
+  const { library: hasLibrary, context: hasContext } = useCommands();
   const hidden = useView((s) => s.chromeHidden);
   const { shown, closing } = usePanelPresence(open);
 
@@ -171,7 +172,7 @@ export function Rail({ runs, snapshots }: { runs?: RunsHost; snapshots?: Snapsho
           </button>
         ))}
         <i className="ed-rail-line" aria-hidden="true" />
-        {PANELS.map((p) => {
+        {PANELS.filter((p) => p.id !== "context" || hasContext).map((p) => {
           const on = open === p.id;
           return (
             <button
@@ -187,7 +188,7 @@ export function Rail({ runs, snapshots }: { runs?: RunsHost; snapshots?: Snapsho
               data-testid={`rail-${p.id}`}
               onClick={() => store.getState().toggle(p.id)}
             >
-              <PanelGlyph id={p.id as "chat" | "history"} />
+              <PanelGlyph id={p.id as Exclude<PanelId, "insert">} />
             </button>
           );
         })}
@@ -216,7 +217,7 @@ export function Rail({ runs, snapshots }: { runs?: RunsHost; snapshots?: Snapsho
         </PanelFrame>
         {shown && shown !== "chat" && (
           <PanelFrame key={shown} id={shown} closing={closing} width={width} store={store}>
-            {shown === "history" ? <HistoryPanel /> : <InsertPanel />}
+            {shown === "history" ? <HistoryPanel /> : shown === "context" ? <ContextPanel /> : <InsertPanel />}
           </PanelFrame>
         )}
       </div>

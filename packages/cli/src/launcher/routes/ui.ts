@@ -24,6 +24,8 @@ export const LAUNCHER_CSP = [
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
+  // A video somebody picks on the page is looked at here before it is saved.
+  "media-src 'self' blob:",
   "connect-src 'self' ws://127.0.0.1:* ws://localhost:*",
   "object-src 'none'",
   "base-uri 'none'",

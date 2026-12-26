@@ -321,6 +321,9 @@ function openAtOf(query: string): OpenAt | undefined {
   return page?.startsWith("/") ? { page, alone: q.get("alone") === "1" } : undefined;
 }
 
+/** One for the page: the list belongs to it. */
+const savedContext = contextCommands();
+
 const defaultGo = (url: string) => void saved().then(() => window.location.assign(url));
 
 export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeProp, doc: docProp }: EditorHostProps) {
@@ -524,7 +527,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
       // Another project opens through Home, fresh: the desktop app asks for the folder in its own dialog, a browser on Home.
       switchProject: (id) => (id ? void toLauncher(id) : void chooseFolder()),
       openFolder: (folder) => (folder?.path ? void toLauncher(folder.path) : void chooseFolder()),
-      context: contextCommands(),
+      context: savedContext,
       // The Library, Checks and Comments panels, and Layers' reorder (#741, #548).
       ...panelsCommands(api),
       ...libraryCommands(api, store),

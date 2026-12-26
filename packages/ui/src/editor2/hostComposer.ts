@@ -119,6 +119,10 @@ export function askAgentForPage(name: string, route: string, target: EventTarget
   target?.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
 }
 
+/** What the picked mentions name, for the agent. */
+const named = (mentions: readonly Mention[]) =>
+  mentions.map((m) => (m.kind === "context" ? `the saved context "${m.label}" (read it)` : `${m.kind} ${m.id}`)).join(", ");
+
 /**
  * What the agent reads after the prompt (the run card shows only the prompt): the screen it is about, since the source
  * location is its page and the agent should know which screen that page draws, CM-5's picked mentions (not @agent) and CM-6's
@@ -127,7 +131,7 @@ export function askAgentForPage(name: string, route: string, target: EventTarget
 export function promptContext(screen: { name: string; route: string }, mentions: readonly Mention[], element?: { name: string; src: string }): string {
   const ctx = mentions.filter((m) => m.kind !== "agent");
   const lines = [`Screen: ${screen.name} (${screen.route})`, ...(element ? [`Element: ${element.name} (${element.src.split("#")[0]})`] : [])];
-  if (ctx.length) lines.push(`Context: ${ctx.map((m) => `${m.kind} ${m.id}`).join(", ")}`);
+  if (ctx.length) lines.push(`Context: ${named(ctx)}`);
   return lines.join("\n");
 }
 
@@ -138,10 +142,7 @@ export function promptContext(screen: { name: string; route: string }, mentions:
  */
 export function openContext(about: { name: string } | undefined, mentions: readonly Mention[]): { context?: string } {
   const ctx = mentions.filter((m) => m.kind !== "agent");
-  const lines = [
-    ...(about ? [`Selected: ${about.name} (a draft with no code yet).`] : []),
-    ...(ctx.length ? [`Context: ${ctx.map((m) => `${m.kind} ${m.id}`).join(", ")}`] : []),
-  ];
+  const lines = [...(about ? [`Selected: ${about.name} (a draft with no code yet).`] : []), ...(ctx.length ? [`Context: ${named(ctx)}`] : [])];
   return lines.length ? { context: lines.join("\n") } : {};
 }
 

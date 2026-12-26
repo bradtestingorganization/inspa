@@ -4,7 +4,7 @@
  */
 import type { ChatMessage } from "./chats.js";
 
-export type StepKind = "look" | "change" | "check" | "use";
+export type StepKind = "look" | "change" | "check" | "use" | "read";
 export interface StepLine {
   kind: StepKind;
   text: string;
@@ -45,8 +45,13 @@ export function partOf(file: string): string {
 /** An MCP server the person added, by its id: `mcp__my_notion__search` in Claude Code, `my_notion: search` in Codex. */
 const SERVER = /^(?:mcp__)?my_([a-z0-9_]+?)(?:__|: )/;
 
+/** Saved context as a run finds it (core `context-files.ts`): the name it was given. */
+const CONTEXT = /(?:\.inspa|(?:^|[\s/])inspa)\/context\/(?:this-design\/)?([^/*]+?)\s*$/;
+const contextTitle = (name: string) => name.replace(/\.frames\.jpg$/, "").replace(/\.(?:link|chat|transcript)\.md$|\.[a-z0-9]{1,10}$/i, "");
+
 function kindOf(activity: string): StepKind {
   if (SERVER.test(activity)) return "use";
+  if (CONTEXT.test(activity)) return "read";
   if (/^(?:Edit|Writ|Wrote|Creat|Delet|Add|Chang)/.test(activity)) return "change";
   return /^(?:Run|Bash|command)\b/i.test(activity) ? "check" : "look";
 }
@@ -55,8 +60,8 @@ const list = (parts: string[]) => {
   if (parts.length > 3) return `${parts.slice(0, 2).join(", ")} and ${parts.length - 2} more`;
   return parts.length < 2 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 };
-const DONE = { look: "Looked at", change: "Changed", check: "Ran a quick check", use: "Used" } as const;
-const DOING = { look: "Looking at", change: "Changing", check: "Running a quick check", use: "Using" } as const;
+const DONE = { look: "Looked at", change: "Changed", check: "Ran a quick check", use: "Used", read: "Read" } as const;
+const DOING = { look: "Looking at", change: "Changing", check: "Running a quick check", use: "Using", read: "Reading" } as const;
 
 /** The steps as lines; with `going`, the last one is still happening. */
 export function stepLines(steps: ChatMessage["steps"], going = false): StepLine[] {
@@ -65,13 +70,15 @@ export function stepLines(steps: ChatMessage["steps"], going = false): StepLine[
     const kind = kindOf(s.activity);
     const path = s.file ?? /^\w+ ([^\s*]+\.\w+)$/.exec(s.activity)?.[1];
     const server = SERVER.exec(s.activity)?.[1];
-    const part = server ? [upper(words(server))] : kind === "check" ? [] : path ? [partOf(path)] : [];
+    const context = kind === "read" && CONTEXT.exec(s.activity)?.[1];
+    const part = context ? [contextTitle(context)] : server ? [upper(words(server))] : kind === "check" ? [] : path ? [partOf(path)] : [];
     const at = groups.at(-1);
     if (at?.kind === kind) at.parts = [...new Set([...at.parts, ...part])];
     else groups.push({ kind, parts: part });
   }
   return groups.map(({ kind, parts }, i) => {
     const verb = (going && i === groups.length - 1 ? DOING : DONE)[kind];
+    if (kind === "read") return { kind, text: `${verb} ${list(parts)} from your context` };
     return { kind, text: kind === "check" ? verb : `${verb} ${list(parts) || "your app"}` };
   });
 }
