@@ -56,7 +56,7 @@ fn launcher_js(project: &str) -> String {
 }
 
 /// A launcher page opened by an inspa:// link (#1669): read the confirmation, say what has focus, and with
-/// `INSPA_SMOKE_PULL=open` press Open as a person would (the editor page then reports as usual).
+/// `INSPA_SMOKE_PULL=open` press Open as a person would, and say which editor opened in a tab.
 fn pull_js(press_open: bool) -> String {
     format!(
         r#"(async () => {{ {COMMON}
@@ -64,7 +64,12 @@ fn pull_js(press_open: bool) -> String {
   for (let i = 0; i < 150 && !box; i++) {{ box = document.querySelector('[data-testid=open-pull-confirm]'); if (!box) await sleep(200); }}
   const text = (id) => (document.querySelector('[data-testid=' + id + ']') || {{}}).textContent || null;
   await report('pull-confirm', {{ href: location.href, shown: !!box, repo: text('open-pull-repo'), branch: text('open-pull-branch'), author: text('open-pull-author'), fork: text('open-pull-fork'), warning: text('open-pull-warning'), focused: document.activeElement && document.activeElement.textContent }});
-  if ({press_open} && box) document.querySelector('[data-testid=open-pull-open]').click();
+  if (!{press_open} || !box) return;
+  document.querySelector('[data-testid=open-pull-open]').click();
+  let tab = null;
+  for (let i = 0; i < 900 && !tab; i++) {{ tab = document.querySelector('[data-testid=tab-frame]'); if (!tab) await sleep(200); }}
+  await report('editor', {{ href: tab && tab.src, inTab: !!tab }});
+  await report('done', {{}});
 }})();"#
     )
 }

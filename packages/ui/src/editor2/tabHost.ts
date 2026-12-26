@@ -1,6 +1,7 @@
 /** This editor as a tab of Inspa's window: it says what it shows, and hears when it is closed. */
 import { isLive, originalName, type RunsStore, type SessionStore } from "@inspa/editor";
 import { useEffect } from "react";
+import { getAppearance, setAppearance } from "../kit/appearance.js";
 import { tabKeyOf, type TabAbout, type TabLink } from "../shell/tabLink.js";
 import { saved } from "./hostInspector.js";
 import { UPDATE_READY_EVENT } from "./hostUpdate.js";
@@ -32,12 +33,15 @@ export function useTab(link: TabLink | null, store: SessionStore, runs: Pick<Run
       runs.subscribe(say),
       link.on((m) => {
         if (m.type === "inspa:window-close") void saved().finally(() => link.send({ type: "inspa:tab-ready-to-close" }));
+        if (m.type === "inspa:window-theme" && m.theme !== getAppearance()) setAppearance(m.theme);
         if (m.type === "inspa:window-update") {
           (window as { __INSPA_UPDATE_READY__?: unknown }).__INSPA_UPDATE_READY__ = m.ready;
           window.dispatchEvent(new Event(UPDATE_READY_EVENT));
         }
       }),
     ];
+    const themed = new MutationObserver(() => link.send({ type: "inspa:tab-theme", theme: getAppearance() }));
+    themed.observe(document.documentElement, { attributeFilter: ["data-theme"] });
     const onKey = (e: KeyboardEvent) => {
       const key = tabKeyOf(e);
       if (!key) return;
@@ -48,6 +52,7 @@ export function useTab(link: TabLink | null, store: SessionStore, runs: Pick<Run
     window.addEventListener("keydown", onKey, true);
     return () => {
       for (const off of offs) off();
+      themed.disconnect();
       window.removeEventListener("keydown", onKey, true);
     };
   }, [link, store, runs]);

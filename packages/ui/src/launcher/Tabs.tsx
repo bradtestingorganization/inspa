@@ -3,6 +3,7 @@
  * shows. A tab that is not in front stays as it is, out of sight: its canvas, its chat and what an agent does in it.
  */
 import { useEffect, useRef, type Dispatch, type KeyboardEvent, type ReactNode } from "react";
+import { getAppearance, setAppearance } from "../kit/appearance.js";
 import { tabKeyOf, type FromTab, type TabTarget, type ToTab } from "../shell/tabLink.js";
 import { folderName } from "./context.js";
 import { ORIGINAL } from "./projects.js";
@@ -107,6 +108,10 @@ export function TabsWindow({
       else if (m?.type === "inspa:tab-key") acts.current.press(m.key);
       else if (m?.type === "inspa:tab-ready-to-close") {
         if (leaving.current.has(id)) acts.current.gone(id);
+      } else if (m?.type === "inspa:tab-theme") {
+        if (m.theme === getAppearance()) return;
+        setAppearance(m.theme);
+        for (const other of frames.current.keys()) if (other !== id) acts.current.tell(other, { type: "inspa:window-theme", theme: m.theme });
       } else if (m?.type === "inspa:tab-notify") {
         const { title, body, tag } = m;
         notified.set(tag, id);

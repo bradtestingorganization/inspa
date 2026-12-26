@@ -7,6 +7,7 @@
  * has no {@link tabLink}, and goes to other designs and to Home in its own page.
  */
 import { TAB_HEADER } from "@inspa/protocol";
+import type { Appearance } from "../kit/appearance.js";
 
 /** What a tab shows, in the words its label has. */
 export interface TabAbout {
@@ -32,11 +33,14 @@ export type FromTab =
   | { type: "inspa:tab-key"; key: TabKey }
   /** Everything is written, so the tab may go. */
   | { type: "inspa:tab-ready-to-close" }
+  /** The theme was changed in it. */
+  | { type: "inspa:tab-theme"; theme: Appearance }
   | { type: "inspa:tab-notify"; title: string; body: string; tag: string };
 
 export type ToTab =
   | { type: "inspa:window-close" }
-  | { type: "inspa:window-shown"; shown: boolean }
+  /** The theme was changed in another tab. */
+  | { type: "inspa:window-theme"; theme: Appearance }
   /** A new version of the desktop app is ready. */
   | { type: "inspa:window-update"; ready: boolean }
   /** A notification this tab asked for was clicked. */

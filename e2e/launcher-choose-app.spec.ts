@@ -189,7 +189,7 @@ test("a folder with two apps asks which one; the choice is remembered, reopens f
   // 4. Back on Home: the project is the app's folder, and one click reopens it without asking.
   await page.goto(url);
   await expect(page.getByTestId("home-project")).toHaveCount(1);
-  await expect(page.getByTitle(web)).toBeVisible();
+  await expect(page.getByTestId("home-project").getByTitle(web)).toBeVisible();
   await page.getByTestId("home-original").click();
   expect(await reachEditor(page)).toBe(webEditor);
   expect((await servers()).map((s) => s.path)).toEqual([web]);
