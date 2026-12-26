@@ -12,7 +12,6 @@ import { isGroup } from "./arrange.js";
 import { isHollow } from "./draw.js";
 import { arrowHead, drawingName } from "./message.js";
 import { strokePath } from "./stroke.js";
-import { relativeTime } from "../history/turns.js";
 import type { HostStore } from "./hostStore.js";
 
 /** The app's render of a project component (its Library harness URL), when the host can serve one: the editor sets it. */
@@ -172,9 +171,7 @@ function Body({ layer }: { layer: Layer }) {
       return (
         <span style={{ color: "var(--sticky-ink)" }}>
           {layer.text}
-          {(layer.author || layer.at) && (
-            <span className="ed-note-by">{[layer.author, layer.at && relativeTime(Date.parse(layer.at))].filter(Boolean).join(", ")}</span>
-          )}
+          {layer.author && <span className="ed-note-by">{layer.author}</span>}
         </span>
       );
     case "image":
@@ -310,7 +307,7 @@ const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: s
     ...(layer.kind === "note" ? { ...noteLook(layer), overflow: "hidden" } : {}),
     ...(sketch
       ? {
-          background: "var(--sketch-frame-bg)",
+          background: layer.style?.fill && "value" in layer.style.fill ? layer.style.fill.value : "var(--sketch-frame-bg)",
           color: "var(--sketch-frame-ink)",
           outline: `calc(1 * var(--ed-px, 1px)) ${layer.used ? "dashed" : "solid"} var(--sketch-frame-line)`,
           outlineOffset: 0,

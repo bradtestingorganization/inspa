@@ -20,7 +20,7 @@ import { createPortal } from "react-dom";
 import { OverlayContext } from "../overlay/selection.js";
 import type { Layer, Scene, SceneOp } from "@inspa/protocol";
 import { draftMotionPreviewCss } from "@inspa/protocol";
-import { toCanvas } from "../camera.js";
+import { fitBox, toCanvas } from "../camera.js";
 import { isTextField } from "../keys.js";
 import { can } from "../people/roles.js";
 import { useRole } from "../people/useRole.js";
@@ -69,8 +69,10 @@ import {
 import { registerCommand } from "../composer/commands.js";
 import { escStep, pressTarget } from "./mode.js";
 import { COMPONENT_DROP_SIZE, registerSceneDrop } from "./sceneDrop.js";
+import { createPanelCamera } from "../panels/flights.js";
 import { createHostStore } from "./hostStore.js";
 import { attach, drawings } from "./message.js";
+import { DRAWING_MADE_EVENT, redrawOps, type MadeDrawing } from "./redraw.js";
 import { SceneView, setProjectComponentSrc } from "./SceneView.js";
 import { TextEdit } from "./TextEdit.js";
 import { applyOp, readScene } from "./yscene.js";
@@ -103,6 +105,8 @@ const heldIn = (e: { shiftKey: boolean; altKey: boolean; metaKey: boolean; ctrlK
 /** How near the canvas's edge a drag starts to move the canvas along, and how fast it can, in screen px a frame. */
 const EDGE = 28;
 const EDGE_SPEED = 14;
+/** The eraser's radius in screen px, as its cursor shows it (draw-layer.css). */
+const ERASER = 10;
 /** Arrow presses closer than this are one step of Undo. */
 const NUDGE_MS = 700;
 
@@ -331,6 +335,30 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   /** One change, one step of Undo, with the arrows that stick to what it moves. */
   const run = useCallback((ops: readonly SceneOp[]) => write(withArrows(readScene(doc), ops)), [doc, write]);
 
+  // A drawing the agent made goes beside the one it came from, picked and in the next message.
+  useEffect(() => {
+    const onMade = (e: Event) => {
+      const { drawing, from } = (e as CustomEvent<MadeDrawing>).detail;
+      const pages = docApi.getState().frames.map(({ x, y, w, h }) => ({ x, y, w, h }));
+      const { ops, ids } = redrawOps(readScene(doc), from, drawing, pages);
+      if (!ids.length) return;
+      write(ops);
+      const scene = readScene(doc);
+      attach(scene, ids);
+      const el = root.current;
+      // With one page open alone, it stays open: the drawing is there on the way out.
+      if (!el || view.getState().focusedFrame) return;
+      select(ids);
+      const shown = [...from.filter((id) => scene.layers[id]), ...ids];
+      const { zoom } = view.getState().camera;
+      createPanelCamera(view, () => ({ w: el.clientWidth, h: el.clientHeight })).fly(
+        fitBox(unionBox(scene, shown), el.clientWidth, el.clientHeight, canvasSafeArea(el), zoom),
+      );
+    };
+    window.addEventListener(DRAWING_MADE_EVENT, onMade);
+    return () => window.removeEventListener(DRAWING_MADE_EVENT, onMade);
+  }, [doc, docApi, root, select, view, write]);
+
   // Arrange (WF-3, DR-4) on the picked drawn layers, from a key or from ⌘K: each command is one transaction, so one undo
   // step. Copy takes the picked layers; paste puts them in the picked frame (or where they came from). False: nothing to do.
   const arrange = useCallback(
@@ -520,8 +548,8 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       if (Math.hypot(p.x - last.x, p.y - last.y) * zoom() >= 1.5) g.path.push(p);
     };
     const eraseTo = (d: Drag, g: Extract<Gesture, { kind: "erase" }>, a: Pt, b: Pt) => {
-      for (const p of [a, ...straight(a, b, 6 / zoom())]) {
-        eraseOver(d.scene, g, p, 6 / zoom());
+      for (const p of [a, ...straight(a, b, ERASER / zoom())]) {
+        eraseOver(d.scene, g, p, ERASER / zoom());
       }
     };
 
@@ -635,7 +663,9 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       dragRef.current = null;
       setLive(null);
       const { g } = d;
-      const step = d.on ? stepNow(d) : null;
+      // A click with a pen is a slip, not a dot.
+      const slip = g.kind === "draw" && isStroke(g.tool) && !g.path.some((q) => isDrag(g.a, q, zoom()));
+      const step = d.on && !slip ? stepNow(d) : null;
       const ops = step ? step.ops : g.kind === "draw" ? clickOps(d.scene, g.tool, g.a, g.id, zoom(), drawings.getState()) : [];
       if (!step) d.click?.();
       if (g.kind === "draw") {
@@ -730,7 +760,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         e.preventDefault();
         if (selRef.current.length) select([]);
         if (t === "eraser") {
-          begin(e, scene, eraseAt(scene, p, 6 / zoom()), { on: true });
+          begin(e, scene, eraseAt(scene, p, ERASER / zoom()), { on: true });
         } else {
           const snaps = snapsOf(scene, t === "note" ? null : frameAt(scene, p), [], t === "frame");
           begin(e, scene, { kind: "draw", tool: t!, id: newLayerId(), a: p, path: [p], snaps }, isStroke(t!) ? { on: true } : {});

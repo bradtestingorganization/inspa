@@ -13,7 +13,8 @@
  */
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { describeOpenPlan, planScreens, type OpenPlan, type OpenScreen } from "./open-run.js";
+import { DRAWN_HEAD } from "@inspa/protocol";
+import { describeOpenPlan, DRAWING_MARKER, planScreens, type OpenPlan, type OpenScreen } from "./open-run.js";
 import { resolveInside } from "./paths.js";
 import { writeFileAtomic } from "./atomic-write.js";
 import type { EditResult, EditTask, RunOptions } from "./adapter.js";
@@ -73,6 +74,15 @@ export function fakeOpenPlan(task: Pick<EditTask, "prompt" | "openRun">): OpenPl
   if (pick) return { items: [{ file: pick.file!, screen: pick.route, why: `the ${pick.name ?? pick.route} screen` }] };
   const file = entry.find((f) => prompt.includes(baseName(f))) ?? entry.slice(1).find(isComponent) ?? entry[0];
   return file ? { items: [{ file, why: "the app's own component" }] } : undefined;
+}
+
+/** Asked to change a drawing ("change the drawing"), the fake gives the first one a new name and puts "New words" in it. */
+export function fakeDrawing(prompt: string): string | undefined {
+  if (!/^[^\n]*\bdrawing\b/i.test(prompt)) return undefined;
+  const id = new RegExp(`${DRAWN_HEAD}\\n- [^\\n]*?\\[([^\\]\\n]+)\\]`).exec(prompt)?.[1];
+  if (!id) return undefined;
+  const answer = { headline: "New words", change: [{ id, name: "New drawing" }], add: [{ kind: "text", in: id, x: 16, y: 16, text: "New words" }] };
+  return `${DRAWING_MARKER}: ${JSON.stringify(answer)}`;
 }
 
 /** The fake's open-run edit: one line appended to each planned file. */

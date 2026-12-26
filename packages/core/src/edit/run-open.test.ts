@@ -5,7 +5,7 @@ import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { EditEventSchema } from "@inspa/protocol";
+import { DRAWN_HEAD, EditEventSchema } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent, runEdit, type AgentAdapter, type EditEvent, type EditJob } from "../index.js";
 import { FAKE_OPEN_LINE } from "@inspa/agents";
@@ -43,6 +43,16 @@ async function collect(job: EditJob): Promise<EditEvent[]> {
 }
 
 describe("runEdit, open run", () => {
+  it("a request about the drawing in it gives a new drawing and changes no file", async () => {
+    const prompt = `Change this drawing\n\n${DRAWN_HEAD}\n- Sign in (frame, 300 × 400 at 0, 0) [l1]`;
+    const events = await collect(runEdit({ root: dir, selection: anchor, prompt, agent: new FakeAgent(), openRun }));
+    const drawn = events.find((e) => e.type === "drawing");
+    expect(EditEventSchema.parse(drawn)).toMatchObject({ drawing: { change: [{ id: "l1" }], add: [{ in: "l1" }] } });
+    expect(events.some((e) => e.type === "plan")).toBe(false);
+    expect(events.at(-1)).toMatchObject({ type: "done", files: [], summary: "Made a new drawing next to yours: New words." });
+    expect(git("status", "--porcelain")).toBe("");
+  });
+
   it("streams the plan before the agent edits, then changes only the planned file", async () => {
     const events = await collect(runEdit({ root: dir, selection: anchor, prompt: "make the buttons rounder", agent: new FakeAgent(), openRun }));
     const types = events.map((e) => e.type);
