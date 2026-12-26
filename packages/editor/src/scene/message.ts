@@ -79,6 +79,14 @@ export function attach(scene: Scene, ids: readonly string[]): void {
   drawings.setState((s) => ({ attached: [...new Set([...s.attached, ...ids.map((id) => rootOf(scene, id))])] }));
 }
 
+/** Puts only `id` into the message, while it is open alone. Returns what puts the others back, unless it was sent or changed since. */
+export function attachAlone(id: string): () => void {
+  const was = drawings.getState().attached;
+  const only = [id];
+  drawings.setState({ attached: only });
+  return () => drawings.setState((s) => (s.attached === only ? { attached: [...new Set([...was, id])] } : s));
+}
+
 /** The attached drawings still on the canvas. */
 export const attachedIn = (scene: Scene, ids: readonly string[]): string[] => ids.filter((id) => scene.layers[id] && !scene.layers[id]!.hidden);
 

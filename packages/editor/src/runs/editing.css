@@ -1,7 +1,7 @@
 /*
  * Frame-side run visuals (V3-09 Runs):
- * - `.ed-aura.k-agent`: soft aura on the edited frame; 3.2 s drift while working, 6 s dimmed while waiting;
- *   drains on land/stop/fail (`opacity 1 -> 0`, `scale 1 -> .985`, 320 ms `--ease-out`).
+ * - `.ed-aura.k-agent`: soft aura on the edited frame; 3.2 s breath while working, 6 s dimmed while waiting;
+ *   drains on land/stop/fail (`opacity 1 -> 0`, 320 ms `--ease-out`). Its edge is the frame's edge the whole time.
  * - `.ed-agenttag`: stacked pill(s) inside the frame bottom-left.
  * - `.ed-run-skel`: spark-tinted shimmer translating horizontally (-100% -> 100%, 1.8 s linear loop) clipped to the
  *   rewritten element's box; snaps on box move (`transform var(--dur-snap) var(--spring-snap)`).
@@ -18,14 +18,12 @@
 }
 .ed-aura[data-state="open"] {
   opacity: 1;
-  transform: scale(1);
 }
 .ed-aura[data-dim] {
   opacity: 0.6;
 }
 .ed-aura[data-state="closing"] {
   opacity: 0;
-  transform: scale(0.985);
 }
 .ed-aura[data-state="closed"] {
   opacity: 0;
@@ -172,7 +170,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .ed-aura {
-    transition: opacity var(--dur-4) var(--ease-out), transform var(--dur-4) var(--ease-out);
+    transition: opacity var(--dur-4) var(--ease-out);
   }
   .ed-aura[data-state="open"]::before {
     animation-duration: var(--ed-aura-dur, 3200ms);

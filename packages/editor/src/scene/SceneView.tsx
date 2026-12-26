@@ -9,6 +9,8 @@ import { WIREFRAME_COMPONENTS, WireframeRoot } from "@inspa/kit/wireframe";
 import "@inspa/kit/wireframe.css";
 import type { Layer, Style, ValueRef } from "@inspa/protocol";
 import { isGroup } from "./arrange.js";
+import { ExpandButton } from "../frames/ExpandButton.js";
+import { isDrawnScreen } from "./alone.js";
 import { isHollow } from "./draw.js";
 import { arrowHead, drawingName } from "./message.js";
 import { strokePath } from "./stroke.js";
@@ -280,14 +282,24 @@ function Body({ layer }: { layer: Layer }) {
 // allow-raw-hex: the sticky-note palette is data the master doc fixes (E16 › DR-13), not editor chrome
 export const NOTE_FILL = { yellow: "#fde9a8", blue: "#cfe3fb", green: "#d6f0dc", pink: "#f7d4e2", grey: "#e3e1da" } as const;
 
-const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: string; inFlow: boolean }) {
+const Node = memo(function Node({
+  store,
+  id,
+  inFlow,
+  onExpand,
+}: {
+  store: HostStore;
+  id: string;
+  inFlow: boolean;
+  onExpand?: ((id: string) => void) | undefined;
+}) {
   const layer = useSyncExternalStore(store.subscribe, () => store.scene().layers[id]);
   const kids = useSyncExternalStore(store.subscribe, () => store.scene().children[id]);
   const selected = useSyncExternalStore(store.subscribe, () => store.selection().includes(id));
   if (!layer) return null;
   // A frame drawn on the canvas (top level) is a screen on paper, with its name over it. Frames inside it
   // stay neutral wireframes. This is the editor's look only; nothing of it is written to code.
-  const sketch = layer.kind === "frame" && layer.parent === null && !isGroup(layer);
+  const sketch = isDrawnScreen(layer);
   const flow = layer.kind === "frame" && !!layer.layout && layer.layout.mode !== "free";
   const style: CSSProperties = {
     ...place(layer, inFlow),
@@ -325,10 +337,13 @@ const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: s
       style={style}
     >
       {sketch && (
-        <span className="ed-sketch-tag" data-testid="scene-sketch-tag">
-          {drawingName(store.scene(), layer)}
-          <i>Drawing</i>
-        </span>
+        <>
+          <span className="ed-sketch-tag" data-testid="scene-sketch-tag">
+            {drawingName(store.scene(), layer)}
+            <i>Drawing</i>
+          </span>
+          {onExpand && <ExpandButton name={drawingName(store.scene(), layer)} onClick={() => onExpand(id)} />}
+        </>
       )}
       <Body layer={layer} />
       {kids?.map((c) => (
@@ -338,8 +353,8 @@ const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: s
   );
 });
 
-/** The whole draft: every layer drawn on the canvas, at its own box. */
-export function SceneView({ store }: { store: HostStore }) {
+/** The whole draft: every layer drawn on the canvas, at its own box. `onExpand` opens a drawn screen alone. */
+export function SceneView({ store, onExpand }: { store: HostStore; onExpand?: (id: string) => void }) {
   const roots = useSyncExternalStore(store.subscribe, () => store.scene().children[""]);
   const tokens = useSyncExternalStore(store.subscribe, store.tokens) as CSSProperties;
   const motionCss = useSyncExternalStore(store.subscribe, store.motionCss);
@@ -347,7 +362,7 @@ export function SceneView({ store }: { store: HostStore }) {
     <div data-scene style={{ position: "relative", width: "100%", height: "100%", ...tokens }}>
       {motionCss && <style data-draft-motion>{motionCss}</style>}
       {roots?.map((id) => (
-        <Node key={id} store={store} id={id} inFlow={false} />
+        <Node key={id} store={store} id={id} inFlow={false} onExpand={onExpand} />
       ))}
     </div>
   );

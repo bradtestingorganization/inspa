@@ -85,7 +85,12 @@ export async function readContext(cmd: ContextCommands): Promise<void> {
 /** The list, read when this mounts and when `about` changes. */
 export function useContextOf(cmd: ContextCommands | undefined, about?: unknown): ContextList {
   useEffect(() => {
-    if (cmd) void readContext(cmd);
+    if (!cmd) return;
+    const read = () => void readContext(cmd);
+    read();
+    // Home and the project's other tabs add to the same context.
+    window.addEventListener("focus", read);
+    return () => window.removeEventListener("focus", read);
   }, [cmd, about]);
   const subscribe = useCallback(
     (l: () => void) => {

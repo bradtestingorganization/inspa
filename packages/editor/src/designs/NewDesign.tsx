@@ -40,8 +40,9 @@ export function NewDesign({ onClose, closing }: { onClose: () => void; closing: 
     if (!ready || !cmd) return;
     setState({ busy: true, error: null });
     try {
-      // The canvas loads again on the new design.
+      // The canvas loads again on the new design, or it opens in a tab of its own.
       await cmd.create({ name: name.trim(), ...(from === ORIGINAL_APP ? {} : { from }), ...(chosen ? { pages: chosen.map((p) => p.route) } : {}) });
+      onClose();
     } catch (err) {
       setState({ busy: false, error: why(err, "The design wasn't made") });
     }

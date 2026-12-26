@@ -5,8 +5,9 @@
  *   designs' pull requests stand, which takes longer.
  * - `GET /api/launcher/home/picture?path=&slug=`: the last picture Inspa took of a design (`original`: of the project).
  * - `GET /api/launcher/home/pages?path=`: the pages found in the project's code.
- * - `POST /api/launcher/home/design {path, slug}`: in a project that is open, open that design; without `slug`, a new one.
+ * - `POST /api/launcher/home/design {path, slug}`: in a project that is open, open that design, in the tab `tab`; without `slug`, a new one.
  * - `POST /api/launcher/home/design/delete {path, slug, stop?}`: delete a design. 409 while the agent works in it, unless `stop`.
+ * - `POST /api/launcher/home/tabs {paths}`: the projects that have a tab in Inspa's window. They stay up when another one opens.
  * - `POST /api/launcher/home/close {path, stop?}`: close a project that is running: its canvas and its app stop. 409 while
  *   the agent works in it, unless `stop`.
  * - `POST /api/launcher/home/trash {path}`: move the project's folder to the computer's Trash, and take it off Home.
@@ -36,7 +37,7 @@ import { listRecents, removeRecent } from "../recents.js";
 import type { LauncherContext, LauncherRoute } from "../server.js";
 import { checkProjectFolder, OpenError, projectFramework } from "../session.js";
 import { moveToTrash } from "../trash.js";
-import { agentWorking, closeProject } from "./devserver.js";
+import { agentWorking, closeProject, setTabs } from "./devserver.js";
 import { recentsFile } from "./recents.js";
 
 /** Smaller than this is a picture of a part of a page. */
@@ -195,7 +196,7 @@ export const routes: LauncherRoute[] = [
     method: "POST",
     path: "/api/launcher/home/design",
     async handle({ json, launcher }) {
-      const body = (await json()) as { path?: unknown; slug?: unknown } | null;
+      const body = (await json()) as { path?: unknown; slug?: unknown; tab?: unknown } | null;
       const root = folder(body?.path);
       let slug = body?.slug;
       if (slug === undefined) {
@@ -204,7 +205,7 @@ export const routes: LauncherRoute[] = [
         for (let n = 2; names.has(name); n++) name = `New design ${n}`;
         slug = (await ask<{ design: { slug: string } }>(launcher, root, "/api/designs", { name })).design.slug;
       }
-      await ask(launcher, root, "/api/designs/open", { slug });
+      await ask(launcher, root, "/api/designs/open", { slug, ...(body?.tab === undefined ? {} : { tab: body.tab }) });
       return { body: { slug } };
     },
   },
@@ -223,6 +224,16 @@ export const routes: LauncherRoute[] = [
         await removeDesign(root, design);
         new Thread(root).deleteChatsOf(design.id);
       }
+      return { body: { ok: true } };
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/launcher/home/tabs",
+    async handle({ json, launcher }) {
+      const paths = ((await json()) as { paths?: unknown } | null)?.paths;
+      if (!Array.isArray(paths) || !paths.every((p) => typeof p === "string")) throw new OpenError(400, 'Send the open projects as "paths": ["/full/path"].');
+      setTabs(launcher, paths);
       return { body: { ok: true } };
     },
   },

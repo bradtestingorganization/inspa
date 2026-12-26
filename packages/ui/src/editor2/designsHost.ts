@@ -3,12 +3,15 @@
  * design, so another one open means everything this page holds is another app's: the page loads again. The one switch
  * that keeps the page is the first change on the original app, which the daemon puts in a new design: the frames only
  * move to that design's app.
+ *
+ * In a tab of Inspa's window ({@link TabLink}) another design opens in a tab of its own, and this page stays as it is.
  */
-import { ORIGINAL_APP, type Design, type DesignComparison, type DesignsList, type DesignUpdates, type PutInPlan } from "@inspa/protocol";
+import { ORIGINAL_APP, TAB_HEADER, type Design, type DesignComparison, type DesignsList, type DesignUpdates, type PutInPlan } from "@inspa/protocol";
 import { toast, type DesignCommands, type DocStore, type SessionStore } from "@inspa/editor";
 import { useEffect } from "react";
-import type { InspaApi } from "../api.js";
+import { createApi, type InspaApi } from "../api.js";
 import { createHttp } from "../api/http.js";
+import { newTabId, type TabLink } from "../shell/tabLink.js";
 import { saved } from "./hostInspector.js";
 
 /** The event socket closed: the daemon closes it when another design opens. */
@@ -90,12 +93,18 @@ export function useHostDesigns(api: InspaApi, store: SessionStore, doc: DocStore
   }, [api, store, doc]);
 }
 
-export function designCommands(api: InspaApi, store: SessionStore): DesignCommands {
+export function designCommands(api: InspaApi, store: SessionStore, link: TabLink | null = null): DesignCommands {
   const post = <T>(action: string, body: unknown) => http.postJson<T>(`/api/designs${action}`, body);
   const refresh = async () => store.getState().mirror({ designs: await read() });
-  /** Opens `slug`, readies its canvas, and loads the page again on it. */
-  const go = async (slug: string, ready?: () => Promise<unknown>) => {
+  /** Opens `slug`, readies its canvas (its requests are for the tab `tab`), and goes there. */
+  const go = async (slug: string, name: string, ready?: (tab?: string) => Promise<unknown>) => {
     await saved();
+    if (link) {
+      const tab = newTabId();
+      await post("/open", { slug, tab });
+      await ready?.(tab);
+      return link.send({ type: "inspa:tab-go", target: { to: "design", slug, name, tab } });
+    }
     leaving = true;
     try {
       await post("/open", { slug });
@@ -111,13 +120,17 @@ export function designCommands(api: InspaApi, store: SessionStore): DesignComman
   return {
     create: async (d) => {
       const { design } = await post<{ design: Design }>("", d);
-      await go(design.slug, async () => {
-        if (!d.pages || !api.getWorkspace || !api.saveWorkspace) return;
-        const { workspace } = await api.getWorkspace();
-        await api.saveWorkspace({ ...workspace, screens: workspace.screens.filter((s) => d.pages!.includes(s.route)) });
+      await go(design.slug, design.name, async (tab) => {
+        if (!d.pages) return;
+        const there = tab
+          ? createApi("", (url, init) => fetch(url, { ...init, headers: { ...(init?.headers as Record<string, string> | undefined), [TAB_HEADER]: tab } }))
+          : api;
+        if (!there.getWorkspace || !there.saveWorkspace) return;
+        const { workspace } = await there.getWorkspace();
+        await there.saveWorkspace({ ...workspace, screens: workspace.screens.filter((s) => d.pages!.includes(s.route)) });
       });
     },
-    open: (slug) => go(slug),
+    open: (slug) => go(slug, store.getState().designs?.designs.find((d) => d.slug === slug)?.name ?? ""),
     rename: async (slug, name) => {
       await post("/rename", { slug, name });
       await refresh();

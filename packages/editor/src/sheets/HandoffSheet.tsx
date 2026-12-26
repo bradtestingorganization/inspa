@@ -108,7 +108,7 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
     setSending(false);
     const note = prNote(done?.result?.prUrl);
     if (note && inBackground()) ((c as { notify?: NotifyCommand }).notify ?? browserNotify)(note, () => window.focus());
-    if (!open.current) toast(note?.title ?? "The pull request wasn't created. Export › Create a pull request says why");
+    if (!open.current) toast(note?.title ?? "The pull request wasn't created. Export › Pull request says why");
   };
 
   // What was made so far is not a list of changes any more: the page is read again once this is closed.
@@ -252,7 +252,7 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
             )}
             {c.exports && (
               <div className="r">
-                <span>Save a picture or the code</span>
+                <span>Save images or the code</span>
                 <button type="button" className="ip-kit-btn v-pr-sm" onClick={otherWays} data-testid="handoff-other-ways">
                   Export
                 </button>

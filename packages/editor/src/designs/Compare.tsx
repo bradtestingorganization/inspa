@@ -261,7 +261,8 @@ function Side({ slug, onPick, onClose, children }: { slug: string; onPick: (slug
   const open = () => {
     if (slug === list.open) return onClose();
     setOpening(true);
-    cmd?.open(slug).catch((e: unknown) => {
+    // The canvas loads again on it, or it opens in a tab of its own and this window closes.
+    cmd?.open(slug).then(onClose, (e: unknown) => {
       setOpening(false);
       toast(why(e, "That design didn't open"));
     });

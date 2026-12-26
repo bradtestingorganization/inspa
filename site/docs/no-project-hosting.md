@@ -8,5 +8,5 @@ To show someone your work:
 
 - **Create a pull request.** It has pictures of before and after. See [export](export.html).
 - **Let them open it.** Anyone with inspa can run `inspa open` with the pull request's address, and get the real thing on their own computer.
-- **Send a picture.** Export has one of each page.
+- **Send images.** Export saves any page as an image.
 - **Host it like any other app,** where your team already does.

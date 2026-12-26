@@ -182,20 +182,32 @@ export interface SavedExport {
   path?: string;
 }
 
-export interface ExportPicture {
-  /** The file's name, before its size. */
+/** One image: a page, or one element of it (`src`, `usage`), as the canvas shows it. */
+export interface ExportImage {
+  /** What it is of; its file is named after it. */
   name: string;
   route: string;
   width: number;
   height: number;
-  element?: { src: string; usage?: string };
-  scale: 1 | 2;
+  src?: string;
+  usage?: string;
+  /** The theme its page is put into: its own, else the one picked for the whole app. */
+  theme?: "light" | "dark";
+  /** Its pinned state, as the frame has it. */
+  recipe?: unknown;
+}
+
+export interface ExportImages {
+  images: ExportImage[];
+  scale: 1 | 2 | 3;
+  type: "png" | "jpg" | "webp";
 }
 
 /** Each rejects with a sentence. */
 export interface ExportCommands {
   info: () => Promise<ExportInfo>;
-  picture: (p: ExportPicture) => Promise<SavedExport>;
+  /** One is saved as it is; several as a zip, or in the desktop app as a folder. */
+  images: (p: ExportImages) => Promise<SavedExport>;
   patch: () => Promise<SavedExport>;
   zip: () => Promise<SavedExport>;
   /** The code in a new folder inside `into`. */

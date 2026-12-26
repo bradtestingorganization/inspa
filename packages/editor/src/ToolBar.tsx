@@ -2,13 +2,14 @@
  * The bottom tool bar: Move (V), Edit (E), Comment (C) and Draw (D), centred in the canvas the side panels leave. One
  * tool is in hand (`toolOf`): Move picks and moves pages, and uses the open page like the real app; Edit picks what is
  * on a page; Comment pins a note on what you click; Draw sketches over everything, with its shapes in a strip above. Pages and Data beside them open a list and a
- * window.
+ * window. They are icons, named by their tooltips. While Edit is in hand, Your edits stands over the bar.
  *
  * A role that can't edit has no Edit or Draw, and a host that can't add a comment has no Comment (never shown
  * disabled). Space held is the hand: the tool in use shows it until Space is let go.
  */
 import { useEffect, useState, type ReactElement } from "react";
 import { isTextField } from "./keys.js";
+import { YourEdits } from "./inspector/YourEdits.js";
 import { SampleButton } from "./frames/SampleChip.js";
 import { PickBar } from "./frames/PickBar.js";
 import { can } from "./people/roles.js";
@@ -107,12 +108,14 @@ export function ToolBar({ snapshots }: { snapshots?: SnapshotSource }) {
     <div className="ed-tools" data-testid="editor-tools" data-tool={tool} data-hidden={hidden ? "" : undefined} inert={hidden}>
       {drawing && <DrawStrip />}
       <PickBar />
+      <YourEdits />
       <div className="ed-tools-row" role="toolbar" aria-label="Tools" data-testid="composer-tools">
         {shown.map((t) => (
           <button
             key={t.id}
             type="button"
             className="ed-tool"
+            aria-label={t.label}
             aria-pressed={t.id === tool}
             aria-keyshortcuts={t.key}
             {...tip(t.label, t.key)}
@@ -123,7 +126,6 @@ export function ToolBar({ snapshots }: { snapshots?: SnapshotSource }) {
             <svg viewBox="0 0 16 16" aria-hidden="true">
               {GLYPH[t.id === tool && hand ? "hand" : t.id]}
             </svg>
-            {t.label}
           </button>
         ))}
         <i aria-hidden="true" />

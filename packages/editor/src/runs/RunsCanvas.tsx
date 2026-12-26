@@ -1,7 +1,7 @@
 /**
  * Coordinates all canvas-side visuals for runs (V3-09 Runs):
  * - `[data-testid="editing-live"]`: soft spark aura on edited frames (3.2 s while working, 6 s dimmed while waiting),
- *   draining (scale 1 → .985, opacity 1 → 0 over 320 ms) when landed, stopped, or failed.
+ *   draining (opacity 1 → 0 over 320 ms) when landed, stopped, or failed.
  * - `[data-testid="agent-tag"]`: pill(s) inside the frame's bottom-left.
  * - `[data-testid="run-skeleton"]`: spark-tinted shimmer over the element(s) being rewritten.
  * - Landing snapshot hold (`FrameBody` `editor-frame-hold`): holds the pre-landing snapshot over the iframe until new

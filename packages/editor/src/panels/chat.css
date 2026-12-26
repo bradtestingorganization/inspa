@@ -12,6 +12,19 @@
 }
 .ed-chat b { color: var(--ink); font-weight: var(--fw-semibold); }
 .ed-chat p { margin: 0; }
+/* A new chat's invitation, in the middle of the panel. */
+.ed-chat-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: auto 0; padding: 12px 6px; text-align: center; text-wrap: balance; }
+.ed-chat-empty > b { font-size: var(--fs-heading); line-height: 22px; }
+.ed-chat-empty > p { max-width: 260px; }
+.ed-chat-empty > .ed-chat-try { align-items: center; margin-top: 10px; }
+.ed-rail .ed-chat-empty .ed-chat-s { text-align: center; }
+/* What messages are about, over the message box, pointing down at it. */
+.ed-chat-about { position: relative; display: flex; flex: none; align-items: center; gap: 6px; margin: 0 10px 10px; padding: 6px 6px 6px 12px; border-radius: var(--r-3); background: var(--sel-soft); color: var(--ink); font: var(--fw-regular) var(--fs-small) / 18px var(--sans); animation: k-fade var(--dur-fade) linear; }
+.ed-chat-about::after { content: ""; position: absolute; left: 20px; top: 100%; width: 12px; height: 6px; background: inherit; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.ed-chat-about > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ed-chat-about b { font-weight: var(--fw-semibold); }
+.ed-rail .ed-chat-about .v-ib { flex: none; width: 24px; height: 24px; min-height: 0; }
+.ed-chat-about .v-ib > svg { width: 14px; height: 14px; }
 /* Said only when a chat takes long enough to wonder about. */
 .ed-chat .ed-chat-opening { color: var(--muted); animation: ed-chat-opening 0s 600ms both; }
 @keyframes ed-chat-opening { from { visibility: hidden; } to { visibility: visible; } }

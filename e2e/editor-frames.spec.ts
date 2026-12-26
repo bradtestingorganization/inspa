@@ -212,12 +212,12 @@ test("a one-step flick out of the header still moves the frame, and a later hove
   const moved = await place();
   expect(moved).toEqual({ left: `${flicked.x}px`, top: `${flicked.y}px`, moving: false });
 
-  // No listener is left behind: a hover with no button held, then a click, move nothing and save nothing.
+  // No listener is left behind: a hover with no button held, then a click (short of the Focus button), move and save nothing.
   h = await box(head);
   await page.mouse.move(h.x + 20, h.y + 11);
   await page.mouse.move(h.x + h.width - 10, h.y + 14, { steps: 6 });
   expect(await place()).toEqual(moved);
-  await page.mouse.click(h.x + h.width - 10, h.y + 11);
+  await page.mouse.click(h.x + h.width - 40, h.y + 11);
   expect(await place()).toEqual(moved);
   await page.waitForTimeout(300);
   expect(savedScreen("s2")).toMatchObject({ x: flicked.x, y: flicked.y });

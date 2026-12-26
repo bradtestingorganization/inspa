@@ -20,6 +20,9 @@ import { PngImageSchema } from "./shapes.js";
 /** The user's folder, wherever a slug is asked for. No design gets this slug. */
 export const ORIGINAL_APP = "original";
 
+/** Says which of Inspa's tabs a request comes from: each has its own design open. */
+export const TAB_HEADER = "x-inspa-tab";
+
 const Slug = z.string().min(1).max(100);
 const Name = z.string().trim().min(1).max(120);
 const Page = z.string().startsWith("/").max(500);
@@ -93,9 +96,16 @@ export const openDesignCommand = defineCommand({
   group: "designs",
   method: "POST",
   path: "/api/designs/open",
-  summary: "Start a design (or `original`) and point every other route at it. Answers once its app serves.",
+  summary: "Start a design (or `original`) and point every other route at it, for the tab that asks. Answers once its app serves.",
   /** `ifNone`: only when nothing is open yet; the answer says what is. */
-  request: OneDesign.extend({ ifNone: z.boolean().optional() }),
+  request: OneDesign.extend({
+    ifNone: z.boolean().optional(),
+    /** The tab it opens in, when that is not the one that asks. */
+    tab: z
+      .string()
+      .regex(/^[\w-]{1,64}$/)
+      .optional(),
+  }),
   response: z.object({ ok: z.literal(true), open: z.string(), url: z.string() }),
 });
 

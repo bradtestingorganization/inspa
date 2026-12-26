@@ -141,6 +141,8 @@ export const SHORTCUT_GROUPS: ReadonlyArray<{
       { label: "Frames · Library · Chat · History · Context", keys: ["⌘1", "to", "⌘5"] },
       { label: "History", keys: ["⇧H"] },
       { label: "Next part of the window", keys: ["F6"] },
+      { label: "Next tab · Previous tab", keys: ["⌃⇥", "⌃⇧⇥"] },
+      { label: "Close tab", keys: ["⌘W"] },
       { label: "Home · Settings", keys: ["⌘⇧H", "⌘,"] },
       { label: "All shortcuts", keys: ["?"] },
     ],

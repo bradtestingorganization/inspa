@@ -308,6 +308,7 @@
 
 /* SH-16, V3-05: Share is a fill button. */
 .ed-isl .ed-tb { font-weight: var(--fw-medium); border-radius: var(--r-3); }
+[data-in-tab] .ed-home { display: none; }
 .ed-isl .ed-tb:is(.ed-home, .ed-tb-icon, .ed-project) { color: var(--ink-2); }
 .ed-tb-icon { width: 32px; padding: 0; justify-content: center; }
 .ed-tb-icon svg { width: 16px; height: 16px; }
@@ -980,8 +981,6 @@ div.ed-frame-note { display: block; max-width: calc(100% * var(--k-zoom, 1) - 16
 .ed:has(.ed-section-note, .ed-build-banner, .ed-chrome-notice) .ed-pages-bar { top: 72px; }
 /* ...and further under the Record a flow bar. */
 .ed-canvas:has(> .ed-record) > .ed-pages-bar { top: 100px; }
-/* While you edit, the changes bar has this place. */
-.ed:has(.ed-edits) .ed-pages-bar { display: none; }
 .ed-record-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--danger); }
 /* Play (FR-14): the flow full-window, the step's screen live under a thin bar. */
 .ed-play { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; background: var(--paper); animation: k-fade var(--dur-fade) var(--ease-fade) both; }

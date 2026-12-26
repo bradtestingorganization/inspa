@@ -71,7 +71,8 @@ import { escStep, pressTarget } from "./mode.js";
 import { COMPONENT_DROP_SIZE, registerSceneDrop } from "./sceneDrop.js";
 import { createPanelCamera } from "../panels/flights.js";
 import { createHostStore } from "./hostStore.js";
-import { attach, drawings } from "./message.js";
+import { drawnScreens, isDrawnScreen, sceneAlone } from "./alone.js";
+import { attach, attachAlone, drawings } from "./message.js";
 import { DRAWING_MADE_EVENT, redrawOps, type MadeDrawing } from "./redraw.js";
 import { SceneView, setProjectComponentSrc } from "./SceneView.js";
 import { TextEdit } from "./TextEdit.js";
@@ -185,18 +186,34 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   const tool = useView((s) => s.draw);
   const selection = useView((s) => s.drawSelection);
   const { doc } = canvasScene();
+  const docApi = useDocApi();
   const store = useMemo(() => {
     const s = createHostStore();
     s.load(readScene(doc));
     return s;
   }, [doc]);
+  // One page or drawn screen open alone: only what shows there is drawn, and can be picked (alone.ts).
+  const alone = useView((s) => s.focusedFrame);
+  const drawingNow = useView((s) => s.draw !== null || s.drawSelection.length > 0);
+  const opened = useRef<{ id: string; before: ReadonlySet<string> } | null>(null);
+  /** The drawing as the canvas shows it now. */
+  const seen = useCallback((): Scene => {
+    const scene = readScene(doc);
+    const { focusedFrame: id, draw, drawSelection } = view.getState();
+    if (!id) {
+      opened.current = null;
+      return scene;
+    }
+    if (opened.current?.id !== id) opened.current = { id, before: new Set(scene.children[""]) };
+    const page = docApi.getState().frames.find((f) => f.id === id);
+    return sceneAlone(scene, { id, page, drawing: draw !== null || drawSelection.length > 0, before: opened.current.before });
+  }, [doc, view, docApi]);
   const [worldEl, setWorldEl] = useState<HTMLElement | null>(null);
   const [live, setLive] = useState<{ g: Gesture; step: Step; scene: Scene } | null>(null);
   /** The words being typed: `fresh` ones are not in the drawing yet, so typing them is one step of Undo. */
   const [editing, setEditing] = useState<{ layer: Extract<Layer, { kind: "text" | "note" }>; fresh: boolean } | null>(null);
   const [hover, setHover] = useState<string | null>(null);
-  const [layers, setLayers] = useState(() => readScene(doc));
-  const docApi = useDocApi();
+  const [layers, setLayers] = useState(seen);
   /** The pointer over the canvas, in window px: what is pasted goes there. */
   const pointer = useRef<Pt | null>(null);
   const nudged = useRef<{ at: number; ids: string } | null>(null);
@@ -222,22 +239,29 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
 
   useEffect(() => {
     const sync = () => {
-      const scene = readScene(doc);
+      const scene = seen();
       if (!dragRef.current) store.load(scene);
       setLayers(scene);
     };
     doc.on("afterTransaction", sync);
     sync();
     return () => doc.off("afterTransaction", sync);
-  }, [doc, store]);
+  }, [doc, store, seen, alone, drawingNow]);
+
+  // A drawn screen open alone is the one you are in: a click picks what is on it.
+  useEffect(() => {
+    const screen = alone && drawnScreens().some((s) => s.id === alone) ? alone : null;
+    setScope(screen);
+    return screen ? attachAlone(screen) : undefined;
+  }, [alone]);
 
   // A layer whose words are being typed shows in the field instead.
   useEffect(() => {
     const l = editing && !editing.fresh ? layers.layers[editing.layer.id] : undefined;
     if (!l) return;
     store.load({ ...layers, layers: { ...layers.layers, [l.id]: { ...l, hidden: true } } });
-    return () => store.load(readScene(doc));
-  }, [editing, layers, store, doc]);
+    return () => store.load(seen());
+  }, [editing, layers, store, seen]);
 
   // The picked layers outlined in the renderer, and kept to what is still there after an undo.
   useEffect(() => {
@@ -344,10 +368,14 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       if (!ids.length) return;
       write(ops);
       const scene = readScene(doc);
+      // The screen it was made from is open alone: the new one opens in its place, which also puts it in the message.
+      const open = view.getState().focusedFrame;
+      const screen = open && from.includes(open) ? ids.find((id) => isDrawnScreen(scene.layers[id])) : undefined;
+      if (screen) return view.getState().focusDrawing(screen);
       attach(scene, ids);
       const el = root.current;
       // With one page open alone, it stays open: the drawing is there on the way out.
-      if (!el || view.getState().focusedFrame) return;
+      if (!el || open) return;
       select(ids);
       const shown = [...from.filter((id) => scene.layers[id]), ...ids];
       const { zoom } = view.getState().camera;
@@ -473,6 +501,9 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         item("back", "Send to back", { z: "back" }),
         ...(picked.length > 1 ? [item("group", "Group", "group", { group: true })] : []),
         ...(picked.some(isGroup) ? [item("ungroup", "Ungroup", "ungroup", { group: picked.length < 2 })] : []),
+        ...(picked.length === 1 && isDrawnScreen(picked[0])
+          ? [{ id: "focus", label: "Focus", group: true, run: () => view.getState().focusDrawing(picked[0]!.id) }]
+          : []),
         item("lock", picked.every((l) => l.locked) ? "Unlock" : "Lock", { flag: "locked" }, { group: true }),
         item("hide", "Hide", { flag: "hidden" }),
         {
@@ -503,12 +534,12 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       registerSceneDrop({
         frameUnder: (x, y) => {
           const r = root.current?.getBoundingClientRect();
-          return !!r && frameAt(readScene(doc), toCanvas(view.getState().camera, x - r.left, y - r.top)) !== null;
+          return !!r && frameAt(seen(), toCanvas(view.getState().camera, x - r.left, y - r.top)) !== null;
         },
         put: (c, x, y) => {
           const r = root.current?.getBoundingClientRect();
           if (!r || !editable) return;
-          const scene = readScene(doc);
+          const scene = seen();
           const p = toCanvas(view.getState().camera, x - r.left, y - r.top);
           const parent = frameAt(scene, p);
           const o = parent ? absOrigin(scene, parent) : { x: 0, y: 0 };
@@ -518,7 +549,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
           select([id]);
         },
       }),
-    [root, view, doc, editable, run, select],
+    [root, view, seen, editable, run, select],
   );
 
   // Select mode and draw mode share one dispatcher on the canvas root, in the capture phase, so the canvas's own press (pan,
@@ -622,7 +653,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       if (!dragRef.current) return;
       dragRef.current = null;
       setLive(null);
-      store.load(readScene(doc));
+      store.load(seen());
       store.select(selRef.current.map((r) => r.id));
     };
     cancelRef.current = cancel;
@@ -677,7 +708,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
           view.getState().endGesture();
           return;
         }
-        if (!made) return store.load(readScene(doc));
+        if (!made) return store.load(seen());
         write(ops);
         attach(readScene(doc), [made.id]);
         // A one-shot tool is done and what it made is picked; the pens and a locked tool stay, with nothing in their way.
@@ -686,8 +717,12 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         return;
       }
       if (ops.length) write(ops);
-      else store.load(readScene(doc));
+      else store.load(seen());
       if (step?.made) select(step.made);
+    };
+    const pagesHere = () => {
+      const id = view.getState().focusedFrame;
+      return docApi.getState().frames.filter((f) => !id || f.id === id);
     };
     /** What a drag of `ids` snaps to: what is beside them on screen, and the drawn screen they are in. */
     const snapsOf = (scene: Scene, parentId: string | null, ids: readonly string[], pages: boolean) => {
@@ -696,17 +731,19 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         const l = scene.layers[id];
         return !l || l.hidden || "points" in l || ids.includes(id) ? [] : [{ ...absOrigin(scene, id), w: l.box.w, h: l.box.h }];
       });
-      const others = onScreen([...sibs, ...(pages && !parentId ? docApi.getState().frames.map(({ x, y, w, h }) => ({ x, y, w, h })) : [])], seen);
+      const others = onScreen([...sibs, ...(pages && !parentId ? pagesHere().map(({ x, y, w, h }) => ({ x, y, w, h })) : [])], seen);
       const l = parentId ? scene.layers[parentId] : undefined;
       return { others, ...(l ? { parent: { ...absOrigin(scene, l.id), w: l.box.w, h: l.box.h } } : {}) };
     };
     /** By geometry: a line where it runs, an empty shape by its outline when there is a page behind it. */
     const layerAt = (e: { clientX: number; clientY: number; target: EventTarget | null }): string | undefined => {
-      const scene = readScene(doc);
+      const scene = seen();
       const p = at(e);
       const pad = 8 / zoom();
       const page = !!(e.target as Element | null)?.closest?.("[data-frame]");
-      return hitTest(scene, p, null, { x: 0, y: 0 }, pad, true, true) ?? (page ? undefined : (hitTest(scene, p, null, { x: 0, y: 0 }, pad, true) ?? undefined));
+      const hit = hitTest(scene, p, null, { x: 0, y: 0 }, pad, true, true) ?? (page ? null : hitTest(scene, p, null, { x: 0, y: 0 }, pad, true));
+      // The drawn screen open alone is the ground here, as a page is: nothing picks it or drags it out of view.
+      return hit === null || hit === view.getState().focusedFrame ? undefined : hit;
     };
     /** The picked empty shape or group the point is in: it can be dragged by its inside too. */
     const pickedAt = (scene: Scene, p: Pt): string | undefined =>
@@ -731,7 +768,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       if (e.button !== 0 || el.dataset.space !== undefined) return;
       // With a tool in hand a page's own bar is only something to draw over.
       const chrome = !!target.closest(CHROME) && !(toolRef.current && target.closest("[data-frame]"));
-      const scene = readScene(doc);
+      const scene = seen();
       const p = at(e);
       // A selection handle: resize or turn the picked layers, or move one end of a line.
       const handle = (target.closest("[data-draw-handle]") as HTMLElement | null)?.dataset.drawHandle;
@@ -760,7 +797,10 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         e.preventDefault();
         if (selRef.current.length) select([]);
         if (t === "eraser") {
-          begin(e, scene, eraseAt(scene, p, ERASER / zoom()), { on: true });
+          const g = eraseAt(scene, p, ERASER / zoom());
+          // The drawn screen open alone stays: only what is on it is rubbed out.
+          if (g.tap === view.getState().focusedFrame) g.tap = null;
+          begin(e, scene, g, { on: true });
         } else {
           const snaps = snapsOf(scene, t === "note" ? null : frameAt(scene, p), [], t === "frame");
           begin(e, scene, { kind: "draw", tool: t!, id: newLayerId(), a: p, path: [p], snaps }, isStroke(t!) ? { on: true } : {});
@@ -797,7 +837,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       if (!hit || toolRef.current !== null || editing) return;
       e.stopPropagation();
       e.preventDefault();
-      const scene = readScene(doc);
+      const scene = seen();
       const top = pickInScope(scene, hit, scopeRef.current, false);
       const l = scene.layers[top];
       if (l?.kind === "text" || l?.kind === "note") return setEditing({ layer: l, fresh: false });
@@ -829,7 +869,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         const { tool: hand } = view.getState();
         let id: string | null = null;
         if (over && !e.buttons && !dragRef.current && el.dataset.space === undefined) {
-          const scene = readScene(doc);
+          const scene = seen();
           if (t === "arrow" || t === "line") id = stickTo(scene, at(e), { x: Infinity, y: Infinity }, zoom());
           else if (t === null && hand !== "comment") {
             const hit = layerAt(e);
@@ -870,7 +910,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       offCamera();
       cancel();
     };
-  }, [root, view, doc, docApi, store, author, editable, editing, write, select]);
+  }, [root, view, doc, docApi, store, seen, author, editable, editing, write, select]);
 
   // The keys. A tool key (F N R O L ⇧L ⇧P T) enters draw mode with that tool (F keeps flying to a selected frame); V leaves it;
   // Q locks the tool; Esc is a ladder. Tool keys are ignored in a text field (the composer's too), while editing text and mid-gesture.
@@ -895,7 +935,11 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       // Esc: the composer's own first (a text field has it), then a menu, then the ladder.
       if (e.key === "Escape") {
         if (inUi || v.popover) return;
-        const step = escStep(v, { gesture: !!dragRef.current, scope: scopeRef.current, selection: v.drawSelection.length });
+        const step = escStep(v, {
+          gesture: !!dragRef.current,
+          scope: scopeRef.current === v.focusedFrame ? null : scopeRef.current,
+          selection: v.drawSelection.length,
+        });
         if (step === "none") return;
         eat();
         if (step === "gesture") cancelRef.current();
@@ -1040,7 +1084,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   if (!worldEl) return null;
   return createPortal(
     <div className="ed-draw" data-testid="editor-draw-layer" data-live={live ? live.g.kind : undefined}>
-      <SceneView store={store} />
+      <SceneView store={store} onExpand={view.getState().focusDrawing} />
       {outlined.map((id) => (
         <Outline key={id} scene={shown} id={id} />
       ))}

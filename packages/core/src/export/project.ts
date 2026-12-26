@@ -301,16 +301,24 @@ export async function exportFolder(root: string, into: string): Promise<string> 
   return dest;
 }
 
+/** `write` fills a folder; `use` gets it as a zip with one folder called `name` in it. Both are gone afterwards. */
+export async function zipOf<T>(name: string, write: (dir: string) => Promise<unknown>, use: (file: string) => Promise<T>): Promise<T> {
+  return inTemp(async (dir) => {
+    const inside = path.join(dir, "inside");
+    await mkdir(inside);
+    await write(inside);
+    const file = path.join(dir, "out.zip");
+    await zipFolder(inside, name, file);
+    return use(file);
+  });
+}
+
 /** The project's code as a zip. `use` gets the file, which is gone afterwards. */
 export async function exportZip<T>(root: string, use: (file: string, name: string) => Promise<T>): Promise<T> {
   const { name } = await exportInfo(root);
-  return inTemp(async (dir) => {
-    const code = path.join(dir, "code");
-    await mkdir(code);
+  const write = async (code: string) => {
     await writeCode(root, code);
     await notEmpty(code);
-    const file = path.join(dir, "code.zip");
-    await zipFolder(code, name, file);
-    return use(file, `${name}.zip`);
-  });
+  };
+  return zipOf(name, write, (file) => use(file, `${name}.zip`));
 }

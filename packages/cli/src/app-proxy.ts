@@ -56,6 +56,7 @@ import {
   type ProxyHandle,
 } from "./proxy/index.js";
 import { isNextProject, noteRuntimeSession } from "@inspa/core";
+import { HOME_URL_ENV, launcherUrlOf } from "./launcher/reach.js";
 import { isStaticProject } from "./static/project.js";
 import { startStaticServer } from "./static/server.js";
 
@@ -264,6 +265,7 @@ export async function openApp(options: OpenAppOptions): Promise<OpenedApp> {
       onHeadersAdjusted,
       onRuntimeEditsOff,
       uiPort: () => uiPort,
+      homePort: Number(new URL(launcherUrlOf(process.env[HOME_URL_ENV]) ?? "http://x").port) || undefined,
       ...(options.ca ? { ca: options.ca } : {}),
       ...(onAppSignal ? { onAppSignal } : {}),
       ...(fixtureStore ? { fixtureStore } : {}),

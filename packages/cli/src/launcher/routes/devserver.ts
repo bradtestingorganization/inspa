@@ -136,12 +136,20 @@ export async function closeProject(launcher: LauncherContext, root: string): Pro
   entries.delete(root);
 }
 
-/** One project is open at a time: the others' editors and apps stop, except one whose agent is still working. */
+const TABS = "tabs";
+
+/** The projects that have a tab in Inspa's window (routes/home.ts): their editors and apps stay up. */
+export function setTabs(launcher: LauncherContext, roots: readonly string[]): void {
+  launcher.state.set(TABS, new Set(roots));
+}
+
+/** The projects without a tab stop when another one opens, except one whose agent is still working. */
 export async function closeOthers(launcher: LauncherContext, root: string): Promise<void> {
   const entries = entriesOf(launcher);
   const open = launcher.sessions.list();
+  const tabs = launcher.state.get(TABS) as ReadonlySet<string> | undefined;
   for (const other of new Set([...open.map((s) => s.root), ...entries.keys()])) {
-    if (other === root) continue;
+    if (other === root || tabs?.has(other)) continue;
     const url = open.find((s) => s.root === other)?.editorUrl;
     if (url && (await agentWorking(url))) continue;
     await closeProject(launcher, other);

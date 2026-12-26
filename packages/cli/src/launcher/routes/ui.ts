@@ -27,6 +27,8 @@ export const LAUNCHER_CSP = [
   // A video somebody picks on the page is looked at here before it is saved.
   "media-src 'self' blob:",
   "connect-src 'self' ws://127.0.0.1:* ws://localhost:*",
+  // The tabs: each open project's canvas, which its own server on this computer serves.
+  "frame-src http://127.0.0.1:* http://localhost:*",
   "object-src 'none'",
   "base-uri 'none'",
   "frame-ancestors 'none'",

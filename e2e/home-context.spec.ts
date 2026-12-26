@@ -6,7 +6,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { type FakeCloud, startFakeCloud } from "./fake-cloud.ts";
 import { makeDemoCopy, removeDir } from "./helpers";
-import { startLauncher, type E2eLauncher } from "./launcher-helpers.js";
+import { startLauncher, tabInFront, type E2eLauncher } from "./launcher-helpers.js";
 
 let launcher: E2eLauncher | undefined;
 let cloud: FakeCloud | undefined;
@@ -107,8 +107,22 @@ test("a project's context is added, read and kept in Inspa Cloud from Home", asy
   await dialog.getByRole("button", { name: "Done" }).click();
 
   await page.getByTestId("home-original").click();
-  await expect(page.getByTestId("editor-frame").first()).toBeVisible({ timeout: 180_000 });
-  await page.keyboard.press("ControlOrMeta+5");
-  await expect(page.getByTestId("context-item")).toHaveCount(2);
-  await expect(page.getByTestId("context-item").filter({ hasText: "Brief" })).toHaveAttribute("data-cloud", "same");
+  const editor = tabInFront(page).contentFrame();
+  await expect(editor.getByTestId("editor-frame").first()).toBeVisible({ timeout: 180_000 });
+  await editor.getByTestId("rail-context").click();
+  const pieces = editor.getByTestId("context-item");
+  await expect(pieces).toHaveCount(2);
+  await expect(pieces.filter({ hasText: "Brief" })).toHaveAttribute("data-cloud", "same");
+
+  // What is added on Home while the project stays open is there on the way back.
+  await page.getByTestId("tab-home").click();
+  await page.getByTestId("home-context").click();
+  await dialog.getByRole("button", { name: "Write a note" }).click();
+  await dialog.getByLabel("Name", { exact: true }).fill("Tone");
+  await dialog.getByLabel("Text", { exact: true }).fill("Friendly.");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(item("Tone")).toBeVisible();
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await page.getByTestId("tab").click();
+  await expect(pieces).toHaveCount(3);
 });

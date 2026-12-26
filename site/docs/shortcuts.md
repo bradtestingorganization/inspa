@@ -70,6 +70,8 @@ On Windows and Linux, [[⌘]] is [[Ctrl]] and [[⌥]] is [[Alt]].
 | Hide all panels | [[⌘\]] |
 | History | [[⇧H]] |
 | Next part of the window | [[F6]] |
+| Next tab, previous tab | [[⌃⇥]], [[⌃⇧⇥]] |
+| Close the tab | [[⌘W]] |
 | Home | [[⌘⇧H]] |
 | Settings | [[⌘,]] |
 | All shortcuts | [[?]] |

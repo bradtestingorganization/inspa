@@ -6,15 +6,7 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 
 /** The panels a test can ask for, by the name of what they hold. */
-export type PanelName =
-  | "Layers"
-  | "Components"
-  | "Library"
-  | "Pages"
-  | "Prompt"
-  | "Inspector"
-  | "History"
-  | "Notes";
+export type PanelName = "Layers" | "Components" | "Library" | "Pages" | "Prompt" | "Inspector" | "History" | "Notes";
 
 const TAB: Record<Exclude<PanelName, "Pages">, string> = {
   Layers: "Layers",

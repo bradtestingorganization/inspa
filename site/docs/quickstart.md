@@ -26,6 +26,8 @@ node ../inspa/packages/cli/bin/inspa.js
 
 inspa opens in your browser with your app first in the list. Open it. inspa starts your app with its own start command, or uses it as it is if it's already running, and lays its pages out on the canvas.
 
+Each project and design opens in a tab of its own at the top of the window, next to Home, so you can have two open and go back and forth.
+
 Opening a project changes none of its files.
 
 > No app at hand? Choose **New project** on the Home screen. It starts a real React app on your computer.
@@ -49,4 +51,4 @@ Send with [[⌘↵]] to get [three versions](versions.html) to choose from.
 
 ## 5. Get it out
 
-**Export**, at the top right, makes a pull request, a picture, a patch or a zip. To put the change in your app's own files, open the design's name at the top and choose **Put in app**. See [export and pull requests](export.html).
+**Export**, at the top right, makes a pull request, images, a patch file or a zip file. To put the change in your app's own files, open the design's name at the top and choose **Put in app**. See [export and pull requests](export.html).

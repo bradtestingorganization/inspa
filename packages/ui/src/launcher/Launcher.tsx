@@ -1,5 +1,6 @@
 /**
- * Home's page: the projects, the dialogs over them, and opening a project (the set-up steps it needs, then its canvas).
+ * Inspa's window: Home, the tabs beside it (Tabs.tsx), the dialogs over them, and opening a project (the set-up steps it
+ * needs, then its canvas in a tab).
  * Set-up steps come from `steps/`; the order of an open is open-project.ts.
  */
 import {
@@ -20,13 +21,16 @@ import { nativeFolderPicker } from "../shell/launcherLink.js";
 import { createLauncherApi, LauncherApiError, type LauncherApi } from "./api.js";
 import { folderName, LauncherContext, type LauncherContextValue } from "./context.js";
 import { canvasUrl, readHome, readPages, type HomeDesign, type HomeProject, type ProjectPages, type Target } from "./projects.js";
-import { Home } from "./Home.js";
+import { Home, HomeEnd } from "./Home.js";
 import { NewProject } from "./NewProject.js";
 import { openProject, type OpenProgress, type StepReport } from "./open-project.js";
 import { OpenRepo } from "./open-repo/index.js";
 import { Opening, type OpenFailure } from "./Opening.js";
 import { OpenPage } from "./OpenPage.js";
 import { ProjectContext } from "./ProjectContext.js";
+import type { TabTarget } from "../shell/tabLink.js";
+import { tabOn, tabUrl, useTabs, type Tab } from "./openTabs.js";
+import { TabsWindow } from "./Tabs.js";
 import { steps as foundSteps, type LauncherStep } from "./steps/index.js";
 
 /** The longest another open waits for the steps that were left to stop what they started. */
@@ -51,7 +55,7 @@ export interface LauncherProps {
   /** Default: every step in steps/. */
   steps?: readonly LauncherStep[];
   api?: LauncherApi;
-  /** Go to the project's canvas. Default: load it in this window. */
+  /** Go to the project's canvas. Default: a tab of this window. */
   navigate?: (url: string) => void;
   /** Default: the desktop app's dialog when there is one. */
   pickFolder?: (() => Promise<string | null>) | null;
@@ -74,12 +78,18 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
   const hiding = useRef(false);
   hiding.current = hidden;
   const target = useRef<Target>({});
+  const projectsNow = useRef(projects);
+  projectsNow.current = projects;
   // Each open gets a number; an older one that is still waiting sees it has been replaced and stops.
   const run = useRef(0);
   const onScreen = useRef(false);
   onScreen.current = shown !== null;
   // What the steps that were left are still stopping (`settle`).
   const pendingStops = useRef(new Set<Promise<void>>());
+
+  const { state: tabs, dispatch, closeOf, newId } = useTabs(api);
+  const tabsNow = useRef(tabs);
+  tabsNow.current = tabs;
 
   const loads = useRef(0);
   const load = useCallback(async () => {
@@ -156,6 +166,9 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
         const none: ProjectPages = { stack: [], pages: [] };
         const reading = readPages(api, path).catch(() => none);
         void reading.then((r) => live() && setPages(r));
+        const tab = newId();
+        let root = path;
+        let slug: string | null = null;
         const result = await openProject(path, {
           // On an address (#1423) the app already runs: no step starts one. Most apps run without all their settings:
           // those are asked for only once the app has stopped for want of one.
@@ -178,7 +191,11 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
           open: async () => {
             const session = await api.open(path, opts?.url, opts?.app);
             const { design } = target.current;
-            if (design !== undefined) await api.post("/api/launcher/home/design", { path: session.root ?? path, ...(design === null ? {} : { slug: design }) });
+            root = session.root ?? path;
+            if (design !== undefined)
+              slug =
+                (await api.post<{ slug?: string }>("/api/launcher/home/design", { path: root, tab, ...(design === null ? {} : { slug: design }) })).slug ??
+                design;
             return session;
           },
         });
@@ -191,19 +208,52 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
           close();
           return void load();
         }
-        (navigate ?? ((url: string) => window.location.assign(url)))(canvasUrl(result.editorUrl, target.current));
+        const url = canvasUrl(result.editorUrl, target.current);
+        if (navigate) return navigate(url);
+        const known = projectsNow.current?.find((p) => p.path === root);
+        close();
+        dispatch({
+          do: "open",
+          tab: {
+            id: tab,
+            root,
+            url: tabUrl(url, tab),
+            project: known?.name ?? folderName(root),
+            slug,
+            name: known?.designs.find((d) => d.slug === slug)?.name ?? null,
+          },
+        });
+        void load();
       })();
     },
-    [api, navigate, steps, settled, close, load],
+    [api, navigate, steps, settled, close, load, dispatch, newId],
   );
   /** An open the person asked for, unlike a step's. */
   const start = useCallback(
     (path: string, to: Target = {}) => {
+      // A design that has a tab is one press away.
+      const there = to.design === null ? undefined : tabOn(tabsNow.current, path, to.design);
+      if (there && !to.page) {
+        setOver(null);
+        return dispatch({ do: "show", id: there.id });
+      }
+      if (there) {
+        setOver(null);
+        return dispatch({ do: "go", id: there.id, url: canvasUrl(tabUrl(new URL("/", there.url).toString(), there.id), to) });
+      }
       target.current = to;
       open(path);
     },
-    [open],
+    [open, dispatch],
   );
+  const go = (from: Tab, to: TabTarget) => {
+    if (to.to === "home") return dispatch({ do: "show", id: null });
+    if (to.to === "project") return to.folder ? start(to.folder) : void openFolder();
+    const there = tabOn(tabs, from.root, to.slug);
+    if (there) return dispatch({ do: "show", id: there.id });
+    const url = tabUrl(new URL("/", from.url).toString(), to.tab);
+    dispatch({ do: "open", tab: { id: to.tab, root: from.root, url, project: from.project, slug: to.slug, name: to.name || null } });
+  };
 
   // An address with ?open=<folder> opens that project. Only once: coming back to Home shows Home.
   const arrived = useRef(false);
@@ -216,6 +266,19 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
     window.history.replaceState(null, "", window.location.pathname);
     start(folder);
   }, [load, start]);
+
+  // Tabs kept over a reload of the window: a project that stopped meanwhile has nothing to show.
+  const looked = useRef(false);
+  useEffect(() => {
+    if (!projects || looked.current) return;
+    looked.current = true;
+    for (const p of projects) if (!p.running) closeOf(p.path);
+  }, [projects, closeOf]);
+  // Home shows the designs as the tabs left them.
+  const atHome = tabs.active === null;
+  useEffect(() => {
+    if (atHome && looked.current) void load();
+  }, [atHome, load]);
 
   // Back from a canvas: Home as it is now, not the "Opening" it was left on.
   useEffect(() => {
@@ -266,7 +329,10 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
   /** Its canvas and app stop; the project stays on Home. */
   const closeApp = async (p: HomeProject, opener: HTMLElement | null) => {
     const go = (stop: boolean) => api.post("/api/launcher/home/close", { path: p.path, ...(stop ? { stop } : {}) });
-    const done = () => void toast(`Closed ${p.name}`);
+    const done = () => {
+      closeOf(p.path);
+      toast(`Closed ${p.name}`);
+    };
     setClosing((all) => [...all, p.path]);
     await go(false).then(done, async (e: unknown) => {
       if (!(e instanceof LauncherApiError) || e.status !== 409) return failed(e);
@@ -297,14 +363,20 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
     });
     if (!ok) return;
     setDeleting((all) => [...all, p.path]);
-    await api.post("/api/launcher/home/trash", { path: p.path }).then(() => void toast(`Moved ${folderName(p.path)} to the ${TRASH}`), failed);
+    await api.post("/api/launcher/home/trash", { path: p.path }).then(() => {
+      closeOf(p.path);
+      toast(`Moved ${folderName(p.path)} to the ${TRASH}`);
+    }, failed);
     await load();
     setDeleting(without(p.path));
   };
   const deleteDesign = async (p: HomeProject, d: HomeDesign, opener: HTMLElement | null) => {
     if (!(await confirm({ title: `Delete ${d.name}?`, body: deleteWords(d, false), action: "Delete design", danger: true, opener }))) return;
     const go = (stop: boolean) => api.post("/api/launcher/home/design/delete", { path: p.path, slug: d.slug, ...(stop ? { stop } : {}) });
-    const done = () => void toast(`Deleted ${d.name}`);
+    const done = () => {
+      closeOf(p.path, d.slug);
+      toast(`Deleted ${d.name}`);
+    };
     setDeleting((all) => [...all, p.path]);
     await go(false).then(done, async (e: unknown) => {
       if (!(e instanceof LauncherApiError) || e.status !== 409) return failed(e);
@@ -329,29 +401,29 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
   return (
     <LauncherContext.Provider value={value}>
       <div data-testid="launcher">
-        <Home
-          api={api}
-          projects={projects}
-          error={error}
-          opening={opening}
-          onOpen={(p, to) => start(p.path, to)}
-          onShowOpening={() => setHidden(false)}
-          onOpenPage={(page) => setOver({ page })}
-          onContext={(context) => setOver({ context })}
-          deleting={deleting}
-          closing={closing}
-          onClose={(p, opener) => void closeApp(p, opener)}
-          onForget={(p) => void forget(p)}
-          onTrash={(p, opener) => void trash(p, opener)}
-          onDeleteDesign={(p, d, opener) => void deleteDesign(p, d, opener)}
-          onRetry={() => void load()}
-          onClone={() => setOver("clone")}
-          onNew={() => setOver("new")}
-          onOpenFolder={() => void openFolder()}
-          onSettings={() => setOver("settings")}
-          onHelp={() => setOver("help")}
-          onSignIn={used && used.state !== "ready" ? () => setOver("sign-in") : null}
-        />
+        <TabsWindow state={tabs} dispatch={dispatch} onGo={go} end={<HomeEnd onHelp={() => setOver("help")} onSettings={() => setOver("settings")} />}>
+          <Home
+            api={api}
+            projects={projects}
+            error={error}
+            opening={opening}
+            onOpen={(p, to) => start(p.path, to)}
+            onShowOpening={() => setHidden(false)}
+            onOpenPage={(page) => setOver({ page })}
+            onContext={(context) => setOver({ context })}
+            deleting={deleting}
+            closing={closing}
+            onClose={(p, opener) => void closeApp(p, opener)}
+            onForget={(p) => void forget(p)}
+            onTrash={(p, opener) => void trash(p, opener)}
+            onDeleteDesign={(p, d, opener) => void deleteDesign(p, d, opener)}
+            onRetry={() => void load()}
+            onClone={() => setOver("clone")}
+            onNew={() => setOver("new")}
+            onOpenFolder={() => void openFolder()}
+            onSignIn={used && used.state !== "ready" ? () => setOver("sign-in") : null}
+          />
+        </TabsWindow>
         {over === "clone" ? (
           <Dialog label="Clone from GitHub" top={120} width={600} testId="clone" onClose={home}>
             <h2>Clone from GitHub</h2>

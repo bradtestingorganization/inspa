@@ -69,6 +69,7 @@ import { CanvasDraw, refOf } from "./scene/CanvasDraw.js";
 import { addDraftAt, draftBeside, draftSize, pasteTextAt, registerDraftAdder, topLevelBoxes, withDrawings } from "./scene/canvasMenu.js";
 import { can } from "./people/roles.js";
 import { useRole } from "./people/useRole.js";
+import { drawnScreens, useDrawnScreens } from "./scene/alone.js";
 import { canvasBox } from "./scene/arrange.js";
 import { layersIn } from "./scene/draw.js";
 import { canvasScene } from "./scene/canvasScene.js";
@@ -350,6 +351,9 @@ export function Canvas({ snapshots, runs }: { snapshots?: SnapshotSource; runs?:
   );
 }
 
+/** Where the page, or drawn screen, that is open alone stands on the canvas. */
+const openBox = (id: string, frames: readonly Frame[]) => frames.find((f) => f.id === id) ?? drawnScreens().find((s) => s.id === id);
+
 /**
  * One page open alone (`focusedFrame`): the camera fits it under its bar, again when another page opens in its place or
  * its size changes (useSafeAreaCamera does when a panel does), and goes back to where it was when all pages show again.
@@ -362,10 +366,12 @@ function useOpenPage(
   touched: React.RefObject<boolean>,
 ) {
   const id = useView((s) => s.focusedFrame);
-  const size = useDoc((s) => {
+  const pageSize = useDoc((s) => {
     const f = id ? s.frames.find((x) => x.id === id) : undefined;
     return f ? `${f.w}x${f.h}` : null;
   });
+  const drawn = useDrawnScreens().find((s) => s.id === id);
+  const size = pageSize ?? (drawn ? `${drawn.w}x${drawn.h}` : null);
   const back = useRef<{ camera: Camera; safe: Insets } | null>(null);
   useEffect(() => {
     if (!id) {
@@ -383,7 +389,7 @@ function useOpenPage(
     // The page was taken off the canvas: all pages again.
     if (!size) return view.getState().focusFrame(null);
     const canvas = root.current;
-    const page = frames.current.find((f) => f.id === id);
+    const page = openBox(id, frames.current);
     if (!canvas || !page) return;
     touched.current = true;
     back.current ??= { camera: view.getState().camera, safe: canvasSafeArea(canvas) };
@@ -535,7 +541,7 @@ function useSafeAreaCamera(
       if (!prev || !view.getState().placed) return;
       const { focusedFrame } = view.getState();
       if (focusedFrame) {
-        const page = framesRef.current.find((f) => f.id === focusedFrame);
+        const page = openBox(focusedFrame, framesRef.current);
         if (page && !hidden && (resized || Math.abs(s.left - prev.left) > 0.5 || Math.abs(s.right - prev.right) > 0.5))
           motion.glideTo(openPageCamera(el, page), "glide", { kind: "focus" });
         return;

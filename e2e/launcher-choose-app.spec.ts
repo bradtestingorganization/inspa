@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { isWindows, removeDir } from "./helpers.js";
-import { openFolder, startLauncher, type E2eLauncher } from "./launcher-helpers.js";
+import { openFolder, startLauncher, toCanvas, type E2eLauncher } from "./launcher-helpers.js";
 
 let launcher: E2eLauncher | undefined;
 let url = "";
@@ -121,7 +121,7 @@ const remembered = (): Record<string, string> => {
 async function reachEditor(page: Page): Promise<string> {
   const alert = page.getByTestId("launcher-error");
   await Promise.race([
-    page.waitForURL((to) => to.origin !== new URL(url).origin, { timeout: 150_000, waitUntil: "commit" }),
+    toCanvas(page, 150_000),
     alert.waitFor({ timeout: 150_000 }).then(
       async () => Promise.reject(new Error(`The launcher could not open the project: ${await alert.textContent()}`)),
       () => new Promise<never>(() => {}), // no alert: the navigation decides
@@ -189,7 +189,7 @@ test("a folder with two apps asks which one; the choice is remembered, reopens f
   // 4. Back on Home: the project is the app's folder, and one click reopens it without asking.
   await page.goto(url);
   await expect(page.getByTestId("home-project")).toHaveCount(1);
-  await expect(page.getByTitle(web)).toBeVisible();
+  await expect(page.getByTestId("home-project").getByTitle(web)).toBeVisible();
   await page.getByTestId("home-original").click();
   expect(await reachEditor(page)).toBe(webEditor);
   expect((await servers()).map((s) => s.path)).toEqual([web]);
@@ -274,7 +274,7 @@ test("a workspace whose own folder is an app: the folder itself opens to its edi
   await page.goto(url);
   await expect(page.getByTestId("home-project").first().getByTitle(site)).toBeVisible();
   await page.getByTestId("home-original").first().click();
-  await page.waitForURL((to) => to.origin !== new URL(url).origin, { timeout: 60_000, waitUntil: "commit" });
+  await toCanvas(page, 60_000);
   expect(new URL(page.url()).origin).toBe(editor);
   expect((await servers()).filter((s) => s.path.startsWith(site)).map((s) => s.path)).toEqual([site]);
 });
@@ -365,7 +365,7 @@ fs.writeFileSync("node_modules/react/package.json", JSON.stringify({ name: "reac
   await page.keyboard.press("Enter");
 
   // The app starts in the chosen app's folder and its editor opens; the setting was written there and nowhere else.
-  await page.waitForURL((to) => to.origin !== new URL(own.url).origin, { timeout: 150_000, waitUntil: "commit" });
+  await toCanvas(page, 150_000);
   expect(envFiles()).toEqual([web]);
   expect(readFileSync(join(web, ".env.local"), "utf8")).toContain("API_URL=http://localhost:1");
   expect(existsSync(join(web, "port.txt"))).toBe(true);

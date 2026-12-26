@@ -91,7 +91,7 @@ export interface MenuContext {
   draft?: boolean;
   /** The frame has a live page to copy, open or reload (a draft frame has none). */
   live: boolean;
-  /** The host can save a picture of a page (the Save a picture row shows). */
+  /** The host can save pages as images (the Export as image row shows). */
   picture?: boolean;
   /** The person can comment and the host keeps comments (the Comment row shows). */
   comment?: boolean;
@@ -131,7 +131,7 @@ const ROWS: readonly Row[] = [
   { id: "openInChrome", label: "Check in Chrome", sep: true, page: true },
   { id: "shareLink", label: "Share link…" },
   { id: "copyUrl", label: "Copy URL", pro: true, page: true },
-  { id: "picture", label: "Save a picture", page: true },
+  { id: "picture", label: "Export as image…", page: true },
   { id: "compareWithMain", label: "Compare with main", pro: true, page: true },
   // Comments are made from the object: this opens the new-comment box on the frame.
   { id: "comment", label: "Comment" },

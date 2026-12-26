@@ -51,7 +51,6 @@ import { Sheets } from "./sheets/Sheets.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "./snapshots.js";
 import { ThumbsContext } from "./inspector/thumbs.js";
 import { PrototypeSurfaces } from "./drafts/PrototypeSurfaces.js";
-import { YourEdits } from "./inspector/YourEdits.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
 import { undoableFrames, undoableNotes } from "./undo/undoable.js";
 import { undoRouter } from "./undo/undoRouter.js";
@@ -163,7 +162,6 @@ export function Editor({
                 <ProjectIsland {...(runs ? { runs: runs.store } : {})} />
                 <PeopleIsland />
                 <Rail {...(runs ? { runs } : {})} {...(snapshots ? { snapshots } : {})} />
-                <YourEdits />
                 <OpenPageBar />
                 <SampleBar />
                 <ToolBar {...(snapshots ? { snapshots } : {})} />
@@ -172,9 +170,9 @@ export function Editor({
               </div>
               <ThumbsContext.Provider value={snapshots ?? NO_SNAPSHOTS}>
                 <LibraryStage />
+                <Popovers />
+                <Sheets />
               </ThumbsContext.Provider>
-              <Popovers />
-              <Sheets />
               <PrototypeSurfaces />
               <Surfaces />
               <ChromeHint />

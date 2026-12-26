@@ -135,6 +135,14 @@ export function getAppearance(): Appearance {
   return readStored();
 }
 
+/** Take over a choice made in another part of Inspa's window: each project's canvas has its own address, so its own storage. */
+export function setAppearance(appearance: Appearance, doc: Document | undefined = globalThis.document): void {
+  const before = resolve(getAppearance());
+  store(appearance);
+  show(appearance, doc);
+  notify(before, resolve(appearance));
+}
+
 /* ---------------------------------------------------------------- theme: System / Light / Dark (#218) */
 
 /** Light or dark: what an `<img>` that needs the on-dark brand file asks. */

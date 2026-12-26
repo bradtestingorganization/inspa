@@ -1,14 +1,39 @@
-/* Home and its dialogs. What Settings and Agents use too is in @inspa/kit/sheets.css (st-). */
-#root:has(.st-home) { min-height: 100%; background: var(--ground); }
-.st-home { min-height: 100vh; background: var(--ground); color: var(--ink); font: var(--fw-regular) var(--fs-ui) / 19px var(--sans); }
-.st-home > main { padding: 88px max(24px, min(160px, 11.1vw)) 48px; }
-.st-home p { margin: 0; }
+/* The window: a strip of tabs, and under it Home or a project's canvas. */
+.tb-window { position: fixed; inset: 0; display: flex; flex-direction: column; --tb-h: 40px; }
+.tb-bar { flex: none; display: flex; align-items: center; height: var(--tb-h); padding: 0 6px; background: var(--ground); box-shadow: inset 0 -1px 0 var(--line); color: var(--ink); font: var(--fw-regular) var(--fs-ui) / 18px var(--sans); user-select: none; }
+.tb-list { flex: 1; display: flex; align-items: center; gap: 4px; min-width: 0; }
+.tb-strip { flex: 1; display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tb-tab { display: flex; align-items: center; justify-content: flex-start; gap: 6px; min-width: 0; height: 30px; min-height: 0; padding: 0 10px; border: 0; border-radius: var(--r-3); background: none; color: var(--ink-2); font: inherit; text-align: left; white-space: nowrap; }
+.tb-home { flex: none; padding: 0 12px 0 7px; font-weight: var(--fw-semibold); }
+.tb-mark { width: 20px; height: 20px; }
+.tb-item { position: relative; flex: 0 1 auto; min-width: 104px; max-width: 220px; }
+.tb-item > .tb-tab { width: 100%; padding-right: 30px; }
+.tb-tab:hover { background: var(--fill-hover); color: var(--ink); }
+.tb-tab[aria-selected="true"], .tb-tab[aria-selected="true"]:hover { background: var(--ctl); color: var(--ink); box-shadow: var(--ctl-sh); }
+.tb-tab:focus-visible, .tb-close:focus-visible { outline: 0; box-shadow: inset 0 0 0 2px var(--sel); }
+.tb-name { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-medium); }
+.tb-of { flex: 0 10 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.tb-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.tb-dot[data-working] { background: var(--sel); }
+@media (prefers-reduced-motion: no-preference) {
+  .tb-dot[data-working] { animation: tb-pulse 1.4s ease-in-out infinite; }
+}
+@keyframes tb-pulse { 50% { opacity: 0.35; } }
+.tb-close { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 20px; height: 20px; min-height: 0; padding: 0; border: 0; border-radius: var(--r-2); background: none; color: var(--muted); opacity: 0; }
+.tb-item:is(:hover, :focus-within, [data-active]) > .tb-close { opacity: 1; }
+.tb-close:hover { background: var(--fill-on); color: var(--ink); }
+.tb-end { flex: none; display: flex; gap: 2px; }
+.tb-page { flex: 1; min-height: 0; overflow: auto; background: var(--ground); }
+.tb-page[hidden] { display: none; }
+/* Every canvas keeps the window's size, in front or not. */
+.tb-frame { position: absolute; top: var(--tb-h); left: 0; width: 100%; height: calc(100% - var(--tb-h)); border: 0; background: var(--canvas); visibility: hidden; }
+.tb-frame[data-active] { visibility: visible; }
 
-.hm-isl { position: fixed; z-index: 1; top: 12px; display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 6px; border-radius: var(--r-4); background: var(--float); box-shadow: var(--sh-isl); }
-.hm-isl--start { left: 12px; }
-.hm-isl--end { right: 12px; }
-.hm-mark { width: 24px; height: 24px; margin: 0 5px; }
-.hm-tab { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px 0 11px; margin-left: -3px; border-radius: var(--r-3); background: var(--fill-on); font-weight: var(--fw-semibold); }
+/* Home and its dialogs. What Settings and Agents use too is in @inspa/kit/sheets.css (st-). */
+#root:has(.st-home) { height: 100%; background: var(--ground); }
+.st-home { min-height: 100%; background: var(--ground); color: var(--ink); font: var(--fw-regular) var(--fs-ui) / 19px var(--sans); }
+.st-home > main { padding: 28px max(24px, min(160px, 11.1vw)) 48px; }
+.st-home p { margin: 0; }
 
 .hm-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .hm-top h1 { flex: 1; }

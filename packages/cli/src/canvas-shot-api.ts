@@ -957,7 +957,7 @@ export const PAGE_READY = `(() => {
   w.__inspaObs.disconnect();
   return true;
 })()`;
-const HIDE_DEV_OVERLAY = `(() => {
+export const HIDE_DEV_OVERLAY = `(() => {
   if (document.querySelector("style[data-inspa-shot]")) return;
   const s = document.createElement("style");
   s.setAttribute("data-inspa-shot", "");
@@ -985,7 +985,7 @@ export const PAGE_NOTE = (status: number) => `(() => {
 /** How long a loaded page may take to have the overlay in it. */
 const OVERLAY_TIMEOUT_MS = 2_000;
 /** How long a page may stay blank or busy once its network is quiet: past this it is drawn as it is. */
-const READY_TIMEOUT_MS = 4_000;
+export const READY_TIMEOUT_MS = 4_000;
 
 /** Whether the page the app was sent to is there and still, as {@link PAGE_READY}, once its document changed at all. */
 const PAGE_MOVED = `!!window.__inspaObs && (window.__inspaChanged > window.__inspaFrom) && ${PAGE_READY}`;
@@ -995,6 +995,51 @@ const MOVE_TIMEOUT_MS = 4_000;
 const MOVE_LOAD_TIMEOUT_MS = 15_000;
 /** Pages of one app that finds its pages in the browser: each costs a whole load, going on from there almost nothing. */
 const APP_PAGES = 3;
+
+/** What the helpers below need of a Playwright page. */
+interface ScriptPage {
+  evaluate(script: string): Promise<unknown>;
+  waitForFunction(script: string, arg: undefined, options: { timeout: number }): Promise<unknown>;
+}
+
+/** Puts a loaded page into one of the app's own themes. */
+export async function forceTheme(page: ScriptPage, theme: string): Promise<void> {
+  // A string script: this package has no DOM types. The overlay answers its own window when not framed, and one
+  // still on its way (a cold dev server) reads the window's name as it comes up.
+  const msg = JSON.stringify({ type: "inspa:force-theme", version: PROTOCOL_VERSION, theme });
+  await page.evaluate(`window.name = ${JSON.stringify(`inspa-theme:${theme}`)}; window.postMessage(${msg}, "*")`);
+  const there = `!window.__INSPA__ || window.__INSPA__.theme === ${JSON.stringify(theme)}`;
+  await page.waitForFunction(there, undefined, { timeout: OVERLAY_TIMEOUT_MS }).catch(() => undefined);
+  // Let the page restyle.
+  await page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
+}
+
+/** Puts a loaded page back into a pinned state. Throws {@link StateReplayError}. */
+export async function replayState(page: ScriptPage, recipe: StateRecipe): Promise<void> {
+  // A pinned state (#440): the overlay replays the recipe and answers its own window (string script: no DOM types).
+  const id = `shot-${Date.now().toString(36)}`;
+  const msg = JSON.stringify({ type: "inspa:restore-state", version: PROTOCOL_VERSION, id, recipe });
+  const answer = (await page.evaluate(
+    `new Promise((resolve) => {
+      const t = setTimeout(() => resolve({ ok: false, noAnswer: true }), ${REPLAY_TIMEOUT_MS});
+      addEventListener("message", function on(e) {
+        const d = e.data;
+        if (!d || d.type !== "inspa:state-restored" || d.id !== ${JSON.stringify(id)}) return;
+        clearTimeout(t);
+        removeEventListener("message", on);
+        resolve({ ok: !!d.ok, reason: d.reason, step: d.step });
+      });
+      window.postMessage(${msg}, "*");
+    })`,
+  )) as { ok: boolean; reason?: string; step?: number; noAnswer?: true };
+  // No answer is not the pin's fault (no overlay in the page, say): a plain error (502), never "unreachable".
+  if (answer.noAnswer) throw new Error("The page never answered the state replay (is the inspa overlay in it?)");
+  if (!answer.ok) {
+    const reason = (RESTORE_FAILURES as readonly string[]).includes(answer.reason ?? "") ? (answer.reason as RestoreFailure) : "invalid";
+    throw new StateReplayError(reason, typeof answer.step === "number" ? answer.step : undefined);
+  }
+  await page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
+}
 
 /**
  * The default shooter: the handoff's screenshot browser (Edge → Chrome → Playwright's Chromium,
@@ -1182,41 +1227,8 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
         const shows = theme ? null : await page.evaluate("(window.__INSPA__ && window.__INSPA__.theme) || null").catch(() => null);
         onPage(url, { dataStates, ...(note ? { note } : {}), ...(typeof shows === "string" ? { theme: shows } : {}) });
       }
-      if (theme) {
-        // A string script: this package has no DOM types. The overlay answers its own window when not framed, and one
-        // still on its way (a cold dev server) reads the window's name as it comes up.
-        const msg = JSON.stringify({ type: "inspa:force-theme", version: PROTOCOL_VERSION, theme });
-        await page.evaluate(`window.name = ${JSON.stringify(`inspa-theme:${theme}`)}; window.postMessage(${msg}, "*")`);
-        const there = `!window.__INSPA__ || window.__INSPA__.theme === ${JSON.stringify(theme)}`;
-        await page.waitForFunction(there, undefined, { timeout: OVERLAY_TIMEOUT_MS }).catch(() => undefined);
-        // Let the page restyle.
-        await page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
-      }
-      if (recipe) {
-        // A pinned state (#440): the overlay replays the recipe and answers its own window (string script: no DOM types).
-        const id = `shot-${Date.now().toString(36)}`;
-        const msg = JSON.stringify({ type: "inspa:restore-state", version: PROTOCOL_VERSION, id, recipe });
-        const answer = (await page.evaluate(
-          `new Promise((resolve) => {
-            const t = setTimeout(() => resolve({ ok: false, noAnswer: true }), ${REPLAY_TIMEOUT_MS});
-            addEventListener("message", function on(e) {
-              const d = e.data;
-              if (!d || d.type !== "inspa:state-restored" || d.id !== ${JSON.stringify(id)}) return;
-              clearTimeout(t);
-              removeEventListener("message", on);
-              resolve({ ok: !!d.ok, reason: d.reason, step: d.step });
-            });
-            window.postMessage(${msg}, "*");
-          })`,
-        )) as { ok: boolean; reason?: string; step?: number; noAnswer?: true };
-        // No answer is not the pin's fault (no overlay in the page, say): a plain error (502), never "unreachable".
-        if (answer.noAnswer) throw new Error("The page never answered the state replay (is the inspa overlay in it?)");
-        if (!answer.ok) {
-          const reason = (RESTORE_FAILURES as readonly string[]).includes(answer.reason ?? "") ? (answer.reason as RestoreFailure) : "invalid";
-          throw new StateReplayError(reason, typeof answer.step === "number" ? answer.step : undefined);
-        }
-        await page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
-      }
+      if (theme) await forceTheme(page, theme);
+      if (recipe) await replayState(page, recipe);
       // The dev server's own error screen and corner button are not the app's.
       await page.evaluate(HIDE_DEV_OVERLAY).catch(() => undefined);
       const png = scaleTo ? await scaledShot(page, width, height, scaleTo) : await page.screenshot({ type: "png", animations: "disabled" });
