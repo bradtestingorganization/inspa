@@ -194,6 +194,8 @@ export function ungroupOps(scene: Scene, ids: readonly string[]): SceneOp[] {
 export interface Duplicated {
   ops: SceneOp[];
   ids: string[];
+  /** Every layer's copy, by the original's id. */
+  copies: ReadonlyMap<string, string>;
 }
 
 /**
@@ -231,7 +233,7 @@ export function duplicateOps(scene: Scene, ids: readonly string[], offset = { x:
     made.set(id, copy(id, parent, true, place(id) + 1 + n));
     done.set(k, n + 1);
   }
-  return { ops: restick(ops, copies), ids: roots.map((id) => made.get(id)!) };
+  return { ops: restick(ops, copies), ids: roots.map((id) => made.get(id)!), copies };
 }
 
 /** Where a row dropped in the Layers panel lands relative to the row under it: above it, below it, or into it (a frame). */
@@ -341,7 +343,7 @@ export function pasteOps(scene: Scene, clip: Clip, into: string | null | undefin
     }
     ids.push(copy(id, parent, box));
   }
-  return { ops: restick(ops, copies), ids };
+  return { ops: restick(ops, copies), ids, copies };
 }
 
 /** Gives the layers `ids` the look of `from`: line, fill and see-through for shapes, colour and type for words. */
