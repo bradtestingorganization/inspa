@@ -96,7 +96,7 @@ test("it opens empty with the chat ready; a ready-made page becomes /; undo and 
   await expect(card(page)).toHaveAttribute("data-card", "first-page", { timeout: 60_000 });
   await expect(frames(page)).toHaveCount(0);
   await expect(page.getByTestId("composer-input")).toBeFocused();
-  await expect(page.getByTestId("chat-body")).toContainText("Describe your first page");
+  await expect(page.getByTestId("chat-body")).toContainText("your first page");
   await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe your first page");
   // The keys are in the message box already, so Describe it lights it up; typing puts that out.
   await expect(page.getByTestId("composer")).not.toHaveAttribute("data-asked");

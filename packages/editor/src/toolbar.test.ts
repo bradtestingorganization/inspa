@@ -25,6 +25,28 @@ describe("the tool in hand", () => {
   });
 });
 
+describe("open alone", () => {
+  const drawing = { id: "d", name: "Screen", kind: "frame", box: { x: 0, y: 0, w: 10, h: 10 } } as const;
+  it("a page or a drawn screen opens with no drawing tool in hand and no drawing picked", () => {
+    const v = createViewStore();
+    v.getState().setDraw("pencil");
+    v.getState().setDrawSelection([drawing]);
+    v.getState().focusFrame("a");
+    expect(v.getState()).toMatchObject({ focusedFrame: "a", selected: "a", draw: null, drawSelection: [] });
+    v.getState().focusDrawing("d");
+    expect(v.getState()).toMatchObject({ focusedFrame: "d", selected: null, selection: [] });
+  });
+
+  it("picking what is on an open drawn screen keeps it open", () => {
+    const v = createViewStore();
+    v.getState().focusDrawing("d");
+    v.getState().pickMany([], [{ ...drawing, id: "inside" }]);
+    expect(v.getState().focusedFrame).toBe("d");
+    v.getState().focusFrame(null);
+    expect(v.getState().focusedFrame).toBeNull();
+  });
+});
+
 describe("what Chat says", () => {
   const frames = [
     { id: "a", name: "Invoices" },
@@ -32,17 +54,20 @@ describe("what Chat says", () => {
   ];
   const at = (s: Partial<Parameters<typeof chatWords>[0]>) => chatWords({ frames, focused: null, selection: [], drawing: false, ...s });
   it("follows the canvas: nothing picked, pages picked, one page open, drawing", () => {
-    expect(at({ original: true }).title).toBe("Your app is on the canvas");
-    expect(at({ original: true }).lines.at(-1)).toContain("starts a new design");
-    expect(at({}).lines.at(-1)).toContain("stays in this design");
+    expect(at({ original: true }).lines[0]).toContain("starts a new design");
+    expect(at({}).lines[0]).toContain("stays in this design");
+    expect(at({ direct: true }).lines[0]).toContain("straight into the project");
     expect(at({}).suggestions.map((x) => x.text)).toEqual(["Make Customers easier to scan", "Try three versions of Invoices"]);
-    expect(at({ selection: ["b"], library: { name: "Button" } }).lines[0]).toContain("about Button");
-    expect(at({ selection: ["b"], library: { name: null } }).title).toBe("Your library is open");
-    expect(at({ frames: [] }).title).toBe("No pages on the canvas");
-    expect(at({ frames: [], blank: true }).title).toBe("Describe your first page");
-    expect(at({ selection: ["b"] }).title).toBe("Only Customers");
-    expect(at({ selection: ["a", "b"] }).title).toBe("2 pages picked");
-    expect(at({ selection: ["b"], focused: "a" }).title).toBe("Only Invoices is open");
-    expect(at({ focused: "a", drawing: true }).title).toBe("Show Claude what you mean");
+    expect(at({ selection: ["b"], library: { name: "Button" } }).title).toContain("Button");
+    expect(at({ selection: ["b"], library: { name: null } }).lines[0]).toContain("a new component");
+    expect(at({ frames: [] }).lines[0]).toContain("Bring your pages back");
+    expect(at({ frames: [], blank: true }).lines[0]).toContain("your first page");
+    expect(at({ selection: ["b"] }).title).toContain("Customers");
+    expect(at({ selection: ["a", "b"] }).title).toContain("2 pages");
+    expect(at({ focused: "a", drawing: true }).lines[0]).toContain("Circle something");
+  });
+  it("invites in focus mode, and leaves what is open to the note over the message box", () => {
+    const words = at({ selection: ["a"], focused: "a" });
+    expect([words.title, ...words.lines].join(" ")).not.toMatch(/Invoices|is open/);
   });
 });

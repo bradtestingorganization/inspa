@@ -17,7 +17,7 @@ import type { Run } from "./store.js";
 /** How long the landed (green) or failed (red) phase stays visible for legacy queries (`PULSE_MS`). */
 export const PULSE_MS = 900;
 
-/** Aura drift periods (V3-09 MO-RN-2, MO-RN-5). */
+/** How long the aura takes to breathe (V3-09 MO-RN-2, MO-RN-5). */
 export const AURA_WORK_MS = 3200;
 export const AURA_WAIT_MS = 6000;
 /** Aura drain duration on land / stop / fail (V3-09 MO-RN-9). */
@@ -101,7 +101,7 @@ function tagTargetFor(run: Run, el: ElementRef | null): string {
 
 /**
  * Per-frame aura targets (V3-09 T-RN-03): one aura per frame even when two runs touch it; two runs on one frame
- * yield two stacked agent tags; aura drifts in 3.2 s while any run on it works, 6 s (dimmed) when waiting.
+ * yield two stacked agent tags; aura breathes in 3.2 s while any run on it works, 6 s (dimmed) when waiting.
  */
 export function frameAuras(
   runs: readonly Run[],

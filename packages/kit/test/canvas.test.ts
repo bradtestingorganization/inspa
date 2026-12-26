@@ -82,7 +82,7 @@ describe("@inspa/kit canvas kit (#24)", () => {
     expect(decl(chip, "white-space")).toBe("nowrap");
   });
 
-  it("the agent (29 Nov, V3-01 M3): a hairline on the box, spark blooms on ::before that drift (k-aura 3.2 s ease-in-out alternate) on transform and opacity only, no comet", () => {
+  it("the agent (29 Nov, V3-01 M3): a hairline on the box, even spark blooms on ::before that breathe (k-aura 3.2 s ease-in-out alternate) on opacity only, no comet", () => {
     const aura = rule(".k-agent");
     // A hairline for the exact edge on the box itself, as a token mixed with transparent; it never animates.
     expect(decl(aura, "box-shadow")).toBe("0 0 0 var(--k-px) color-mix(in srgb, var(--k-s1) 45%, transparent)");
@@ -93,9 +93,11 @@ describe("@inspa/kit canvas kit (#24)", () => {
     expect([decl(blooms, "content"), decl(blooms, "position"), decl(blooms, "inset"), decl(blooms, "pointer-events")]).toEqual(['""', "absolute", "0", "none"]);
     expect(noPref).toMatch(/\.k-agent::before \{ animation: k-aura 3\.2s var\(--ease-in-out\) infinite alternate; \}/);
     expect(noPref).not.toMatch(/\.k-agent \{ animation/);
-    // The drift moves the layer (transform) and breathes it (opacity): never box-shadow, so it stays on the compositor.
+    // Even round the box and never moved, so no bloom lies over the box or leaves its edge.
+    expect(decl(blooms, "box-shadow")!.match(/(?<=^|,)\s*0 0 /g)).toHaveLength(3);
+    // The breath is opacity: never box-shadow, so it stays on the compositor.
     const frames = block(css, "@keyframes k-aura {");
-    expect(new Set([...frames.matchAll(/([\w-]+)\s*:/g)].map((m) => m[1]))).toEqual(new Set(["opacity", "transform"]));
+    expect(new Set([...frames.matchAll(/([\w-]+)\s*:/g)].map((m) => m[1]))).toEqual(new Set(["opacity"]));
     // The comet is gone: no angle property, no conic sweep.
     expect(css).not.toMatch(/@property|--k-a\b|k-comet|conic-gradient/);
   });

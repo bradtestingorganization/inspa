@@ -24,11 +24,13 @@
 .ed-tool {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 7px;
+  min-width: 34px;
   height: 34px;
   min-height: 0;
   margin: 0;
-  padding: 0 12px 0 10px;
+  padding: 0;
   border: 0;
   border-radius: var(--r-3);
   background: transparent;
@@ -36,6 +38,7 @@
   font: var(--fw-medium) var(--fs-ui) / 1 var(--sans);
   cursor: default;
 }
+.pg-bar .ed-tool { padding: 0 12px 0 10px; }
 .ed-tool svg { width: 16px; height: 16px; flex: none; }
 .ed-tool:hover { background: var(--fill); }
 .ed-tool[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }

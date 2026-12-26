@@ -26,6 +26,7 @@ import "../runs/editing.css";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
 import { useFrameSnap } from "./Guides.js";
 import { cleanRoute, headerMode, headerSub, modeKey, modeOf, type ChipsShown } from "./header.js";
+import { ExpandButton } from "./ExpandButton.js";
 import { picking, showsVersions } from "./picking.js";
 import "@inspa/kit/frames.css";
 import "./frame-parts.css";
@@ -297,6 +298,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
           <Chip key={id} frame={f} />
         ))}
       </ChipToneContext.Provider>
+      <ExpandButton name={f.name} keys="F" onClick={() => view.getState().focusFrame(f.id)} />
       {all.map(({ id, Host }) => Host && <Host key={`${id}-host`} frame={f} />)}
     </div>
   );
