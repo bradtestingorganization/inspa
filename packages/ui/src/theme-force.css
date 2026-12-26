@@ -11,6 +11,12 @@
   --fill: #393631;
   --fill-hover: #423f39;
   --fill-on: #524e47;
+  --ground: var(--paper);
+  --ctl: var(--fill);
+  --ctl-hover: var(--fill-hover);
+  --ctl-on: var(--fill-on);
+  --ctl-track: var(--fill);
+  --ctl-sh: none;
   --ink: #f2f0ea;
   --ink-2: #cdc9be;
   --muted: #b0ab9e;
@@ -110,6 +116,12 @@
     --fill: #eeeeee;
     --fill-hover: #e5e5e5;
     --fill-on: #dadada;
+    --ground: #ededed;
+    --ctl: #ffffff;
+    --ctl-hover: #f7f7f7;
+    --ctl-on: #e2e2e2;
+    --ctl-track: #e0e0e0;
+    --ctl-sh: var(--sh-1);
     --ink: #1c1b18;
     --ink-2: #4a4740;
     --muted: #67635a;

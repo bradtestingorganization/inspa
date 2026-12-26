@@ -59,6 +59,7 @@
 .v-chip2 .ed-chip-x:focus-visible { opacity: 1; box-shadow: var(--focus-ring); }
 
 .ed-comp.v-comp {
+  position: relative;
   display: flex;
   width: 100%;
   max-width: 100%;
@@ -69,6 +70,12 @@
   box-shadow: inset 0 0 0 1px var(--line);
 }
 .ed-comp.v-comp:focus-within { box-shadow: inset 0 0 0 1px var(--line-strong); }
+/* Asked for from elsewhere (Describe it): a blue ring lands on the box from outside, and stays until something is typed. */
+.ed-comp[data-asked]::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 2px var(--sel), 0 0 0 6px var(--sel-soft); pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .ed-comp[data-asked]::after { animation: ed-asked var(--dur-settle) var(--ease-out); }
+}
+@keyframes ed-asked { from { opacity: 0; transform: scale(1.12, 1.3); } }
 .ed-comp > .v-cbox { flex: 1 1 auto; gap: 8px; width: auto; padding: 0; background: transparent; box-shadow: none; }
 /* Room for the chips above a full field, so a long message scrolls under them. */
 .ed-comp .v-ctext { max-height: 200px; }

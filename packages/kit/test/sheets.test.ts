@@ -27,6 +27,12 @@ describe("@inspa/kit sheets (#636)", () => {
         primary: contrast(c("--on-ink"), c("--ink")),
         pill: contrast(c("--ok-text"), over(c("--ok-soft"), c("--float"))),
         problem: contrast(c("--danger"), c("--float")),
+        mutedOnGround: contrast(c("--muted"), c("--ground")),
+        problemOnGround: contrast(c("--danger"), c("--ground")),
+        control: contrast(c("--ink"), c("--ctl")),
+        placeholder: contrast(c("--muted"), c("--ctl")),
+        controlPress: contrast(c("--ink"), c("--ctl-on")),
+        switchChoice: contrast(c("--muted"), c("--ctl-track")),
       };
       for (const [what, ratio] of Object.entries(ratios)) expect(ratio, `${name} ${what}`).toBeGreaterThanOrEqual(4.5);
     }
@@ -36,6 +42,6 @@ describe("@inspa/kit sheets (#636)", () => {
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     expect(css).not.toMatch(/\b(?:rgba?|hsla?)\(\s*\d/);
     // The scrim is the same in every theme.
-    expect(tokenProblems(css, [])).toEqual(["--scrim has no dark value"]);
+    expect(tokenProblems(css, ["--st-sh", "--st-track"])).toEqual(["--scrim has no dark value"]);
   });
 });

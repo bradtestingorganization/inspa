@@ -34,6 +34,12 @@
   --fill: #393631;
   --fill-hover: #423f39;
   --fill-on: #524e47;
+  --ground: var(--paper);
+  --ctl: var(--fill);
+  --ctl-hover: var(--fill-hover);
+  --ctl-on: var(--fill-on);
+  --ctl-track: var(--fill);
+  --ctl-sh: none;
   --ink: #f2f0ea;
   --ink-2: #cdc9be;
   --muted: #b0ab9e;
