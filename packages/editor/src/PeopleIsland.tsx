@@ -1,5 +1,5 @@
 /**
- * The top-right bar: the zoom (its menu has fit, 100% and the map), Compare, your agents, Share, and the one primary button: Export
+ * The top-right bar: the zoom (its menu has fit, 100% and the map), Compare, Share, and the one primary button: Export
  * with how many changes are ready, or Make it real on a draft.
  */
 import { useEffect, useRef, useState } from "react";
@@ -26,7 +26,6 @@ export function PeopleIsland() {
       <ZoomButton />
       <span className="ed-div" aria-hidden="true" />
       <CompareButton />
-      <AgentsButton />
       {draft ? null : <ShareButton />}
       {draft ? <MakeReal /> : <ExportButton />}
     </div>
@@ -80,7 +79,7 @@ function CompareButton() {
   return (
     <button
       type="button"
-      className="ed-tb ed-press ed-agents"
+      className="ed-tb ed-press ed-tb-icon"
       aria-label="Compare"
       {...tip("Compare")}
       data-testid="editor-compare"
@@ -89,24 +88,6 @@ function CompareButton() {
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
         <rect x="2" y="3" width="12" height="10" rx="1.5" />
         <path d="M8 3v10" />
-      </svg>
-    </button>
-  );
-}
-
-function AgentsButton() {
-  const view = useViewApi();
-  return (
-    <button
-      type="button"
-      className="ed-tb ed-press ed-agents"
-      aria-label="Your agents"
-      {...tip("Your agents")}
-      data-testid="editor-agents"
-      onClick={() => view.getState().openSheet("settings", "agents")}
-    >
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M5.5 2v3M10.5 2v3M4 5h8v3a4 4 0 0 1-8 0zM8 12v2.5" />
       </svg>
     </button>
   );

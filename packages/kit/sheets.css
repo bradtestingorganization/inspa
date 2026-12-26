@@ -33,7 +33,7 @@
 
 /* ================= Home, its dialogs, Settings and Agents (docs/revamp/design: Home, NewProject, Opening, ...) ================= */
 /* On the grey ground (Home, a dialog, a whole page) the controls are white or ghost; see --ground in tokens.css. */
-.st-ground, .st-dlg, .st-page > main { --fill: var(--ctl); --fill-hover: var(--ctl-hover); --fill-on: var(--ctl-on); --st-track: var(--ctl-track); --st-sh: var(--ctl-sh); }
+.st-ground, .st-dlg { --fill: var(--ctl); --fill-hover: var(--ctl-hover); --fill-on: var(--ctl-on); --st-track: var(--ctl-track); --st-sh: var(--ctl-sh); }
 .st-dlg {
   box-sizing: border-box; position: fixed; inset: 0; margin: 0 auto; max-width: calc(100vw - 32px); max-height: calc(100vh - 48px);
   overflow: auto; padding: 24px; border: 0; border-radius: var(--r-5); background: var(--raised); color: var(--ink); box-shadow: var(--sh-3);
@@ -47,7 +47,7 @@
 @media (prefers-reduced-motion: reduce) {
   .st-dlg[open] { animation: st-fade var(--dur-fade) linear; }
 }
-.st-dlg[open]:not([data-swap])::backdrop, .st-page { animation: st-fade var(--dur-fade) linear; }
+.st-dlg[open]:not([data-swap])::backdrop { animation: st-fade var(--dur-fade) linear; }
 @keyframes st-rise { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
 @keyframes st-fade { from { opacity: 0; } }
 .st-dlg :is(h2, h3, p) { margin: 0; }
@@ -111,11 +111,9 @@ select.st-in {
 .st-row > :last-child { justify-self: stretch; }
 .st-row > .st-btn { justify-self: end; }
 
-/* Agents, a whole page: over the canvas in a project, on Home without one. */
-.st-page { position: fixed; inset: 0; z-index: 60; overflow: auto; background: var(--ground); color: var(--ink); font: var(--fw-regular) var(--fs-ui) / 19px var(--sans); }
-.st-page > main { box-sizing: border-box; max-width: 1164px; margin: 0 auto; padding: 128px 32px 48px; }
-.st-page h1, .st-home h1 { margin: 0; font-size: var(--fs-title); line-height: var(--lh-title); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-title); }
-.st-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 56px; }
+/* LLM connectors, skills and MCP servers: two columns of rows. */
+.st-home h1 { margin: 0; font-size: var(--fs-title); line-height: var(--lh-title); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-title); }
+.st-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; }
 .st-agent { display: flex; align-items: center; gap: 14px; padding: 13px 0; border-top: 1px solid var(--line); }
 .st-agent > div { flex: 1; min-width: 0; }
 .st-agent b { font-size: var(--fs-body); }
@@ -132,12 +130,9 @@ select.st-in {
 .st-groups .st-h3 { padding-bottom: 8px; }
 .st-licenses { max-height: 50vh; margin: 0; padding: 0; overflow: auto; list-style: none; }
 .st-licenses li { padding: 6px 0; border-top: 1px solid var(--line); }
-.st-lede { margin: 6px 0 34px; font-size: var(--fs-body); line-height: 21px; color: var(--ink-2); }
 .st-two .st-h3 { padding-bottom: 12px; }
+.st-two .st-next { padding-top: 26px; }
 .st-step { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 0 0 14px; }
 .st-step > * { max-width: 100%; margin: 0; }
 .st-step > .st-line { align-self: stretch; }
 .st-foot { margin: 0; padding-top: 14px; border-top: 1px solid var(--line); }
-.st-go { padding-top: 40px; }
-.st-go .st-btn { height: 38px; padding: 0 18px; }
-.st-page h1:focus { outline: none; /* allow-focus: focus is moved here by script when the page opens */ }

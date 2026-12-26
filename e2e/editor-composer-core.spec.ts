@@ -82,14 +82,13 @@ async function open(page: Page, theme: "light" | "dark" = "light", opts: { noAge
   return composer;
 }
 
-test("a screen's name offers Go to and ↵ selects it; ⌘P opens Go to mode", async ({ page }, info) => {
+test("a plain message opens no list over the box; ⌘P opens Go to mode and ↵ selects the page", async ({ page }, info) => {
   await open(page);
   await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type("invoices");
-  const sugg = page.getByTestId("composer-sugg");
-  await expect(sugg.getByTestId("composer-row-place-s2")).toContainText("Go to Invoices");
-  await expect(sugg.locator('[role="option"]').last()).toHaveAttribute("data-testid", "composer-row-prompt");
-  await page.screenshot({ path: info.outputPath("composer-focused-suggestions-light.png") });
+  await expect(page.getByTestId("composer-input")).toHaveValue("invoices");
+  await expect(page.getByTestId("composer-sugg")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("composer-typed-light.png") });
   await page.keyboard.press("Escape");
 
   await page.keyboard.press("ControlOrMeta+p");
@@ -144,7 +143,7 @@ test("suggestions show within 50 ms of a key", async ({ page }) => {
               }
             });
             mo.observe(document.body, { childList: true, subtree: true });
-            type("da");
+            type("/co");
           }),
       ),
     );
@@ -286,7 +285,6 @@ test("a prompt on a selected screen sends one edit and Chat shows it within 1 s"
   await selectByName(page, "Invoices");
   await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type("Overdue rows louder");
-  await expect(page.getByTestId("composer-row-prompt")).toBeVisible();
   await page.screenshot({ path: info.outputPath("composer-send-ready.png") });
   const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
   const t0 = Date.now();

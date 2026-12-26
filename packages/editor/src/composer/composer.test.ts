@@ -67,41 +67,47 @@ describe("commands (CM-3b)", () => {
 describe("suggestions (CM-11)", () => {
   const commands = [...BUILT_IN_COMMANDS, { name: "make-component", description: "from the selection", key: "⌥⌘K" }];
 
-  it("typing /make lists the command with its key first and the prompt last, highlighted", () => {
+  it("/ lists the commands it starts, the first highlighted", () => {
     const rows = suggestions({ text: "/make", goTo: false, commands, frames: FRAMES });
-    expect(rows[0]).toMatchObject({ kind: "command", command: { name: "make-component", key: "⌥⌘K" } });
-    expect(rows.at(-1)).toEqual({ kind: "prompt", text: "/make" });
-    expect(activeIndex(rows, -1, false)).toBe(rows.length - 1);
+    expect(rows).toEqual([{ kind: "command", command: commands.at(-1) }]);
+    expect(activeIndex(rows, -1)).toBe(0);
   });
 
-  it("a screen's name offers Go to before the prompt", () => {
-    const rows = suggestions({ text: "invoices", goTo: false, commands, frames: FRAMES });
-    expect(rows.map((r) => r.kind)).toEqual(["place", "place", "prompt"]);
-    expect(rows[0]).toMatchObject({ frame: { id: "inv" } });
+  it("puts the name typed in full first, then names that start with it, then ones that only mention it", () => {
+    const list = [
+      { name: "review", description: "compare two pages" },
+      { name: "compare-all", description: "every page" },
+      { name: "compare", description: "with the original" },
+      { name: "Our voice", description: "for words on a page" },
+    ];
+    const names = (text: string) => suggestions({ text, goTo: false, commands: list, frames: [] }).map((r) => r.kind === "command" && r.command.name);
+    expect(names("/compare")).toEqual(["compare", "compare-all", "review"]);
+    expect(names("/our v")).toEqual(["Our voice"]);
+    expect(names("/compare the two")).toEqual(["compare"]);
+    expect(names("/nothing like it")).toEqual([]);
   });
 
   it("go-to mode (⌘P) offers only places, the first highlighted", () => {
     expect(suggestions({ text: "", goTo: true, commands, frames: FRAMES }).map((r) => r.kind)).toEqual(["place", "place", "place"]);
     const rows = suggestions({ text: "sett", goTo: true, commands, frames: FRAMES });
     expect(rows).toEqual([{ kind: "place", frame: FRAMES[2] }]);
-    expect(activeIndex(rows, -1, true)).toBe(0);
+    expect(activeIndex(rows, -1)).toBe(0);
   });
 
-  it("never shows more than 8 rows, the prompt always among them", () => {
+  it("never shows more than 8 rows", () => {
     const many = Array.from({ length: 40 }, (_, i) => frame(`f${i}`, `Invoices ${i}`));
-    const rows = suggestions({ text: "invoices", goTo: false, commands, frames: many });
-    expect(rows).toHaveLength(MAX_ROWS);
-    expect(rows.at(-1)!.kind).toBe("prompt");
+    expect(suggestions({ text: "invoices", goTo: true, commands, frames: many })).toHaveLength(MAX_ROWS);
   });
 
-  it("an empty input suggests nothing", () => {
-    expect(suggestions({ text: "  ", goTo: false, commands, frames: FRAMES })).toEqual([]);
+  it("a plain message opens nothing, whatever pages or commands it names", () => {
+    for (const text of ["  ", "invoices", "make the invoices bigger", "compare"])
+      expect(suggestions({ text, goTo: false, commands, frames: FRAMES })).toEqual([]);
   });
 
   it("is well under 50 ms a key on a 500-frame canvas (SY-6)", () => {
     const many = Array.from({ length: 500 }, (_, i) => frame(`f${i}`, `Screen ${i}`, `/route/${i}`));
     const t0 = performance.now();
-    for (const text of ["s", "sc", "scr", "scre", "/go", "screen 49"]) suggestions({ text, goTo: false, commands, frames: many });
+    for (const text of ["s", "sc", "scr", "scre", "/go", "screen 49"]) suggestions({ text, goTo: !text.startsWith("/"), commands, frames: many });
     expect((performance.now() - t0) / 6).toBeLessThan(50);
   });
 });

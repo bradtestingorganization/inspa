@@ -1,7 +1,8 @@
 /** What the agent works with: the libraries it builds with the skills it follows and the MCP servers it can reach, all in one place. */
 import "@inspa/kit/sheets.css";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { compose } from "../composer/compose.js";
+import { CloseIcon, Dialog } from "../settings/Dialog.js";
 import { useCommands, useSession } from "../stores.js";
 import { KNOWN } from "../system/AddLibrary.js";
 import type { KnownLibrary } from "../system/commands.js";
@@ -16,44 +17,28 @@ import "./extras.css";
 
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export function ExtrasPage({ api: given, onDone }: { api?: ExtrasApi; onDone: () => void }) {
+export function ExtrasDialog({ api: given, onClose }: { api?: ExtrasApi; onClose: () => void }) {
   const api = useMemo(() => given ?? createExtrasApi(), [given]);
-  const heading = useRef<HTMLHeadingElement>(null);
   const [note, setNote] = useState<string | null>(null);
-  useEffect(() => heading.current?.focus(), []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      // A dialog over the page closes first.
-      if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
-      e.stopPropagation();
-      onDone();
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
-  }, [onDone]);
   return (
-    <div className="st-page" role="dialog" aria-label="Libraries, skills and MCP servers" data-testid="extras">
-      <main>
-        <h1 tabIndex={-1} ref={heading}>
-          What your agent works with
-        </h1>
-        <p className="st-lede" role="status">
-          {note ?? "The libraries it builds pages from, the skills that tell it how you like things done, and the other apps it can reach."}
-        </p>
-        <div className="st-two">
-          <div className="ed-x-col">
-            <Libraries onOpen={onDone} />
-            <Servers api={api} />
-          </div>
-          <Skills api={api} onNote={setNote} onUse={onDone} />
+    <Dialog label="Skills and MCP servers" top={92} width={880} onClose={onClose} testId="extras">
+      <div className="st-line">
+        <h2 className="grow">Skills and MCP servers</h2>
+        <button type="button" className="st-ib" aria-label="Close" title="Close" onClick={onClose}>
+          <CloseIcon />
+        </button>
+      </div>
+      <p className="st-muted" role="status">
+        {note ?? "The libraries your agent builds pages from, the skills that tell it how you like things done, and the other apps it can reach."}
+      </p>
+      <div className="st-two">
+        <div className="ed-x-col">
+          <Libraries onOpen={onClose} />
+          <Servers api={api} />
         </div>
-        <div className="st-go">
-          <button type="button" className="st-btn st-btn--primary" onClick={onDone}>
-            Go to the canvas
-          </button>
-        </div>
-      </main>
-    </div>
+        <Skills api={api} onNote={setNote} onUse={onClose} />
+      </div>
+    </Dialog>
   );
 }
 
@@ -100,7 +85,7 @@ function Libraries({ onOpen }: { onOpen: () => void }) {
   };
   return (
     <section aria-busy={!known}>
-      <h2 className="st-h3">Libraries</h2>
+      <h3 className="st-h3">Libraries</h3>
       {row(null, project ? `${project}'s own` : "Your own", "The components and styles in your code")}
       {known?.libraries.filter((l) => l.inUse).map((l) => row(l.id, l.name, KNOWN[l.id] ?? l.packages.join(", ")))}
       {failed && (
@@ -149,7 +134,7 @@ function Servers({ api }: { api: ExtrasApi }) {
   const close = () => setOpen(null);
   return (
     <section aria-busy={!list} data-testid="extras-servers">
-      <h2 className="st-h3">MCP servers</h2>
+      <h3 className="st-h3">MCP servers</h3>
       {list?.map((s) => (
         <div className="st-agent" key={s.id}>
           <div>
@@ -208,7 +193,7 @@ function Skills({ api, onNote, onUse }: { api: ExtrasApi; onNote: (note: string)
   const close = () => setOpen(null);
   return (
     <section aria-busy={!list} data-testid="extras-skills">
-      <h2 className="st-h3">Skills</h2>
+      <h3 className="st-h3">Skills</h3>
       {list?.map((s) => (
         <div className="st-agent" key={s.dir}>
           <div>

@@ -1,4 +1,4 @@
-/* What your agent works with (ExtrasPage.tsx), and the windows it opens. */
+/* What your agent works with (ExtrasDialog.tsx), and the windows it opens. */
 .ed-x-own { flex: none; width: 22px; height: 22px; border-radius: var(--r-2); background: var(--sel); }
 .ed-x-two { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .ed-x-none { padding-bottom: 14px; }

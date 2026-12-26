@@ -12,8 +12,8 @@ import { PutIn } from "../designs/PutIn.js";
 import { PreviewUrlSheet, RouteSheet } from "../import/StartSheets.js";
 import { ShortcutsSheet } from "./ShortcutsSheet.js";
 import { HelpDialog } from "../help/HelpDialog.js";
-import { ExtrasPage } from "../extras/ExtrasPage.js";
-import { AgentsPage } from "../settings/AgentsPage.js";
+import { ExtrasDialog } from "../extras/ExtrasDialog.js";
+import { AgentsDialog } from "../settings/AgentsDialog.js";
 import { SettingsDialog } from "../settings/SettingsDialog.js";
 import { createSetupApi } from "../settings/setupApi.js";
 import { useCommands, useSession, useView, useViewApi } from "../stores.js";
@@ -67,10 +67,9 @@ export function Sheets() {
     view.getState().openSheet(null);
     view.getState().setSettingsSection("general"); // the next Settings starts from the top
   }, [view]);
-  // Both come and go at once: the browser's own dialog, and a page.
-  if (sheet === "settings" && (section === "agents" || section === "connections"))
-    return <AgentsPage api={setup} project={project} doneLabel="Go to the canvas" onDone={close} />;
-  if (sheet === "settings" && section === "extras") return <ExtrasPage onDone={close} />;
+  // These come and go at once: the browser's own dialog.
+  if (sheet === "settings" && (section === "agents" || section === "connections")) return <AgentsDialog api={setup} project={project} onClose={close} />;
+  if (sheet === "settings" && section === "extras") return <ExtrasDialog onClose={close} />;
   if (sheet === "settings")
     return (
       <SettingsDialog

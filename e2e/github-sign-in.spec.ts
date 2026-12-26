@@ -2,7 +2,7 @@
 // no `gh` signed in and no git password, only Inspa's own GitHub sign-in, against the GitHub of fake-github.ts.
 //   - Create PR says GitHub isn't connected; Connect GitHub shows a code; once it is typed, the pull request is made
 //   - the branch is really pushed to a repository that asks for the token, and the token is in no reply and no git config
-//   - Settings, Agents and GitHub then says who is signed in, signs out, and connects again with a code
+//   - Settings, LLM connectors and GitHub then says who is signed in, signs out, and connects again with a code
 import { execFileSync, type ChildProcess } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

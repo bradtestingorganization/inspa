@@ -2,7 +2,7 @@
  * What each island opens (master doc › E07 Islands), one at a time, as kit floating panels (`.e-panel`) under the
  * islands:
  *
- * - **inspa menu** (the mark, SH-8): Home, Connections, Settings, Keyboard shortcuts, Help, the
+ * - **inspa menu** (the mark, SH-8): Home, LLM connectors, Skills and MCP servers, Settings, Keyboard shortcuts, Help, the
  *   classic editor while the new one is behind its switch, Quit.
  * - **Project menu** (the name, V3-05 state 5): Home, Open project…, Copy link to this canvas, Settings, Hide chrome.
  * - **Project** (Open project…, SH-9): the client it runs under, if any (#278), the project's facts (Pro), then Switch
@@ -22,7 +22,6 @@
  * the 120 ms fade toward the button, inert, before it unmounts; a second popover while one is open takes its place at
  * once. Escape and a press anywhere outside close it; Escape gives focus back to the button that opened it.
  */
-import { panelLink } from "./panels/panelLink.js";
 import { keyText } from "./keyText.js";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Popover } from "./surfaces/Popover.js";
@@ -266,22 +265,19 @@ function ProjectMenu({ animate }: { animate: boolean }) {
 function MainMenu({ animate }: { animate: boolean }) {
   const c = useCommands();
   const view = useViewApi();
-  // Connections live in Settings (Decisions, 29 Nov): the editor opens its own sheet, on the right section.
-  const sheet = (section: "general" | "connections" | "extras" | "shortcuts") => () =>
+  // Everything but Home opens as a window over the canvas.
+  const sheet = (section: "general" | "agents" | "extras" | "shortcuts") => () =>
     section === "shortcuts" ? view.getState().openSheet("shortcuts") : view.getState().openSheet("settings", section);
   return (
     <Pop label="Inspa menu" role="menu" animate={animate} testId="editor-menu" className="ed-menu">
       <Item cmd={() => view.getState().openSheet("home")} kbd="⌘⇧H" testId="editor-menu-home">
         Home
       </Item>
-      <Item cmd={() => panelLink(view)?.getState().setOpen("library")} testId="editor-menu-library">
-        Your library
+      <Item cmd={sheet("agents")} testId="editor-menu-agents">
+        LLM connectors
       </Item>
       <Item cmd={sheet("extras")} testId="editor-menu-extras">
         Skills and MCP servers
-      </Item>
-      <Item cmd={sheet("connections")} testId="editor-menu-connections">
-        Connections
       </Item>
       <Item cmd={sheet("general")} kbd="⌘," testId="editor-menu-settings">
         Settings

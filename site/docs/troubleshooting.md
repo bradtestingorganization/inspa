@@ -26,11 +26,11 @@ The page is your real app, so it needs what the app needs: a server that is runn
 
 ## My change says it's waiting
 
-Some changes can't be written straight to the code, so they go to your AI. If none is set up, they wait. Open **Settings**, then **Agents and GitHub**. [Which changes, and why](edit-by-hand.html#where-the-change-goes).
+Some changes can't be written straight to the code, so they go to your AI. If none is set up, they wait. Open **Settings**, then **LLM connectors and GitHub**. [Which changes, and why](edit-by-hand.html#where-the-change-goes).
 
 ## The chat doesn't answer
 
-Open **Settings**, then **Agents and GitHub**, to see if your AI is signed in. If you use a key, check that it still works and has credit at that company.
+Open **Settings**, then **LLM connectors and GitHub**, to see if your AI is signed in. If you use a key, check that it still works and has credit at that company.
 
 ## I can't create a pull request
 

@@ -1,5 +1,5 @@
 export { AccountRows, SignIn, usedAccount, useAccounts } from "./Accounts.js";
-export { AgentsPage } from "./AgentsPage.js";
+export { AgentsDialog } from "./AgentsDialog.js";
 export { HelpDialog } from "../help/HelpDialog.js";
 export { CheckIcon, CloseIcon, Dialog, Segments } from "./Dialog.js";
 export { SettingsDialog } from "./SettingsDialog.js";

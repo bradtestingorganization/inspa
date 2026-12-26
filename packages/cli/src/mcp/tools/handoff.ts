@@ -169,13 +169,13 @@ export function createHandoffTool(deps: HandoffToolDeps = {}): McpTool {
         const gh = await run("gh", ["--version"], { cwd: repo });
         if (gh.code !== 0) {
           return error(
-            "GitHub isn't connected, so nothing was committed or pushed. Ask the person to connect it in Inspa (Settings, then Agents and GitHub), or to install GitHub's CLI and run `gh auth login`, then call handoff again.",
+            "GitHub isn't connected, so nothing was committed or pushed. Ask the person to connect it in Inspa (Settings, then LLM connectors and GitHub), or to install GitHub's CLI and run `gh auth login`, then call handoff again.",
           );
         }
         const auth = await run("gh", ["auth", "status"], { cwd: repo });
         if (auth.code !== 0)
           return error(
-            "GitHub isn't connected, so nothing was committed or pushed. Ask the person to connect it in Inspa (Settings, then Agents and GitHub), or to run `gh auth login`, then call handoff again.",
+            "GitHub isn't connected, so nothing was committed or pushed. Ask the person to connect it in Inspa (Settings, then LLM connectors and GitHub), or to run `gh auth login`, then call handoff again.",
           );
 
         // 2. Base: the branch we're on (or the commit, when detached). Never committed to.

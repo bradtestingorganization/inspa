@@ -43,11 +43,11 @@ export const TOPICS: ReadonlyArray<{ title: string; topics: readonly Topic[] }> 
       },
       {
         q: "The chat doesn't answer",
-        a: "The chat runs on your own Claude Code or Codex plan. Open Settings, then Agents and GitHub, to see if it is signed in.",
+        a: "The chat runs on your own Claude Code or Codex plan. Open Settings, then LLM connectors and GitHub, to see if it is signed in.",
       },
       {
         q: "I can't create a pull request",
-        a: "Open Settings, then Agents and GitHub, to see if GitHub is connected. The project also has to be on GitHub. If it is only on this computer, open Export and choose Put this project on GitHub.",
+        a: "Open Settings, then LLM connectors and GitHub, to see if GitHub is connected. The project also has to be on GitHub. If it is only on this computer, open Export and choose Put this project on GitHub.",
       },
     ],
   },
