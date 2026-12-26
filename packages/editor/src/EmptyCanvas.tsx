@@ -2,7 +2,7 @@
  * The empty and first-load canvas (master doc › E03 Canvas, SH-6). Never a blank window:
  *
  * - **A new project** has no page yet: a card in the middle of the canvas with the ways to make the first one (describe
- *   it, start from a ready-made page, draw it), and the chat has the keys.
+ *   it, start from a ready-made page), and the chat has the keys.
  * - **Every page taken off**: a card that brings them back.
  * - **One page** (#1543): the first open of an app inspa found no routes in (a single-page app with no router) shows
  *   the app's one screen, `/`, with a card over it, saying so. Close (or Esc, or any of its ways in, or picking the
@@ -49,7 +49,7 @@ export function canvasCard(loaded: boolean, frames: number, app: AppState, pages
 /** The card's words. */
 export function emptyWords(project: string | null, card: Exclude<CanvasCard, null>): { title: string; body: string } {
   if (card === "first-page")
-    return { title: "Make your first page", body: "Describe it in the chat, start from one of these, or draw it. It becomes the page your app opens on." };
+    return { title: "Make your first page", body: "Describe it in the chat, or start from one of these. It becomes the page your app opens on." };
   if (card === "no-routes")
     return {
       title: `One page found in ${project ?? "this app"}`,
@@ -127,10 +127,7 @@ export function EmptyCanvas({ runs }: { runs?: RunsStore }) {
       <EmptyCard card={card} project={project}>
         {edits && firstPages && addFirstPage ? <FirstPages load={firstPages} add={addFirstPage} /> : null}
         <div className="ed-empty-a">
-          <button type="button" data-stagger="" className="ip-kit-btn ip-kit-btn--primary ip-kit-btn--sm" onClick={() => compose({ where: "app" })}>
-            Describe it
-          </button>
-          {draw && <Quiet onClick={draw}>Draw it</Quiet>}
+          <Describe />
         </div>
       </EmptyCard>
     );
@@ -168,6 +165,43 @@ export function EmptyCanvas({ runs }: { runs?: RunsStore }) {
         {pointAtRoute && <Quiet onClick={then(pointAtRoute)}>Open another page</Quiet>}
       </div>
     </EmptyCard>
+  );
+}
+
+/** Points at the message box, which lights up (Composer.tsx `data-asked`): the keys may be in it already. */
+function Describe() {
+  const [asked, setAsked] = useState(false);
+  return (
+    <button
+      type="button"
+      data-stagger=""
+      className="ip-kit-btn ip-kit-btn--primary ip-kit-btn--sm"
+      onClick={() => {
+        compose({ where: "app" });
+        setAsked(true);
+      }}
+    >
+      {asked ? (
+        <>
+          <svg
+            viewBox="0 0 16 16"
+            width="14"
+            height="14"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M13 8H3M7 4L3 8l4 4" />
+          </svg>
+          Type it in the chat
+        </>
+      ) : (
+        "Describe it"
+      )}
+    </button>
   );
 }
 

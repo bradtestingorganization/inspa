@@ -21,7 +21,7 @@
 .ed-add .ed-x-form .ed-add-no { margin: 0; }
 .ed-x-line { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 12px 14px; border-radius: var(--r-4); background: var(--fill); }
 .ed-x-line > span { flex: 1; }
-.ed-x-line > .st-btn { background: var(--float); }
+.ed-x-line > .st-btn { background: var(--raised); }
 .ed-x-line > .st-btn--primary { margin: 0; background: var(--ink); color: var(--on-ink); text-decoration: none; }
 .st-dlg .ed-x-line { margin-top: 0; }
 .ed-x-server { display: flex; flex-direction: column; min-height: 0; }
