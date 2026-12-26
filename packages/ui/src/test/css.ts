@@ -11,19 +11,65 @@ export const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** The stylesheets ink.css was split into by area (#26), rules verbatim; styles.css imports them, in this order, where ink.css was. */
 export const INK_AREAS = [
-  "sr-only.css", "breadcrumb.css", "banner.css", "canvas-chrome.css", "panel-heads.css", "spark.css", "y2k.css", "menus.css",
-  "composer.css", "placeholder.css", "pending.css", "design-check.css", "live-mark.css", "changes.css", "layers-find.css",
-  "canvas-outline.css", "design-tab.css", "handoff-sheet.css", "option-tiles.css", "sessions.css", "canvas-screens.css",
-  "omnibar.css", "flow-report.css", "plan-list.css", "tickets.css",
+  "sr-only.css",
+  "breadcrumb.css",
+  "banner.css",
+  "canvas-chrome.css",
+  "panel-heads.css",
+  "spark.css",
+  "y2k.css",
+  "menus.css",
+  "composer.css",
+  "placeholder.css",
+  "pending.css",
+  "design-check.css",
+  "live-mark.css",
+  "changes.css",
+  "layers-find.css",
+  "canvas-outline.css",
+  "design-tab.css",
+  "handoff-sheet.css",
+  "option-tiles.css",
+  "sessions.css",
+  "canvas-screens.css",
+  "omnibar.css",
+  "flow-report.css",
+  "plan-list.css",
+  "tickets.css",
 ] as const;
 
 /** The stylesheets ink-v8.css was split into (#26), each one contiguous run of it, rules verbatim; styles.css imports them, in this order, where ink-v8.css was. */
 export const INK_V8_AREAS = [
-  "dock.css", "chrome-heads.css", "main-menu.css", "tour.css", "activity.css", "scratch.css", "share.css", "design-scope.css",
-  "people.css", "tour-demo.css", "splash.css", "scratch-images.css", "composer-controls.css", "design-head.css", "quick-design.css",
-  "outline-tabs.css", "dock-narrow.css", "focus.css", "canvas-panel.css", "canvas-menus.css", "canvas-motion.css", "change-cards.css",
-  "check-badge.css", "option-frames.css", "run-strip.css", "dock-open.css", "frame-heads.css", "design-scope-control.css",
-  "home-bar.css", "change-groups.css",
+  "dock.css",
+  "chrome-heads.css",
+  "main-menu.css",
+  "tour.css",
+  "activity.css",
+  "scratch.css",
+  "share.css",
+  "design-scope.css",
+  "people.css",
+  "tour-demo.css",
+  "splash.css",
+  "scratch-images.css",
+  "composer-controls.css",
+  "design-head.css",
+  "quick-design.css",
+  "outline-tabs.css",
+  "dock-narrow.css",
+  "focus.css",
+  "canvas-panel.css",
+  "canvas-menus.css",
+  "canvas-motion.css",
+  "change-cards.css",
+  "check-badge.css",
+  "option-frames.css",
+  "run-strip.css",
+  "dock-open.css",
+  "frame-heads.css",
+  "design-scope-control.css",
+  "home-bar.css",
+  "change-groups.css",
 ] as const;
 
 /** Every stylesheet in packages/ui/src (`src/*.css`), sorted by name. */
@@ -99,7 +145,11 @@ export function guardedCss(notGuarded: Record<string, string> = {}): string[] {
 
 /** The files `styles.css` @imports, in order (the cascade order of the editor's sheet). */
 export function styleImports(): string[] {
-  return [...readCss("styles.css").replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/@import\s+"\.\/([^"]+)";/g)].map((m) => m[1]!);
+  return [
+    ...readCss("styles.css")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .matchAll(/@import\s+"\.\/([^"]+)";/g),
+  ].map((m) => m[1]!);
 }
 
 /**
@@ -138,7 +188,8 @@ export function allows(file: string, css: string): Allow[] {
       const end = css.indexOf("*/", i + 2);
       const body = css.slice(i + 2, end < 0 ? css.length : end);
       const m = /^\s*allow-([a-z][a-z-]*):\s*([\s\S]*?)\s*$/.exec(body);
-      if (m) out.push({ file, line: css.slice(0, i).split("\n").length, selector: stack[stack.length - 1] ?? "", kind: m[1]!, text: m[2]!.replace(/\s+/g, " ") });
+      if (m)
+        out.push({ file, line: css.slice(0, i).split("\n").length, selector: stack[stack.length - 1] ?? "", kind: m[1]!, text: m[2]!.replace(/\s+/g, " ") });
       buf += " ";
       i = end < 0 ? css.length : end + 1;
       continue;

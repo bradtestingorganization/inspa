@@ -53,6 +53,8 @@ import { pinnedFrames, screenRoute, screenTitle, stateFrames, type WorkspaceDoc 
 import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
 import { claimProjectState } from "./projectState.js";
+import { tabLink } from "../shell/tabLink.js";
+import { useTab } from "./tabHost.js";
 import { launcherLink, nativeFolderPicker } from "../shell/launcherLink.js";
 import { followSampleWriting, SAMPLE_CHANGED } from "./dataCommands.js";
 import { importCommands, readSampleData } from "./importHost.js";
@@ -330,6 +332,8 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
   const [ownDoc] = useState(() => docProp ?? createDocStore());
   const doc = docProp ?? ownDoc;
   const query = search ?? window.location.search;
+  /** The window this editor is a tab of. */
+  const [link] = useState(() => tabLink());
   const [agentSetup, setAgentSetup] = useState<AgentSetup | null>(null);
 
   // Reloading or closing the tab while a change is on its way to the code would lose it: the browser asks first.
@@ -502,16 +506,21 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
   const reviews = useHostReviews(api, store, runs);
   const composer = useHostComposer(api, doc, runs, agentSetup, recheckAgent, store);
 
+  useTab(link, store, runs.store);
+
   const pages = usePagesHost(api, doc, query);
   useHostConnectors(doc);
   useHostDesigns(api, store, doc);
   /** Home, opening the project in `folder` when there is one. */
-  const toLauncher = (folder?: string) =>
-    requestLauncher().then(
+  const toLauncher = (folder?: string) => {
+    if (link) return link.send({ type: "inspa:tab-go", target: folder ? { to: "project", folder } : { to: "home" } });
+    return requestLauncher().then(
       (url) => go(launcherLink(url, folder)),
       () => undefined,
     );
+  };
   const chooseFolder = async () => {
+    if (link) return link.send({ type: "inspa:tab-go", target: { to: "project" } });
     const pick = nativeFolderPicker();
     const folder = pick ? await pick().catch(() => null) : null;
     // Cancelled native dialog: stay here. No dialog (a browser): the launcher's folder field, focused.
@@ -537,8 +546,8 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
       // History and the session menu (SH-11, SH-12) over the daemon.
       ...sessionCommands(api, store),
       ...sessionViewCommands(api, store),
-      ...leftoverCommands(),
-      designs: designCommands(api, store),
+      ...leftoverCommands(window, link),
+      designs: designCommands(api, store, link),
       deletes: deleteCommands(api, runs),
       ...handoffCommands(api),
       reviews,
@@ -561,7 +570,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
         : {}),
       ...(api.partAt ? { partAt: (src: string) => api.partAt!(src) } : {}),
     }),
-    [go, store, api, composer, doc, pages, runs, reviews],
+    [go, store, api, composer, doc, pages, runs, reviews, link],
   );
 
   const base = useHostStates(useHostViewports(useHostFrameMenu(useHostFrames(api, doc), doc), api, doc), api, doc);

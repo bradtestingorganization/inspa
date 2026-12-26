@@ -49,9 +49,18 @@ export type HeaderMap = Record<string, string | string[]>;
 /** Fallback `frame-ancestors` sources, until the proxy knows the Inspa UI's port: pages served from this machine. */
 export const FRAME_ANCESTORS = "'self' http://localhost:* http://127.0.0.1:*";
 
-/** The `frame-ancestors` sources for a page: the Inspa UI's exact origin (both loopback spellings), else the fallback. */
-export function frameAncestorsFor(uiPort: number | undefined): string {
-  return uiPort && Number.isInteger(uiPort) && uiPort > 0 && uiPort < 65536 ? `http://localhost:${uiPort} http://127.0.0.1:${uiPort}` : FRAME_ANCESTORS;
+const isPort = (n: number | undefined): n is number => !!n && Number.isInteger(n) && n > 0 && n < 65536;
+
+/**
+ * The `frame-ancestors` sources for a page: the Inspa UI's exact origin (both loopback spellings), and Home's, whose
+ * tabs hold that UI (a page needs every frame above it allowed). Without the UI's port, the fallback.
+ */
+export function frameAncestorsFor(uiPort: number | undefined, homePort?: number): string {
+  if (!isPort(uiPort)) return FRAME_ANCESTORS;
+  return [uiPort, homePort]
+    .filter(isPort)
+    .map((port) => `http://localhost:${port} http://127.0.0.1:${port}`)
+    .join(" ");
 }
 
 const LOOPBACK_V4 = /^127(?:\.\d{1,3}){3}$/;

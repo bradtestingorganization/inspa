@@ -12,7 +12,7 @@ import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } fro
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { git, isWindows, makeDemoCopy, removeDir } from "./helpers.js";
-import { openFolder, startLauncher, type E2eLauncher } from "./launcher-helpers.js";
+import { openFolder, startLauncher, toCanvas, type E2eLauncher } from "./launcher-helpers.js";
 import { fakeSecret } from "./test-secrets.ts";
 
 const PASTED = fakeSecret("stripe-live", "e2e_pasted_9d41f0");
@@ -167,7 +167,7 @@ test("missing keys are pasted or imported into .env.local, and no value comes ba
 
   const alert = page.getByRole("alert");
   await Promise.race([
-    page.waitForURL((to) => to.origin !== new URL(url).origin, { timeout: 150_000, waitUntil: "commit" }),
+    toCanvas(page, 150_000),
     alert.waitFor({ timeout: 150_000 }).then(
       async () => Promise.reject(new Error(`The launcher could not open ${project}: ${await alert.textContent()}`)),
       () => new Promise<never>(() => {}),
@@ -190,7 +190,7 @@ test("missing keys are pasted or imported into .env.local, and no value comes ba
   }, project);
   expect(again).toMatchObject({ status: "ready", missing: [] });
   await openFolder(page, project);
-  await page.waitForURL((to) => to.origin !== new URL(url).origin, { timeout: 150_000, waitUntil: "commit" });
+  await toCanvas(page, 150_000);
   expect(stepShown).toBe(false);
 
   // No value in any reply, any URL, or anything the launcher and the project printed.

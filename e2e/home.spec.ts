@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { makeDemoCopy, removeDir } from "./helpers.js";
-import { currentStep, openFolder, startLauncher, type E2eLauncher } from "./launcher-helpers.js";
+import { currentStep, openFolder, startLauncher, toCanvas, type E2eLauncher } from "./launcher-helpers.js";
 import { fakeSecret } from "./test-secrets.ts";
 
 const SECRET = fakeSecret("stripe-live", "e2e_do_not_show");
@@ -38,8 +38,6 @@ test.afterAll(async () => {
   if (crashing) rmSync(crashing, { recursive: true, force: true });
 });
 
-const leftHome = (to: URL) => to.origin !== new URL(launcher.url).origin;
-
 test("`inspa` in a project folder starts at Home; the project is one click away, and so is Home", async ({ page }) => {
   test.setTimeout(240_000);
   await page.goto(launcher.url);
@@ -48,7 +46,7 @@ test("`inspa` in a project folder starts at Home; the project is one click away,
   await expect(first.getByText("Running")).toHaveCount(0);
 
   await first.getByTestId("home-original").click();
-  await page.waitForURL(leftHome, { timeout: 180_000 });
+  await toCanvas(page);
   await expect(page.getByTestId("editor-frame").first()).toBeVisible({ timeout: 60_000 });
   const canvas = page.url();
   await page.reload();
@@ -73,7 +71,7 @@ test("`inspa` in a project folder starts at Home; the project is one click away,
   await page.keyboard.press("ControlOrMeta+p");
   await page.keyboard.type("invoices");
   await first.getByRole("button", { name: "/invoices", exact: false }).first().click();
-  await page.waitForURL(leftHome, { timeout: 180_000 });
+  await toCanvas(page);
   await expect(page.locator('[data-testid="editor-frame"][aria-label$=", /invoices"]').first()).toBeVisible({ timeout: 60_000 });
 });
 
@@ -110,11 +108,11 @@ test("an app that stops while starting says why, shows no secret, and opens once
 
   writeFileSync(join(crashing, "fixed.flag"), "");
   await page.getByRole("button", { name: "Try again" }).click();
-  await page.waitForURL(leftHome, { timeout: 120_000 });
+  await toCanvas(page, 120_000);
 
   // The link form: opens it once, and Home is Home again afterwards.
   await page.goto(`${launcher.url}?open=${encodeURIComponent(crashing)}`);
-  await page.waitForURL(leftHome, { timeout: 60_000 });
+  await toCanvas(page, 60_000);
   await page.goto(launcher.url);
   await expect(page.getByTestId("home-project").first().getByTitle(crashing)).toBeVisible();
   await expect(page.getByTestId("launcher-setup")).toHaveCount(0);

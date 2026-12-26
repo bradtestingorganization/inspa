@@ -195,5 +195,20 @@ export async function openFolder(page: Page, folder: string): Promise<void> {
   await page.keyboard.press("Enter");
 }
 
+/** The canvas in the tab in front of Inspa's window, once there is one. */
+export const tabInFront = (page: Page): Locator => page.locator('[data-testid="tab-frame"][data-active]');
+
+/**
+ * Wait for a project's canvas to open in a tab, then load that canvas as the page itself: an editor works the same
+ * alone, and a spec about the canvas then drives one page. Tabs themselves are e2e/tabs.spec.ts.
+ */
+export async function toCanvas(page: Page, timeout = 180_000): Promise<string> {
+  const src = await tabInFront(page).getAttribute("src", { timeout });
+  const url = new URL(src!);
+  url.searchParams.delete("tab");
+  await page.goto(url.toString(), { waitUntil: "commit" });
+  return url.toString();
+}
+
 /** The step the opening dialog is on. */
 export const currentStep = (page: Page): Locator => page.getByTestId("launcher-setup").locator('li[aria-current="step"]');

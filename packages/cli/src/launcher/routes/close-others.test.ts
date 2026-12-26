@@ -29,6 +29,24 @@ it("stops every other project but one with a run going", async () => {
   expect(stopped).toEqual(["/idle", "/gone"]);
 });
 
+it("leaves the projects that have a tab running, until their tab is closed", async () => {
+  const stopped: string[] = [];
+  const list = [
+    { root: "/opened", editorUrl: await editor("done") },
+    { root: "/tab", editorUrl: await editor("done") },
+  ];
+  const launcher = { state: new Map(), onClose: () => undefined, sessions: { list: () => list, stop: async (root: string) => void stopped.push(root) } };
+  const tabs = (paths: unknown) =>
+    routes.find((r) => r.path === "/api/launcher/home/tabs")!.handle({ json: async () => ({ paths }), launcher } as unknown as LauncherCall);
+  await tabs(["/tab"]);
+  await closeOthers(launcher as unknown as LauncherContext, "/opened");
+  expect(stopped).toEqual([]);
+  await tabs([]);
+  await closeOthers(launcher as unknown as LauncherContext, "/opened");
+  expect(stopped).toEqual(["/tab"]);
+  await expect(tabs("/tab")).rejects.toMatchObject({ status: 400 });
+});
+
 it("closes one project from Home, but not under a working agent unless told to", async () => {
   const stopped: string[] = [];
   const list = [

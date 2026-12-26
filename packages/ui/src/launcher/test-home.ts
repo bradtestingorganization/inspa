@@ -1,4 +1,4 @@
-/** For tests: `api` with an empty Home, so a test only fakes the routes it is about. */
+/** For tests: `api` with an empty Home and no tabs, so a test only fakes the routes it is about. */
 import type { LauncherApi } from "./api.js";
 
 export const withHome = (api: LauncherApi, home: unknown = { projects: [] }): LauncherApi => ({
@@ -11,4 +11,5 @@ export const withHome = (api: LauncherApi, home: unknown = { projects: [] }): La
         : path.startsWith("/api/launcher/home")
           ? home
           : api.get(path)) as LauncherApi["get"],
+  post: ((path, ...rest) => (path === "/api/launcher/home/tabs" ? Promise.resolve({ ok: true }) : api.post(path, ...rest))) as LauncherApi["post"],
 });

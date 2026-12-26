@@ -308,6 +308,7 @@
 
 /* SH-16, V3-05: Share is a fill button. */
 .ed-isl .ed-tb { font-weight: var(--fw-medium); border-radius: var(--r-3); }
+[data-in-tab] .ed-home { display: none; }
 .ed-isl .ed-tb:is(.ed-home, .ed-tb-icon, .ed-project) { color: var(--ink-2); }
 .ed-tb-icon { width: 32px; padding: 0; justify-content: center; }
 .ed-tb-icon svg { width: 16px; height: 16px; }

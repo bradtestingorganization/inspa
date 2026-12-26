@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { isWindows, product, removeDir } from "./helpers.js";
-import { currentStep, startLauncher, type E2eLauncher } from "./launcher-helpers.js";
+import { currentStep, startLauncher, toCanvas, type E2eLauncher } from "./launcher-helpers.js";
 
 const REAL_NPM = join(process.execPath, "..", "npm");
 const FAKE_NPM = `#!${process.execPath}
@@ -49,7 +49,7 @@ test.afterAll(async () => {
   if (tmp) await removeDir(tmp);
 });
 
-const onCanvas = (page: Page) => page.waitForURL((to) => to.origin !== new URL(launcher.url).origin, { timeout: 120_000 });
+const onCanvas = (page: Page) => toCanvas(page, 120_000);
 const card = (page: Page) => page.getByTestId("editor-canvas-empty");
 const frames = (page: Page) => page.getByTestId("editor-frame");
 const home = (page: Page) => page.frameLocator('[data-testid="editor-frame"][aria-label$=", /"] iframe.ed-app');

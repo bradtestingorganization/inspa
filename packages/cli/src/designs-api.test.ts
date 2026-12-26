@@ -156,6 +156,48 @@ it("serves two designs at once, each with its own edits, and never writes to the
   expect(users()).toEqual(moved);
 });
 
+it("keeps a design open for each tab of the window, each with its own requests, events and first change", { timeout: 120_000 }, async () => {
+  await launch();
+  const before = users();
+  const inTab = async <T>(tab: string, method: string, path: string, body?: unknown) => {
+    const res = await fetch(new URL(path, inspa!.url), {
+      method,
+      headers: { "content-type": "application/json", "x-inspa-token": inspa!.inspa.token, "x-inspa-tab": tab },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: res.status, body: (await res.json()) as T, design: res.headers.get("x-inspa-design") };
+  };
+  const openIn = async (tab: string) => (await inTab<List>(tab, "GET", "/api/designs")).body.open;
+  await api("POST", "/api/designs", { name: "One" });
+  await inTab("a", "POST", "/api/designs/open", { slug: "one" });
+  await inTab("b", "POST", "/api/designs/open", { slug: "original" });
+  const closed: string[] = [];
+  for (const tab of ["a", "b"]) {
+    const socket = new WebSocket(`ws://127.0.0.1:${inspa!.inspa.port}/api/events?tab=${tab}`, { headers: { "x-inspa-token": inspa!.inspa.token } });
+    socket.on("close", () => void closed.push(tab));
+    socket.on("error", () => {});
+    await new Promise((ok) => socket.once("open", ok));
+  }
+  // From one tab, a design is opened for another tab that is about to be made.
+  await inTab("a", "POST", "/api/designs/open", { slug: "original", tab: "c" });
+  expect([await openIn("a"), await openIn("b"), await openIn("c")]).toEqual(["one", "original", "original"]);
+
+  const edit = (tab: string, title: string) => inTab<{ ok: boolean }>(tab, "POST", "/api/text-edit", { src: "index.html:4:5", text: title });
+  expect(await edit("a", "From a")).toMatchObject({ status: 200 });
+  expect((await list()).designs).toEqual([expect.objectContaining({ slug: "one", changes: 1 })]);
+  // The first change on the original app makes a design for that tab alone.
+  const made = await edit("b", "From b");
+  expect(made.status).toBe(200);
+  expect(made.design).not.toBe("one");
+  expect([await openIn("a"), await openIn("b"), await openIn("c")]).toEqual(["one", made.design, "original"]);
+  await expect.poll(() => closed).toEqual(["b"]);
+  expect(users()).toEqual(before);
+
+  // Deleting a design leaves its tabs on the original app.
+  expect((await inTab("c", "POST", "/api/designs/delete", { slug: "one" })).status).toBe(200);
+  expect([await openIn("a"), await openIn("b")]).toEqual(["original", made.design]);
+});
+
 it("puts the first change on the original app in a new design", { timeout: 60_000 }, async () => {
   await launch();
   const before = users();
