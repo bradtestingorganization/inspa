@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { NO_TABS, tabOn, tabsReducer, tabTitle, tabUrl, type Tabs, type TabsAction } from "./tabs.js";
+import { NO_TABS, tabOn, tabsReducer, tabTitle, tabUrl, type Tabs, type TabsAction } from "./openTabs.js";
 
 const open = (id: string, slug: string | null = id, root = "/work/shop"): TabsAction => ({
   do: "open",

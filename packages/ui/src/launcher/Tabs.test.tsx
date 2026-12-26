@@ -3,7 +3,7 @@ import { useReducer } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { FromTab } from "../shell/tabLink.js";
 import { TabsWindow } from "./Tabs.js";
-import { NO_TABS, tabsReducer, type Tabs } from "./tabs.js";
+import { NO_TABS, tabsReducer, type Tabs } from "./openTabs.js";
 
 afterEach(() => {
   cleanup();

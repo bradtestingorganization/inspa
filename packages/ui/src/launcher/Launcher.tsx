@@ -28,7 +28,7 @@ import { OpenRepo } from "./open-repo/index.js";
 import { Opening, type OpenFailure } from "./Opening.js";
 import { OpenPage } from "./OpenPage.js";
 import type { TabTarget } from "../shell/tabLink.js";
-import { tabOn, tabUrl, useTabs, type Tab } from "./tabs.js";
+import { tabOn, tabUrl, useTabs, type Tab } from "./openTabs.js";
 import { TabsWindow } from "./Tabs.js";
 import { steps as foundSteps, type LauncherStep } from "./steps/index.js";
 

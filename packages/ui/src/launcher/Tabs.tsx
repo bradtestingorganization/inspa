@@ -7,7 +7,7 @@ import { getAppearance, setAppearance } from "../kit/appearance.js";
 import { tabKeyOf, type FromTab, type TabTarget, type ToTab } from "../shell/tabLink.js";
 import { folderName } from "./context.js";
 import { ORIGINAL } from "./projects.js";
-import { tabTitle, type Tab, type Tabs, type TabsAction } from "./tabs.js";
+import { tabTitle, type Tab, type Tabs, type TabsAction } from "./openTabs.js";
 
 /** The longest a tab that is being closed is waited for while it writes its last change. */
 const CLOSE_MS = 2500;
