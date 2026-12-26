@@ -388,6 +388,7 @@ export function SampleButton() {
     <button
       type="button"
       className="ed-tool"
+      aria-label="Data"
       aria-haspopup="dialog"
       aria-expanded={!!s.editing}
       {...tip("Fill your pages with made-up data")}
@@ -404,7 +405,6 @@ export function SampleButton() {
           strokeLinejoin="round"
         />
       </svg>
-      Data
     </button>
   );
 }

@@ -456,9 +456,8 @@
 .ed-code-e { margin: 0; padding: 0 14px; font-family: var(--sans); }
 .ed-code-f { flex: none; margin: 0; padding: 12px 14px; color: var(--muted); font: var(--fw-regular) var(--fs-small) / 16px var(--sans); }
 
-/* Your edits: a bar over the page, and the list under it. */
-.ed-edits { position: absolute; left: calc(max(var(--ed-side, 56px), var(--ed-proj, 0px)) + 12px); right: calc(max(var(--ed-insp-cur, 0px), 210px) + 12px); top: 12px; z-index: 3; animation: k-fade var(--dur-fade) linear; width: fit-content; margin: 0 auto; color: var(--ink); font: var(--fw-regular) var(--fs-ui) / 18px var(--sans); }
-.ed-edits:has(> .ed-edits-list) { z-index: 4; }
+/* Your edits: a bar over the tools, in their column, and the list over it. */
+.ed-edits { position: relative; animation: k-fade var(--dur-fade) linear; color: var(--ink); font: var(--fw-regular) var(--fs-ui) / 18px var(--sans); }
 .ed-edits-bar { display: flex; align-items: center; gap: 10px; box-sizing: border-box; height: 44px; padding: 6px 6px 6px 14px; border-radius: var(--r-4); background: var(--float); box-shadow: var(--sh-isl); white-space: nowrap; }
 .ed-edits svg { flex: none; width: 14px; height: 14px; }
 .ed-edits .w { display: inline-flex; align-items: center; gap: 8px; font-weight: var(--fw-medium); }
@@ -473,7 +472,7 @@
 .ed-edits .n:hover, .ed-edits .n[aria-expanded="true"] { background: var(--fill); }
 .ed-edits .all { height: 32px; padding: 0 12px; border-radius: var(--r-3); background: var(--fill); }
 .ed-edits .all:hover { background: var(--fill-hover); }
-.ed-edits-list { position: absolute; left: 50%; top: 50px; box-sizing: border-box; width: 400px; max-height: min(420px, 60vh); padding: 6px; overflow: auto; border-radius: var(--r-4); background: var(--float); box-shadow: var(--sh-lift); font-size: var(--fs-ui); transform: translateX(-50%); }
+.ed-edits-list { position: absolute; left: 50%; bottom: 50px; box-sizing: border-box; width: 400px; max-height: min(420px, 60vh); padding: 6px; overflow: auto; border-radius: var(--r-4); background: var(--float); box-shadow: var(--sh-lift); font-size: var(--fs-ui); transform: translateX(-50%); }
 .ed-edits-list .g { padding: 6px 8px 4px; color: var(--muted); font-size: var(--fs-small); line-height: 16px; }
 .ed-edits-list .r { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 2px 0 8px; border-radius: var(--r-3); }
 .ed-edits-list .r:hover { background: var(--fill); }

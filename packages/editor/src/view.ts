@@ -71,6 +71,13 @@ export type Tool = "move" | "edit" | "comment";
 /** The one tool in hand: Move picks and moves pages, Edit picks what is on them, Comment pins a note, Draw sketches. */
 export const toolOf = (s: Pick<ViewState, "tool" | "draw">): Tool | "draw" => (s.draw !== null ? "draw" : s.tool);
 
+/** Edit is in hand, on the pages as they are now: Your edits shows. */
+export const editingByHand = (s: Pick<ViewState, "tool" | "draw" | "drawSelection" | "historyViewing" | "sheet">): boolean =>
+  toolOf(s) === "edit" && !s.drawSelection.length && s.historyViewing === null && s.sheet !== "compare";
+
+/** Opening one page or drawing alone puts the drawing tool down and picks no drawing. */
+const PENS_DOWN = { draw: null, drawLocked: false, drawSelection: [] } as const;
+
 /** What a new comment is about: a live element (`src` + `nth`), a frame (`frame:<id>`) or a drawn layer (`layer:<id>`). */
 export interface CommentTarget {
   src: string;
@@ -121,7 +128,10 @@ export interface ViewData {
   selection: readonly string[];
   /** The selected frame's id, or null. */
   selected: string | null;
-  /** The focused frame (E04 FR-1; double-click): the others dim. Only ever a selected frame; it follows a single click to another frame. */
+  /**
+   * What is open alone (E04 FR-1): a page's id, or the id of a screen drawn on the canvas (`focusDrawing`). A page open alone is also the
+   * selected one; with a drawn screen open no page is.
+   */
   focusedFrame: string | null;
   /** `prefers-reduced-motion`, read once when the editor opens (docs/polish.md). */
   reducedMotion: boolean;
@@ -199,6 +209,8 @@ export interface ViewState extends ViewData {
   pickMany: (frames: readonly string[], layers: readonly DrawnRef[]) => void;
   /** Focuses a frame (selecting it), or clears the focus with null and keeps the selection (Esc). */
   focusFrame: (id: string | null) => void;
+  /** Opens a screen drawn on the canvas alone. */
+  focusDrawing: (id: string) => void;
   /** Opens or closes the minimap. */
   toggleMinimap: () => void;
   /** ⌘\: hides all chrome, or brings it back. Hiding closes any open popover. */
@@ -299,7 +311,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
         selected: frames[0] ?? null,
         selectedConnector: null,
         selectedNotes: layers.length ? [] : s.selectedNotes,
-        focusedFrame: s.focusedFrame && frames.length === 1 ? frames[0]! : null,
+        focusedFrame: s.focusedFrame && frames.length === 1 ? frames[0]! : !frames.length && !s.selected ? s.focusedFrame : null,
         drawSelection: layers,
       })),
     reducedMotion: readReducedMotion(),
@@ -345,7 +357,17 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
             },
       ),
     focusFrame: (id) =>
-      set((s) => (id === null ? (s.focusedFrame ? { focusedFrame: null } : s) : { focusedFrame: id, selected: id, selection: [id], selectedConnector: null })),
+      set((s) =>
+        id === null
+          ? s.focusedFrame
+            ? { focusedFrame: null }
+            : s
+          : s.focusedFrame === id
+            ? { selected: id, selection: [id], selectedConnector: null }
+            : { focusedFrame: id, selected: id, selection: [id], selectedConnector: null, ...PENS_DOWN },
+      ),
+    focusDrawing: (id) =>
+      set((s) => (s.focusedFrame === id ? s : { focusedFrame: id, selected: null, selection: [], selectedConnector: null, selectedNotes: [], ...PENS_DOWN })),
     toggleMinimap: () => set((s) => ({ minimap: !s.minimap })),
     toggleChrome: () => set((s) => (s.chromeHidden ? { chromeHidden: false } : { chromeHidden: true, popover: null })),
     setDepth: (d) => set((s) => (s.depth === d ? s : { depth: d })),

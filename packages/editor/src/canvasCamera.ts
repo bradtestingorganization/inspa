@@ -321,11 +321,13 @@ export function canvasSafeArea(canvas: HTMLElement): Insets {
 
 /** The bar of the open page ends here (64 + 44), and the page has 24 px clear under it. */
 const OPEN_PAGE_TOP = 132;
+/** Room for the tool bar and one bar over it (Your edits, the drawing tools), so the page stays put as they come and go. */
+const OPEN_PAGE_BOTTOM = 136;
 
 /** The camera for a page open alone: as large as the free canvas allows, at most 100%, in the middle of it. */
 export function openPageCamera(canvas: HTMLElement, page: Box): Camera {
   const safe = canvasSafeArea(canvas);
-  return fitBox(page, canvas.clientWidth, canvas.clientHeight, { ...safe, top: OPEN_PAGE_TOP });
+  return fitBox(page, canvas.clientWidth, canvas.clientHeight, { ...safe, top: OPEN_PAGE_TOP, bottom: Math.max(safe.bottom, OPEN_PAGE_BOTTOM) });
 }
 
 /** The room the first open's fit has for the pages (fitFrames), before the canvas has any; null with no canvas laid out. */

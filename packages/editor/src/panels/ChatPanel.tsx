@@ -1,7 +1,8 @@
 /**
  * Chat, the left panel's first part: the open chat with the composer docked at its bottom, or the list of the design's
- * chats. An empty chat says what the next message is about; its words follow what is on the canvas (nothing picked, one
- * page open, pages picked, or drawing).
+ * chats. An empty chat invites a first message, in the middle of the panel; its words follow what is on the canvas
+ * (nothing picked, one page open, pages picked, the library, or drawing). What messages are about, while that is one page
+ * or one part of the library, is a note over the message box, in a new chat or a long one.
  */
 import { ORIGINAL_APP } from "@inspa/protocol";
 import { startsDesign } from "../designs/model.js";
@@ -36,6 +37,8 @@ import { useArrivals } from "./arrivals.js";
 import { ChatEntry } from "./ChatMessages.js";
 import { ReviewsLine, ReviewsList } from "./Reviews.js";
 import { useLibraryTopic } from "../system/libraryView.js";
+import { useDrawnScreens } from "../scene/alone.js";
+import { useDrawings } from "../scene/message.js";
 import { firstAsks, type FirstAsk } from "./suggest.js";
 import { tip } from "../surfaces/tips.js";
 import "./chat.css";
@@ -62,61 +65,48 @@ export function chatWords(s: {
 }): ChatWords {
   if (s.drawing)
     return {
-      title: "Show Claude what you mean",
-      lines: ["Circle something on a page, or rough out a screen, then say what you want.", "You never have to draw. A message on its own works too."],
+      title: "Stick figures welcome",
+      lines: ["Circle something, or rough out a screen, then say what you want."],
       suggestions: [],
     };
   if (s.library?.name)
     return {
-      title: s.library.name,
-      lines: [`Your next message is about ${s.library.name}. A change to it shows here, and on every page that uses it.`],
+      title: `Give ${s.library.name} a glow-up`,
+      lines: ["What you change here shows on every page that uses it."],
       suggestions: [],
     };
   if (s.library)
     return {
-      title: "Your library is open",
-      lines: ["Ask for a new component, or a change to your colors and text. Open one first to talk about just that one."],
+      title: "Fresh parts, made to order",
+      lines: ["Ask for a new component, or new colors and text. Open one to talk about just that one."],
       suggestions: [{ text: "Add a date picker in the same style" }, { text: "Make our buttons and fields look like one family" }],
     };
   const name = (id: string | null | undefined) => s.frames.find((f) => f.id === id)?.name;
-  const focused = name(s.focused);
-  if (focused)
-    return {
-      title: `Only ${focused} is open`,
-      lines: ["Your messages, edits and comments are about this page.", "Links still work: follow one and that page opens here instead."],
-      suggestions: [],
-    };
+  if (s.focused) return { title: "All eyes on this one", lines: ["What should be different? Big swings and tiny nudges both work."], suggestions: [] };
   const picked = s.selection.map(name).filter((n): n is string => !!n);
   if (picked.length)
     return {
-      title: picked.length === 1 ? `Only ${picked[0]}` : `${picked.length} pages picked`,
-      lines: [
-        `Your next message is about ${picked.length === 1 ? picked[0] : "these pages"}.`,
-        "Click a page to pick just that one. Hold Shift, or drag across them, to pick several.",
-      ],
+      title: picked.length === 1 ? `What's next for ${picked[0]}?` : `${picked.length} pages, one wish`,
+      lines: [picked.length === 1 ? "Say it here, or pick Edit and change it by hand." : "Your next message changes all of them."],
       suggestions: [],
     };
   if (!s.frames.length)
     return s.blank
       ? {
-          title: "Describe your first page",
-          lines: ["Say who it is for and what should be on it. It is built with your own components, and becomes the page your app opens on."],
+          title: "A blank page. The fun part.",
+          lines: ["Say who your first page is for and what should be on it."],
           suggestions: [{ text: "A landing page for a neighborhood bakery" }, { text: "A dashboard for the projects my team is working on" }],
         }
-      : { title: "No pages on the canvas", lines: ["Bring your pages back to change them, or describe a new one."], suggestions: [] };
+      : { title: "It's quiet in here", lines: ["Bring your pages back, or describe a new one."], suggestions: [] };
   return {
-    title: s.original ? "Your app is on the canvas" : "What would you like to change?",
-    lines: s.original
-      ? [
-          "Every page here is live. Describe what you want changed, pick Edit and change it by hand, or ask for a prototype of something new.",
-          "Your first change starts a new design. The original stays as it is.",
-        ]
-      : [
-          "Describe it here, or pick Edit and change it by hand. To talk about one page, click it first.",
-          s.direct
-            ? "Your changes go straight into the project. To try something on the side, start a new design."
-            : "Everything you change stays in this design. The original stays as it is.",
-        ],
+    title: s.original ? "Your app, but better?" : "What are we changing today?",
+    lines: [
+      s.original
+        ? "Go wild. Your first change starts a new design, and the original stays as it is."
+        : s.direct
+          ? "Say the word. Changes go straight into the project."
+          : "Go wild. It all stays in this design, and the original stays as it is.",
+    ],
     suggestions: firstAsks(s.frames),
   };
 }
@@ -232,6 +222,7 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
           <Empty original={data.original} prototype={where === "prototype"} />
         )}
       </div>
+      <AboutNote />
       {(can(role, "prompt") || can(role, "comment")) && (
         <Composer
           store={composer}
@@ -278,7 +269,7 @@ function Empty({ original, prototype }: { original: boolean; prototype: boolean 
     blank,
   });
   return (
-    <>
+    <div className="ed-chat-empty" data-testid="chat-empty">
       <b>{words.title}</b>
       {words.lines.map((l) => (
         <p key={l}>{l}</p>
@@ -298,7 +289,38 @@ function Empty({ original, prototype }: { original: boolean; prototype: boolean 
           ))}
         </div>
       )}
-    </>
+    </div>
+  );
+}
+
+/** Over the message box: the one page, or part of the library, that is open, so messages are about it. Closed, it comes back for another one. */
+function AboutNote() {
+  const frames = useDoc((d) => d.frames);
+  const drawn = useDrawnScreens();
+  const focused = useView((v) => v.focusedFrame);
+  const library = useLibraryTopic();
+  // A drawn screen is what messages are about while it is in the message.
+  const inMessage = useDrawings((d) => !focused || d.attached.includes(focused));
+  const [closed, setClosed] = useState<string | null>(null);
+  const page = frames.find((f) => f.id === focused);
+  const name = library ? library.name : (page ?? drawn.find((d) => d.id === focused))?.name;
+  const key = library ? `library:${name}` : focused;
+  useEffect(() => {
+    if (!name) setClosed(null);
+  }, [name]);
+  if (!name || closed === key) return null;
+  return (
+    <div className="ed-chat-about" role="status" data-testid="chat-about">
+      <span>
+        {library ? null : "Only "}
+        <b>{name}</b> is open.{library || page || inMessage ? " Messages are about it." : ""}
+      </span>
+      <button type="button" className="v-ib" aria-label="Close this note" data-testid="chat-about-close" onClick={() => setClosed(key)}>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+          <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+        </svg>
+      </button>
+    </div>
   );
 }
 

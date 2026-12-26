@@ -6,7 +6,7 @@
  *   .k-selchip      the chip on the selection with the component's name, riding with the box
  *   .k-hover        hover: 1 px dashed, never animated
  *   .k-measure      a measurement label (px and token); .k-pad the padding it measures
- *   .k-agent        the aura round what a run holds: a hairline and soft blooms drifting through the three spark
+ *   .k-agent        the aura round what a run holds: a hairline and soft blooms breathing in the three spark
  *                   colours, 3.2 s each way (29 Nov: an aura, never a comet or a stripe); reduced motion: a still aura
  *   .k-agentchip    the agent and the file it is editing; the name (<b>) is plain ink, the aura is the signal
  *   .k-landed       a change landed: a blue wash settles on exactly what changed, once, in 600 ms; on a .k-agent the
@@ -31,7 +31,7 @@
  * first. A teammate's colour is `data-person="1".."4"` (the fixed set, --person-1..4) or any `--k-color`.
  * Strokes are hairlines at any zoom: set `--k-zoom` to the camera's scale where the kit is drawn under a transform.
  * Only transform and opacity move, inside prefers-reduced-motion: no-preference (docs/polish.md, V3-01 M3); the agent's
- * aura drifts as a ::before layer of blooms, never by animating box-shadow.
+ * aura breathes as a ::before layer of blooms, never by animating box-shadow.
  */
 
 :where(.k-sel, .k-selchip, .k-hover, .k-cursor) { --k-color: var(--sel); }
@@ -99,7 +99,7 @@
 .k-pad { background: var(--measure-soft); }
 
 /* The agent (DS-Canvas "Agent working", inspa.css .k-agent, 29 Nov): an aura, not a comet or a stripe. A hairline
-   for the exact edge and three soft blooms, one per spark colour, that drift round the box through the three colours.
+   for the exact edge and three soft blooms, one per spark colour, that breathe round it.
    The spark is mixed with transparent, so there is no raw colour. The blue leaves anything the aura is on. */
 .k-agent {
   --k-s1: var(--spark-1);
@@ -108,9 +108,9 @@
   border-radius: var(--r-1);
   box-shadow: 0 0 0 var(--k-px) color-mix(in srgb, var(--k-s1) 45%, transparent);
 }
-/* The blooms live on ::before (V3-01 M3, loop recipe: compositor only), so the drift and the landing fade move only its
-   transform and opacity; the box's own box-shadow never animates. Each bloom sits off-centre in its own spark colour,
-   so as the layer drifts the colours trade sides round the box. */
+/* The blooms live on ::before (V3-01 M3, loop recipe: compositor only), so the breath and the landing fade change only its
+   opacity; the box's own box-shadow never animates. They are even round the box and never move: a bloom that drifts
+   lies over the box on one side and leaves a gap on the other. Sized in screen px, so they hug it at any zoom. */
 .k-agent::before {
   content: "";
   position: absolute;
@@ -118,9 +118,9 @@
   border-radius: var(--r-1);
   pointer-events: none;
   box-shadow:
-    -6px -4px 16px 3px color-mix(in srgb, var(--k-s1) 28%, transparent),
-    8px 2px 26px 6px color-mix(in srgb, var(--k-s2) 18%, transparent),
-    0 10px 34px 10px color-mix(in srgb, var(--k-s3) 12%, transparent);
+    0 0 calc(10 * var(--k-px)) calc(1 * var(--k-px)) color-mix(in srgb, var(--k-s1) 34%, transparent),
+    0 0 calc(20 * var(--k-px)) calc(3 * var(--k-px)) color-mix(in srgb, var(--k-s2) 24%, transparent),
+    0 0 calc(32 * var(--k-px)) calc(6 * var(--k-px)) color-mix(in srgb, var(--k-s3) 16%, transparent);
 }
 .k-agentchip {
   display: inline-flex;
@@ -271,8 +271,8 @@
 
 /* Motion: a selection that follows another is drawn in its own place at once and fades in there; it never slides from
    one element to the next. Its place is an inline transform, so no CSS transition here. The chip's label crossfades; its width changes at once. Hover never
-   animates. The agent's aura drifts
-   through the spark colours, 3.2 s each way, and fades out in 320 ms when it lands. A skeleton bar breathes (opacity
+   animates. The agent's aura breathes
+   (opacity, 3.2 s each way), and fades out in 320 ms when it lands. A skeleton bar breathes (opacity
    65 to 100%, 1.8 s each way); it never sweeps. A loading frame's skeleton waits 300 ms; its content crossfades in over 120 ms. */
 @media (prefers-reduced-motion: no-preference) {
   .k-agent::before { animation: k-aura 3.2s var(--ease-in-out) infinite alternate; }
@@ -287,9 +287,8 @@
 }
 @keyframes k-fade { from { opacity: 0; } }
 @keyframes k-aura {
-  0% { opacity: 0.85; transform: translate(0, 0) scale(1); }
-  50% { opacity: 1; transform: translate(10px, -8px) scale(1.02); }
-  100% { opacity: 0.9; transform: translate(-6px, 6px) scale(0.99); }
+  from { opacity: 0.55; }
+  to { opacity: 1; }
 }
 @keyframes k-aura-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes k-settle { from { opacity: 1; } to { opacity: 0; } }

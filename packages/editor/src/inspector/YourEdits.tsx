@@ -1,10 +1,10 @@
-/** The bar over the page while you edit by hand: how many changes you made, the list of them, and undo for each or all. */
+/** The bar over the tools while you edit by hand: how many changes you made, the list of them, and undo for each or all. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCommands, useDoc, useSession, useView } from "../stores.js";
 import { can } from "../people/roles.js";
 import { useRole } from "../people/useRole.js";
 import { toast } from "../surfaces/toasts.js";
-import { toolOf } from "../view.js";
+import { editingByHand } from "../view.js";
 import { handEdits, undoAllSteps } from "./edits.js";
 
 const Icon = ({ d }: { d: string }) => (
@@ -14,7 +14,7 @@ const Icon = ({ d }: { d: string }) => (
 );
 
 export function YourEdits() {
-  const editing = useView((s) => toolOf(s) === "edit" && s.historyViewing === null && s.sheet !== "compare");
+  const editing = useView(editingByHand);
   return can(useRole(), "edit") && editing ? <Bar /> : null;
 }
 

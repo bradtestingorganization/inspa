@@ -123,6 +123,13 @@
   .ed-fr > .v-fh .v-chip::after { transition: none; }
 }
 
+/* Focus, at the right end of the name line. Always there, quiet until the pointer is on it. */
+.ed-expand { display: grid; place-items: center; flex: none; box-sizing: border-box; width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--r-2); background: transparent; color: var(--ink-2); pointer-events: auto; cursor: default; }
+.ed-fr > .v-fh > .ed-expand { margin-left: auto; }
+.ed-expand > svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ed-expand:hover { background: var(--float); color: var(--ink); box-shadow: var(--sh-1); }
+.ed .ed-expand:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
 /* The viewport edges: invisible strips just outside the frame, 8 px on screen. */
 .v-fr-edge { position: absolute; z-index: 1; }
 .v-fr-edge--r { top: 0; bottom: 0; left: 100%; width: calc(8 * var(--ed-px, 1px)); margin-left: calc(-3 * var(--ed-px, 1px)); cursor: ew-resize; }
