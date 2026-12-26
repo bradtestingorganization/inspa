@@ -25,6 +25,8 @@ export const LAUNCHER_CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
   "connect-src 'self' ws://127.0.0.1:* ws://localhost:*",
+  // The tabs: each open project's canvas, which its own server on this computer serves.
+  "frame-src http://127.0.0.1:* http://localhost:*",
   "object-src 'none'",
   "base-uri 'none'",
   "frame-ancestors 'none'",

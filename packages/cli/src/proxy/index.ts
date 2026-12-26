@@ -201,6 +201,8 @@ export interface ProxyOptions {
    * (or returning undefined, e.g. before the UI server is up) falls back to any page on this machine.
    */
   uiPort?: () => number | undefined;
+  /** The port of Inspa's Home, when it opened this project: its tabs hold the UI, so it is allowed above it. */
+  homePort?: number;
   /** Called once, the first time a page's framing headers are changed, with what was changed (./headers.ts). */
   onHeadersAdjusted?: (changes: string[]) => void;
   /**
@@ -578,7 +580,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
       ? {
           target,
           proxyHost,
-          frameAncestors: frameAncestorsFor(options.uiPort?.()),
+          frameAncestors: frameAncestorsFor(options.uiPort?.(), options.homePort),
           report: (changes) => {
             if (reported || !changes.length) return;
             reported = true;

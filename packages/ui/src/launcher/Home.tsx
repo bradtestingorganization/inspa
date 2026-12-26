@@ -71,6 +71,24 @@ function Card({
   );
 }
 
+/** Help and Settings, at the end of the tabs. */
+export const HomeEnd = ({ onHelp, onSettings }: { onHelp: () => void; onSettings: () => void }) => (
+  <>
+    <button type="button" className="st-ib" aria-label="Help" title="Help" data-testid="home-help" onClick={onHelp}>
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="8" cy="8" r="6" />
+        <path d="M6.3 6.4a1.8 1.8 0 1 1 2.6 1.6c-.6.3-.9.6-.9 1.2M8 11.4v.01" />
+      </svg>
+    </button>
+    <button type="button" className="st-ib" aria-label="Settings" title="Settings" data-testid="home-settings" onClick={onSettings}>
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
+        <circle cx="8" cy="8" r="2.2" />
+        <path d="M8 2v1.8M8 12.2V14M2 8h1.8M12.2 8H14M3.8 3.8L5 5M11 11l1.2 1.2M3.8 12.2L5 11M11 5l1.2-1.2" />
+      </svg>
+    </button>
+  </>
+);
+
 export interface HomeProps {
   api: LauncherApi;
   /** Null until the first answer. */
@@ -93,8 +111,6 @@ export interface HomeProps {
   onClone: () => void;
   onNew: () => void;
   onOpenFolder: () => void;
-  onSettings: () => void;
-  onHelp: () => void;
   /** Neither agent is ready: the way to sign in. */
   onSignIn: (() => void) | null;
 }
@@ -117,8 +133,6 @@ export function Home({
   onClone,
   onNew,
   onOpenFolder,
-  onSettings,
-  onHelp,
   onSignIn,
 }: HomeProps) {
   const [typed, setTyped] = useState("");
@@ -180,43 +194,6 @@ export function Home({
 
   return (
     <div className="st-home" data-testid="launcher-home">
-      <header>
-        <nav className="hm-isl hm-isl--start" aria-label="Inspa">
-          <svg className="hm-mark" viewBox="14.5 14.5 75 75" fill="none" aria-hidden="true">
-            <path d="M78 30H86V86H30V78" stroke="currentColor" strokeWidth="5" strokeLinecap="square" />
-            <rect x="22" y="22" width="56" height="56" stroke="var(--sel)" strokeWidth="5" />
-            {[17.3, 73.3].flatMap((x) =>
-              [17.3, 73.3].map((y) => (
-                <rect key={`${x}-${y}`} x={x} y={y} width="9.4" height="9.4" rx="1.2" fill="var(--on-ink)" stroke="var(--sel)" strokeWidth="3.6" />
-              )),
-            )}
-            <path d="M34.5 53.3A15.5 15.5 0 0 1 65.5 53.3A8.9 8.9 0 0 1 47.7 53.3" stroke="currentColor" strokeWidth="6.2" strokeLinecap="round" />
-          </svg>
-          <span className="hm-tab" aria-current="page">
-            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
-              <rect x="2.5" y="2.5" width="4.4" height="4.4" rx="1.2" />
-              <rect x="9.1" y="2.5" width="4.4" height="4.4" rx="1.2" />
-              <rect x="2.5" y="9.1" width="4.4" height="4.4" rx="1.2" />
-              <rect x="9.1" y="9.1" width="4.4" height="4.4" rx="1.2" />
-            </svg>
-            Home
-          </span>
-        </nav>
-        <div className="hm-isl hm-isl--end">
-          <button type="button" className="st-ib" aria-label="Help" title="Help" data-testid="home-help" onClick={onHelp}>
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <circle cx="8" cy="8" r="6" />
-              <path d="M6.3 6.4a1.8 1.8 0 1 1 2.6 1.6c-.6.3-.9.6-.9 1.2M8 11.4v.01" />
-            </svg>
-          </button>
-          <button type="button" className="st-ib" aria-label="Settings" title="Settings" data-testid="home-settings" onClick={onSettings}>
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
-              <circle cx="8" cy="8" r="2.2" />
-              <path d="M8 2v1.8M8 12.2V14M2 8h1.8M12.2 8H14M3.8 3.8L5 5M11 11l1.2 1.2M3.8 12.2L5 11M11 5l1.2-1.2" />
-            </svg>
-          </button>
-        </div>
-      </header>
       <main>
         <div className="hm-top st-ground">
           <h1>Projects</h1>

@@ -36,8 +36,10 @@ export function DesignsMenu() {
       setBusy(null);
     }
   };
+  /** It opened in a tab of its own, and this page stays. */
+  const shut = () => view.getState().open(null);
   const open = (slug: string) =>
-    slug === (current?.slug ?? ORIGINAL_APP) ? view.getState().open(null) : void run(slug, () => cmd.open(slug), "That design didn't open");
+    slug === (current?.slug ?? ORIGINAL_APP) ? view.getState().open(null) : void run(slug, () => cmd.open(slug).then(shut), "That design didn't open");
   const rename = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const name = String(new FormData(e.currentTarget).get("name")).trim();
@@ -157,7 +159,9 @@ export function DesignsMenu() {
                 type="button"
                 className="ds-ghost"
                 disabled={busy !== null}
-                onClick={() => void run(current.slug, () => cmd.create({ name: `${current.name} copy`, from: current.slug }), "It wasn't duplicated")}
+                onClick={() =>
+                  void run(current.slug, () => cmd.create({ name: `${current.name} copy`, from: current.slug }).then(shut), "It wasn't duplicated")
+                }
               >
                 Duplicate
               </button>

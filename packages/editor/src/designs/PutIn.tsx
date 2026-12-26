@@ -87,7 +87,7 @@ export function PutIn({ onClose, closing }: { onClose: () => void; closing: bool
   };
   const openApp = async () => {
     setBusy("open");
-    await cmd.open(ORIGINAL_APP).catch((e: unknown) => {
+    await cmd.open(ORIGINAL_APP).then(onClose, (e: unknown) => {
       setBusy(null);
       setError(why(e, "Your app didn't open"));
     });

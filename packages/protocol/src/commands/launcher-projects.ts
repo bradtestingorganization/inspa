@@ -246,6 +246,16 @@ export const homeCloseCommand = defineCommand({
   response: z.object({ ok: z.literal(true) }),
 });
 
+export const homeTabsCommand = defineCommand({
+  name: "launcher.homeTabs",
+  group: "launcher",
+  method: "POST",
+  path: "/api/launcher/home/tabs",
+  summary: "The projects that have a tab in Inspa's window. They keep running when another project opens.",
+  request: z.object({ paths: z.array(LauncherFolderSchema) }),
+  response: z.object({ ok: z.literal(true) }),
+});
+
 export const homeTrashCommand = defineCommand({
   name: "launcher.homeTrash",
   group: "launcher",
@@ -660,6 +670,7 @@ export const launcherProjectCommands = [
   homeDesignCommand,
   homeDeleteDesignCommand,
   homeCloseCommand,
+  homeTabsCommand,
   homeTrashCommand,
   setupProjectCommand,
   saveSetupCommand,

@@ -37,7 +37,7 @@ import { expect, test, type Page } from "@playwright/test";
 // @ts-expect-error the compat harness is plain .mjs with no declarations
 import * as compat from "../scripts/compat/lib/prepare.mjs";
 import { designDir, makeDemoCopy, product, removeDir, seedWorkspace } from "./helpers";
-import { openFolder, startLauncher, type E2eLauncher } from "./launcher-helpers";
+import { openFolder, startLauncher, toCanvas, type E2eLauncher } from "./launcher-helpers";
 import { conclude, config as rules, type MachineReading, readMachine, type Result } from "./perf-fitness";
 import { allowedMs, finalVerdict } from "./perf-stats.mjs";
 
@@ -204,11 +204,7 @@ for (const s of STACKS) {
         });
       });
       await page.goto(launcher.url);
-      const launcherOrigin = new URL(launcher.url).origin;
-      const onEditor = page.waitForURL((to) => to.origin !== launcherOrigin, {
-        timeout: 240_000,
-        waitUntil: "commit",
-      });
+      const onEditor = toCanvas(page, 240_000);
       onEditor.catch(() => {});
       // The launcher's open answer carries the support matrix's note for the stack (#1532, ON-2); kept to check below.
       // Read on the way to the page: once the page has moved on to the editor, the browser no longer has the answer.

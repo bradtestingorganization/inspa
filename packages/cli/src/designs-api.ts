@@ -4,6 +4,9 @@
  * A running design is a whole second daemon in this process, on the design's worktree: its own dev server, proxy,
  * session, watcher and event bus. So no route knows about designs. This file starts and stops those daemons and, once a
  * design is open, hands each request ({@link DesignsApi.take}) and each event socket to its daemon.
+ *
+ * Each tab of Inspa has its own design open ({@link tabOf}), so two of them can show two designs of one project. Who
+ * names no tab (an agent, a script, the editor alone in a browser) gets the design that was opened last.
  */
 import { mkdir, readFile, utimes, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -21,6 +24,7 @@ import {
   listDesignsCommand,
   openDesignCommand,
   ORIGINAL_APP,
+  TAB_HEADER,
   planPutInCommand,
   publishProjectCommand,
   putInCommand,
@@ -82,6 +86,20 @@ const ONE_SESSION = /^\/api\/session\/(new|fork|switch|discard|catch-up)$/;
 /** Always answered for the user's folder: designs, the projects, and Inspa's settings (designs get a copy). */
 const SHARED = /^\/api\/(designs|home|launcher|settings|controls)(\/|$)/;
 const SETTINGS = /^\/api\/(settings|controls|launcher\/setup)(\/|$)/;
+
+/** The tab a request comes from: the editor's page has it in its address, and says it on every request. "" is none. */
+export function tabOf(req: IncomingMessage): string {
+  const page = (at: string | undefined) => {
+    try {
+      return new URL(at ?? "", "http://x").searchParams.get("tab");
+    } catch {
+      return null;
+    }
+  };
+  // A socket and a picture can carry no header of ours: the one has it in its own address, the other in its page's.
+  const tab = req.headers[TAB_HEADER] ?? (req.headers.upgrade ? page(req.url) : page(req.headers.referer));
+  return typeof tab === "string" && /^[\w-]{1,64}$/.test(tab) ? tab : "";
+}
 
 /** A design's daemon, as index.ts `start` returns it. */
 export interface DesignDaemon {
@@ -160,16 +178,22 @@ export function createDesignsApi(o: {
   const starting = new Map<string, Promise<DesignDaemon>>();
   /** A design's folder is locked until its daemon is down. */
   const stopping = new Map<string, Promise<void>>();
-  let open: string | null = null;
+  /** What each tab has open, and what was opened last. */
+  const opened = new Map<string, string>();
+  let last: string | null = null;
+  const openIn = (tab: string): string | null => (tab ? (opened.get(tab) ?? null) : last);
   /** The original app takes changes itself (core `startedHere`). Read again whenever it is opened or listed. */
   let direct = false;
   let closed = false;
-  const sockets = new Set<Duplex>();
+  /** The event sockets, with their tabs. */
+  const sockets = new Map<Duplex, string>();
+  /** Somebody is looking at it: a design nobody sees may be stopped, and starts again when it is asked for. */
+  const seen = (slug: string): boolean => last === slug || [...sockets.values()].some((tab) => openIn(tab) === slug);
   /** Git allows one worktree change at a time. */
-  let last: Promise<unknown> = Promise.resolve();
+  let turn: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
-    const next = last.catch(() => undefined).then(work);
-    last = next;
+    const next = turn.catch(() => undefined).then(work);
+    turn = next;
     return next;
   };
 
@@ -232,7 +256,7 @@ export function createDesignsApi(o: {
       running.set(slug, d);
       for (const other of [...running.keys()]) {
         if (running.size <= MAX_RUNNING) break;
-        if (other !== slug && other !== open && !busy(other)) void stop(other).catch(() => undefined);
+        if (other !== slug && !seen(other) && !busy(other)) void stop(other).catch(() => undefined);
       }
       return d;
     };
@@ -241,7 +265,7 @@ export function createDesignsApi(o: {
     return going;
   }
 
-  /** Set while a design is open. */
+  /** Set while nobody looks at the original app. */
   let away: { over: Promise<void>; end: () => void } | undefined;
   const leave = () => {
     let end = () => {};
@@ -253,7 +277,7 @@ export function createDesignsApi(o: {
     away = undefined;
   };
 
-  async function openDesign(slug: string, ifNone = false): Promise<string> {
+  async function openDesign(slug: string, tab: string, ifNone = false): Promise<string> {
     let url: string;
     if (slug === ORIGINAL_APP) {
       const unavailable = await core.designsUnavailable(root);
@@ -265,17 +289,16 @@ export function createDesignsApi(o: {
       url = d.appUrl;
       await core.touchSession(d.session.current()!);
     }
-    if (ifNone && open !== null) return running.get(open)?.appUrl ?? o.originalUrl();
-    if (open !== slug) {
-      open = slug;
-      if (slug === ORIGINAL_APP) back();
-      else {
-        leave();
-        void dropSpare();
-      }
-      // The client connects again, and gets the events of what is open now.
-      for (const socket of sockets) socket.destroy();
-    }
+    const was = openIn(tab);
+    if (ifNone && was !== null) return running.get(was)?.appUrl ?? o.originalUrl();
+    const before = last;
+    if (tab) opened.set(tab, slug);
+    last = slug;
+    if (seen(ORIGINAL_APP)) back();
+    else leave();
+    if (slug !== ORIGINAL_APP && was !== slug) void dropSpare();
+    // The client connects again, and gets the events of what is open now.
+    for (const [socket, of] of sockets) if (of ? of === tab && was !== slug : before !== slug) socket.destroy();
     return url;
   }
 
@@ -306,7 +329,8 @@ export function createDesignsApi(o: {
     };
   }
 
-  async function list() {
+  async function list(tab: string) {
+    const open = openIn(tab);
     const unavailable = await core.designsUnavailable(root);
     if (unavailable) {
       const { reason, message } = unavailable;
@@ -360,7 +384,7 @@ export function createDesignsApi(o: {
   }
 
   function selected(page = "/"): void {
-    if (!o.ahead || closed || open !== ORIGINAL_APP || direct || making) return;
+    if (!o.ahead || closed || !seen(ORIGINAL_APP) || direct || making) return;
     if (!spare) {
       const made = async () => {
         const s = await inTurn(async () => {
@@ -424,20 +448,20 @@ export function createDesignsApi(o: {
 
   /** The first change on the original app: the design it goes to, one for changes that arrive together. */
   let making: Promise<{ slug: string; daemon: DesignDaemon; shown: boolean }> | undefined;
-  const makeForChange = () =>
+  const makeForChange = (tab: string) =>
     (making ??= (async () => {
       const names = new Set((await core.listDesigns(root)).map((x) => x.name));
       let name = "New design";
       for (let n = 2; names.has(name); n++) name = `New design ${n}`;
       const ready = await useSpare(name);
       if (ready) {
-        await openDesign(ready.slug);
+        await openDesign(ready.slug, tab);
         return ready;
       }
       const s = await inTurn(() => core.createDesign(root, { name }));
       const { slug } = s.design!;
       try {
-        await openDesign(slug);
+        await openDesign(slug, tab);
         return { slug, daemon: await run(slug), shown: false };
       } catch (e) {
         await inTurn(() => core.removeDesign(root, s)).catch(() => undefined); // nothing is in it yet
@@ -491,21 +515,21 @@ export function createDesignsApi(o: {
   };
 
   /** Serve `command`: its request checked, its refusals answered. */
-  const designRoute = (command: Command, work: (input: never) => Promise<unknown>): CommandRoute => {
-    const reply = async (input: unknown): Promise<CommandReply> => {
+  const designRoute = (command: Command, work: (input: never, tab: string) => Promise<unknown>): CommandRoute => {
+    const reply = async (input: unknown, tab: string): Promise<CommandReply> => {
       const asked = command.request.safeParse(input);
       if (!asked.success)
         return [400, { ok: false, reason: "invalid-request", error: asked.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") }];
       try {
-        return [200, await work(asked.data as never)];
+        return [200, await work(asked.data as never, tab)];
       } catch (e) {
         const { status, body } = refusal(e);
         return [status, body];
       }
     };
     return command.method === "GET"
-      ? commandReadReply(command, {}, (c) => reply(c.req.query()))
-      : commandRoute(command, { body: { maxBytes: 100_000 } }, (body) => reply(body));
+      ? commandReadReply(command, {}, (c) => reply(c.req.query(), tabOf(c.env.incoming)))
+      : commandRoute(command, { body: { maxBytes: 100_000 } }, (body, c) => reply(body, tabOf(c.env.incoming)));
   };
 
   /** Installs packages when a written package.json asks for others than before. */
@@ -529,14 +553,17 @@ export function createDesignsApi(o: {
   }
 
   const routes = [
-    designRoute(listDesignsCommand, list),
+    designRoute(listDesignsCommand, (_: unknown, tab) => list(tab)),
     designRoute(createDesignCommand, async ({ name, from, pages }: { name: string; from?: string; pages?: string[] }) => {
       const s = await inTurn(async () =>
         core.createDesign(root, { name, ...(from && from !== ORIGINAL_APP ? { from: await find(from) } : {}), ...(pages ? { pages } : {}) }),
       );
       return { ok: true, design: await publicDesign(s) };
     }),
-    designRoute(openDesignCommand, async ({ slug, ifNone }: { slug: string; ifNone?: boolean }) => ({ ok: true, url: await openDesign(slug, ifNone), open })),
+    designRoute(openDesignCommand, async ({ slug, ifNone, tab: asked }: { slug: string; ifNone?: boolean; tab?: string }, from) => {
+      const tab = asked ?? from;
+      return { ok: true, url: await openDesign(slug, tab, ifNone), open: openIn(tab) };
+    }),
     designRoute(startDesignCommand, async ({ slug }: { slug: string }) => ({
       ok: true,
       url: slug === ORIGINAL_APP ? o.originalUrl() : (await run(slug)).appUrl,
@@ -546,17 +573,18 @@ export function createDesignsApi(o: {
       await core.renameSession(s, name);
       return { ok: true, design: await publicDesign(s) };
     }),
-    designRoute(deleteDesignCommand, ({ slug, stop: first }: { slug: string; stop?: boolean }) =>
+    designRoute(deleteDesignCommand, ({ slug, stop: first }: { slug: string; stop?: boolean }, from) =>
       inTurn(async () => {
         await starting.get(slug)?.catch(() => undefined);
         const s = await find(slug);
         if (first) await stopWork(slug);
         if (busy(slug)) throw new core.SessionBusyError();
-        if (open === slug) await openDesign(ORIGINAL_APP);
+        for (const [tab, open] of opened) if (open === slug) await openDesign(ORIGINAL_APP, tab);
+        if (last === slug) await openDesign(ORIGINAL_APP, "");
         await stop(slug);
         await core.removeDesign(root, s);
         o.removed?.(s);
-        return { ok: true, open };
+        return { ok: true, open: openIn(from) };
       }),
     ),
     designRoute(designUpdatesCommand, async ({ slug }: { slug: string }) => core.designUpdates(await find(slug))),
@@ -618,8 +646,9 @@ export function createDesignsApi(o: {
         return { ok: true, files, ...packages.said() };
       }),
     ),
-    designRoute(publishProjectCommand, (asked: { name: string; private: boolean; anyway?: boolean }) =>
+    designRoute(publishProjectCommand, (asked: { name: string; private: boolean; anyway?: boolean }, from) =>
       inTurn(async () => {
+        const open = openIn(from);
         const base = open && open !== ORIGINAL_APP ? (await find(open)).design!.baseRef : undefined;
         const publish = () => core.publishProject(root, { ...asked, run: o.run ?? githubRunner, ...(base ? { branches: [base] } : {}) });
         let done: core.PublishResult | undefined;
@@ -668,11 +697,13 @@ export function createDesignsApi(o: {
         return true;
       }
       if (!path.startsWith("/api/") || SHARED.test(path)) return false;
+      const tab = tabOf(req);
+      const open = openIn(tab);
       if (open === null) {
         if (reads || (KEEPS_FILES.test(path) && path !== "/api/chats") || NEEDS_CHANGES.test(path)) return false;
         // A change before the page has opened anything never goes into the user's folder: it is one on the original app,
         // and so is its chat.
-        return openDesign(ORIGINAL_APP, true).then(
+        return openDesign(ORIGINAL_APP, tab, true).then(
           () => designs.take(req, res),
           () => false, // No designs here (no git): changes go to the project's own files.
         );
@@ -680,7 +711,15 @@ export function createDesignsApi(o: {
       if (open !== ORIGINAL_APP || direct) {
         if (ONE_SESSION.test(path)) refuse(res, new Refusal(409, "design", "A design is one session: use the designs commands."));
         else if (open === ORIGINAL_APP) return false;
-        else answerFrom(running.get(open)!, req, res);
+        else {
+          const d = running.get(open);
+          if (d) answerFrom(d, req, res);
+          else
+            run(open).then(
+              (started) => answerFrom(started, req, res),
+              (e: unknown) => refuse(res, e),
+            );
+        }
         return true;
       }
       // The first change's chat is made in its design, so a chat from before designs, in the user's folder, is not offered.
@@ -692,8 +731,10 @@ export function createDesignsApi(o: {
       if (reads || KEEPS_FILES.test(path)) return false;
       if (NEEDS_CHANGES.test(path)) refuse(res, new Refusal(409, "original", "This is the original app: it has no changes. Open a design first."));
       else
-        makeForChange().then(
-          ({ slug, daemon, shown }) => {
+        makeForChange(tab).then(
+          async ({ slug, daemon, shown }) => {
+            // Another tab's change made it, at the same time.
+            if (openIn(tab) !== slug) await openDesign(slug, tab);
             res.setHeader("x-inspa-design", slug);
             // An app that has shown a page watches its files.
             if (!shown) res.once("finish", () => touchAgain(slug));
@@ -704,10 +745,17 @@ export function createDesignsApi(o: {
       return true;
     },
     takeUpgrade(req, socket, head) {
-      sockets.add(socket);
+      const tab = tabOf(req);
+      sockets.set(socket, tab);
       socket.once("close", () => sockets.delete(socket));
+      const open = openIn(tab);
       if (open === null || open === ORIGINAL_APP) return false;
-      const d = running.get(open)!;
+      const d = running.get(open);
+      // It was stopped while nobody looked: the client asks for its page's data, which starts it, and connects again.
+      if (!d) {
+        socket.destroy();
+        return true;
+      }
       lend(d, req);
       d.inspa.server.emit("upgrade", req, socket, head);
       return true;

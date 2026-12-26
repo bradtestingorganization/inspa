@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { designDir, makeDemoCopy, product, removeDir, seedWorkspace } from "./helpers";
-import { openFolder, startLauncher, type E2eLauncher } from "./launcher-helpers";
+import { openFolder, startLauncher, toCanvas, type E2eLauncher } from "./launcher-helpers";
 
 const FILE = "src/screens/HomePage.tsx";
 
@@ -71,11 +71,7 @@ test("a project without the build plugin: selecting a heading shows Replace text
     }
   });
   await page.goto(launcher.url);
-  const launcherOrigin = new URL(launcher.url).origin;
-  const onEditor = page.waitForURL((to) => to.origin !== launcherOrigin, {
-    timeout: 240_000,
-    waitUntil: "commit",
-  });
+  const onEditor = toCanvas(page, 240_000);
   await openFolder(page, dir);
   await onEditor;
 

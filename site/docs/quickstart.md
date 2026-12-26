@@ -26,6 +26,8 @@ node ../inspa/packages/cli/bin/inspa.js
 
 inspa opens in your browser with your app first in the list. Open it. inspa starts your app with its own start command, or uses it as it is if it's already running, and lays its pages out on the canvas.
 
+Each project and design opens in a tab of its own at the top of the window, next to Home, so you can have two open and go back and forth.
+
 Opening a project changes none of its files.
 
 > No app at hand? Choose **New project** on the Home screen. It starts a real React app on your computer.

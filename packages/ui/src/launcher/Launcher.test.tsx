@@ -70,7 +70,7 @@ describe("Home", () => {
     await waitFor(() => expect(navigate).toHaveBeenCalledWith(EDITOR));
     // It goes to the top of the list.
     expect(post).toHaveBeenCalledWith("/api/launcher/recents", { path: "/work/shop" });
-    expect(post).toHaveBeenCalledWith("/api/launcher/home/design", { path: "/work/shop", slug: "calmer" });
+    expect(post).toHaveBeenCalledWith("/api/launcher/home/design", { path: "/work/shop", slug: "calmer", tab: expect.any(String) });
   });
 
   it("takes a project off Home with an Undo, and asks before it deletes its folder or a design", async () => {
@@ -132,7 +132,7 @@ describe("Home", () => {
         .fn()
         .mockRejectedValueOnce(new LauncherApiError(0, NO_ANSWER))
         .mockResolvedValue({ projects: [project({})] }),
-      post: vi.fn(),
+      post: vi.fn(async () => ({}) as never),
       open: vi.fn(),
     };
     render(<Launcher steps={[]} api={api} />);
@@ -158,7 +158,7 @@ describe("Home", () => {
     fireEvent.change(page.getByRole("combobox", { name: "In" }), { target: { value: "original" } });
     fireEvent.click(page.getByRole("button", { name: "Open just this page" }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith(canvasUrl(EDITOR, { page: "/invoices?status=paid", alone: true })));
-    expect(post).toHaveBeenCalledWith("/api/launcher/home/design", { path: "/work/shop", slug: "original" });
+    expect(post).toHaveBeenCalledWith("/api/launcher/home/design", { path: "/work/shop", slug: "original", tab: expect.any(String) });
   });
 
   it("makes a new project in the look that was chosen, and opens it", async () => {

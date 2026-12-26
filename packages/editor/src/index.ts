@@ -58,7 +58,7 @@ export {
   type SessionStore,
   type Step,
 } from "./session.js";
-export { startsDesign } from "./designs/model.js";
+export { originalName, startsDesign } from "./designs/model.js";
 export {
   chromeScale,
   createDocStore,
