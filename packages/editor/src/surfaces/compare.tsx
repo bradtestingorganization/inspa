@@ -4,6 +4,7 @@
  * (`role="slider"`), moves 1:1 while dragging with snap settle on release, and steps 10% on ← / →.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useAppLook } from "../frames/facts.js";
 import { useCommands, useDoc } from "../stores.js";
 
 export interface CompareTarget {
@@ -54,7 +55,7 @@ export function CompareSlider({ frameId }: { frameId: string }) {
   const o = "frameId" in cmp.other ? frames.find((x) => x.id === (cmp.other as { frameId: string }).frameId) : null;
   const src = "src" in cmp.other ? cmp.other.src : (o?.src ?? null);
   const label = "label" in cmp.other ? cmp.other.label : (o?.name ?? "Original");
-  return <Slider w={f.w} h={f.h} src={src} before={label} after={cmp.label ?? f.name} />;
+  return <Slider page={f.id} w={f.w} h={f.h} src={src} before={label} after={cmp.label ?? f.name} />;
 }
 
 function StepSlider({ w, h, stepN, before, after }: { w: number; h: number; stepN: number; before: string; after: string }) {
@@ -87,7 +88,10 @@ export function Slider({
   afterImg,
   before,
   after,
+  page = "",
 }: {
+  /** The page it compares, for the theme it is looked at in. */
+  page?: string;
   w: number;
   h: number;
   src: string | null;
@@ -100,6 +104,7 @@ export function Slider({
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState(0.5);
   const [dragging, setDragging] = useState(false);
+  const { name, colorScheme } = useAppLook(page);
   const move = (x: number, snapRound = false) => {
     const r = box.current?.getBoundingClientRect();
     if (!r || !r.width) return;
@@ -108,11 +113,13 @@ export function Slider({
   };
   return (
     <div ref={box} className="ed-cmp" data-testid="compare-slider" data-dragging={dragging ? "" : undefined} onPointerDown={(e) => e.stopPropagation()}>
-      {afterSrc && <iframe className="ed-cmp-app" src={afterSrc} title={`${after} (after)`} tabIndex={-1} width={w} height={h} />}
+      {afterSrc && (
+        <iframe name={name} style={{ colorScheme }} className="ed-cmp-app" src={afterSrc} title={`${after} (after)`} tabIndex={-1} width={w} height={h} />
+      )}
       {afterImg && <img className="ed-cmp-img" src={afterImg} alt={`${after} screen`} draggable={false} />}
       <div className="ed-cmp-pane" style={{ clipPath: `inset(0 ${(1 - at) * 100}% 0 0)` }}>
         {src ? (
-          <iframe className="ed-cmp-app" src={src} title={`${before} (before)`} tabIndex={-1} width={w} height={h} />
+          <iframe name={name} style={{ colorScheme }} className="ed-cmp-app" src={src} title={`${before} (before)`} tabIndex={-1} width={w} height={h} />
         ) : beforeImg ? (
           <img className="ed-cmp-img" src={beforeImg} alt={`${before} screen`} draggable={false} />
         ) : (

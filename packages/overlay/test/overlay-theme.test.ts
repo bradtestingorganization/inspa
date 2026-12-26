@@ -83,7 +83,16 @@ describe("the theme the app shows by itself", () => {
   });
   it("follows the scheme the media rules see when no marker is set, and is null with no mechanism", () => {
     expect(currentTheme([{ ...med, values: ["dark"] }], { html: fakeEl() }, () => true)).toBe("dark");
-    expect(currentTheme([{ ...cls, values: ["dark"] }, { ...med, values: ["dark"] }], { html: fakeEl() }, () => true)).toBe("dark");
+    expect(
+      currentTheme(
+        [
+          { ...cls, values: ["dark"] },
+          { ...med, values: ["dark"] },
+        ],
+        { html: fakeEl() },
+        () => true,
+      ),
+    ).toBe("dark");
     expect(currentTheme([], { html: fakeEl({}, ["dark"]) }, () => true)).toBeNull();
   });
 });
@@ -129,8 +138,7 @@ describe("forcing a theme (#289)", () => {
   });
 });
 
-const fromParent = (data: unknown) =>
-  window.dispatchEvent(new MessageEvent("message", { data, source: window.parent, origin: "http://localhost:4000" }));
+const fromParent = (data: unknown) => window.dispatchEvent(new MessageEvent("message", { data, source: window.parent, origin: "http://localhost:4000" }));
 
 describe("overlay inspa:themes / inspa:force-theme (#289)", () => {
   let overlay: OverlayHandle;
@@ -152,6 +160,7 @@ describe("overlay inspa:themes / inspa:force-theme (#289)", () => {
   });
   afterEach(() => {
     overlay.destroy();
+    window.name = "";
     document.documentElement.removeAttribute("data-theme");
   });
 
@@ -205,10 +214,10 @@ describe("overlay inspa:themes / inspa:force-theme (#289)", () => {
     style.textContent = "@media (prefers-color-scheme: dark) { .card { color: white; } }";
     document.head.appendChild(style);
     // Poll for the rewrite instead of sleeping a fixed time (#539).
-    await vi.waitFor(
-      () => expect(((style.sheet as CSSStyleSheet).cssRules[0] as CSSMediaRule).media.mediaText).not.toMatch(/prefers-color-scheme/),
-      { timeout: 5000, interval: 10 },
-    );
+    await vi.waitFor(() => expect(((style.sheet as CSSStyleSheet).cssRules[0] as CSSMediaRule).media.mediaText).not.toMatch(/prefers-color-scheme/), {
+      timeout: 5000,
+      interval: 10,
+    });
     const rules = (style.sheet as CSSStyleSheet).cssRules;
     fromParent({ type: "inspa:force-theme", version: 1, theme: null });
     expect((rules[0] as CSSMediaRule).media.mediaText).toMatch(/prefers-color-scheme/);
@@ -223,7 +232,33 @@ describe("overlay inspa:themes / inspa:force-theme (#289)", () => {
     expect(themesMsgs().at(-1)!.forced).toBeNull();
   });
 
-  it("ignores malformed themes and puts the page back on destroy", () => {    fromParent({ type: "inspa:force-theme", version: 1, theme: 'x"] {}' });
+  it("puts the forced theme back when the app writes its own, unless the person just used the app's switch", async () => {
+    fromParent({ type: "inspa:hello", version: 1 });
+    fromParent({ type: "inspa:force-theme", version: 1, theme: "dark" });
+    const root = document.documentElement;
+    expect(root.getAttribute("data-theme")).toBe("dark");
+    root.setAttribute("data-theme", "light");
+    await vi.waitFor(() => expect(root.getAttribute("data-theme")).toBe("dark"));
+
+    Object.defineProperty(navigator, "userActivation", { configurable: true, value: { isActive: true } });
+    const parent = vi.spyOn(window, "parent", "get").mockReturnValue({} as Window);
+    root.setAttribute("data-theme", "light");
+    await vi.waitFor(() => expect(themesMsgs().at(-1)).toMatchObject({ picked: true, current: "light", forced: null }));
+    expect(root.getAttribute("data-theme")).toBe("light");
+    parent.mockRestore();
+    Reflect.deleteProperty(navigator, "userActivation");
+  });
+
+  it("comes up in the theme the window is named after, as a page that loads again does", () => {
+    overlay.destroy();
+    window.name = "inspa-theme:dark";
+    expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+    overlay = installOverlay({ post: (m) => messages.push(m), mode: "edit", storage: null });
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+  });
+
+  it("ignores malformed themes and puts the page back on destroy", () => {
+    fromParent({ type: "inspa:force-theme", version: 1, theme: 'x"] {}' });
     expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
     fromParent({ type: "inspa:force-theme", version: 1, theme: "dark" });
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");

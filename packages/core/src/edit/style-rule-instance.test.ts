@@ -197,6 +197,38 @@ describe("style edit on a component instance (#995)", () => {
     expect(await readFile(join(root2, "src/components/Button.css"), "utf8")).toBe(BUTTON_CSS);
   });
 
+  it("Only here in the dark theme: a dark rule for this one, then its light rule before it", async () => {
+    const DARK = "\n@media (prefers-color-scheme: dark) {\n  :root {\n    color: #eee;\n  }\n}\n";
+    const root = await project({
+      "src/components/Button.css": BUTTON_CSS + DARK,
+    });
+    const only = (value: string, from: string, theme: "light" | "dark") =>
+      editStyleRule(
+        root,
+        {
+          src: BUTTON,
+          usage: NEW_INVOICE,
+          only: true,
+          changes: [{ prop: "background-color", value, from }],
+          themes: [theme],
+        },
+        TOKENS,
+      );
+    expect((await only("#111111", "rgb(36, 72, 216)", "dark")).changes[0]).toMatchObject({
+      selector: ".btn.button-new-invoice",
+      media: "(prefers-color-scheme: dark)",
+    });
+    await only("#222222", "rgb(17, 17, 17)", "dark");
+    const page = await readFile(join(root, "src/pages/Page.tsx"), "utf8");
+    expect(page).toBe(PAGE_TSX.replace("<Button>New", '<Button className="button-new-invoice">New'));
+    await only("#333333", "rgb(36, 72, 216)", "light");
+    await only("#444444", "rgb(51, 51, 51)", "light");
+    expect(await readFile(join(root, "src/pages/Page.tsx"), "utf8")).toBe(page);
+    expect(await readFile(join(root, "src/components/Button.css"), "utf8")).toBe(
+      `${BUTTON_CSS}${DARK}\n.btn.button-new-invoice {\n  background-color: #444444;\n}\n\n@media (prefers-color-scheme: dark) {\n  .btn.button-new-invoice {\n    background-color: #222222;\n  }\n}\n`,
+    );
+  });
+
   it("parses `usage` from the API body", () => {
     expect(parseStyleRuleEdit({ src: BUTTON, usage: NEW_INVOICE, changes: width("156px", "116px") }).usage).toBe(NEW_INVOICE);
     expect(() => parseStyleRuleEdit({ src: BUTTON, usage: 3, changes: width("156px", "116px") })).toThrow(StyleRuleError);

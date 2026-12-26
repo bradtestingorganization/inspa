@@ -821,6 +821,21 @@ function useCameraWriter(
 ) {
   useEffect(() => {
     let raf = 0;
+    // The world is its own layer only while it moves: kept one, the browser goes on stretching the picture it drew of the
+    // pages at another zoom, and they stay blurred.
+    let movedAt = 0;
+    let layerTimer: ReturnType<typeof setTimeout> | null = null;
+    const settleLayer = () => {
+      const left = movedAt + WHEEL_IDLE_MS - performance.now();
+      layerTimer = left > 0 ? setTimeout(settleLayer, left) : null;
+      if (!layerTimer) world.current?.style.removeProperty("will-change");
+    };
+    const moving = () => {
+      movedAt = performance.now();
+      if (layerTimer) return;
+      world.current?.style.setProperty("will-change", "transform");
+      layerTimer = setTimeout(settleLayer, WHEEL_IDLE_MS);
+    };
     let connectorZoom = Number.NaN;
     let connectorTimer: ReturnType<typeof setTimeout> | null = null;
     const writeConnectors = () => {
@@ -871,12 +886,14 @@ function useCameraWriter(
     const off = view.subscribe((s) => {
       if (s.camera === last) return;
       last = s.camera;
+      moving();
       if (!raf) raf = requestAnimationFrame(write);
     });
     return () => {
       off();
       if (raf) cancelAnimationFrame(raf);
       if (connectorTimer) clearTimeout(connectorTimer);
+      if (layerTimer) clearTimeout(layerTimer);
       el?.removeEventListener("wheel", onInput);
       el?.removeEventListener("gesturechange", onInput);
     };

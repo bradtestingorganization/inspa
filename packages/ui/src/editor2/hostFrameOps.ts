@@ -10,6 +10,7 @@
 import {
   gridStates,
   openCompare,
+  themeAsked,
   toast,
   toasts,
   type DocStore,
@@ -186,13 +187,12 @@ export function useHostFrameOps(
         }),
       openInChrome: (ids) => {
         // The frame menu's "Open in Chrome": the browser's own window at the frame's size.
-        const facts = store.getState().frames;
         const url = session.getState().app.url;
         for (const id of ids) {
           const f = doc.getState().frames.find((x) => x.id === id);
           const src = f && url ? new URL(frameSrc(url, f.route) ?? url) : null;
           if (!f || !src) continue;
-          const theme = facts[f.id]?.theme === "system" ? null : (facts[f.id]?.theme ?? null);
+          const theme = themeAsked(store.getState(), f.id);
           if (theme) src.searchParams.set("theme", theme);
           void window.open(src.toString(), "_blank", `popup,width=${f.w ?? 1280},height=${f.h ?? 800}`);
         }

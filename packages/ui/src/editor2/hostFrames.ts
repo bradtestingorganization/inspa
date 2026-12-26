@@ -25,6 +25,7 @@ import { blankDraftsOf, renameDraft, withBlankDrafts } from "../blankDraftModel.
 import { notesFollow } from "./hostNotes.js";
 import { axisFrames, readAxes, withSpread } from "./hostSpread.js";
 import { layoutTurn } from "./layoutTurn.js";
+import { readAppTheme } from "./projectState.js";
 
 /** The frames' facts as the layout says them, with this person's Spread (FR-7): a route frame per screen, a draft per scratch draft. */
 export function factsOf(file: WorkspaceDoc): Record<string, FrameFacts> {
@@ -156,7 +157,7 @@ async function fetchViewports(): Promise<AppViewports> {
 
 /** The editor's `frames` prop: the facts store, fed from the layout and the app's viewports, and the frame commands. */
 export function useHostFrames(api: InspaApi, doc: DocStore, viewports: () => Promise<AppViewports> = fetchViewports): FramesProp {
-  const [store] = useState(() => createFramesStore());
+  const [store] = useState(() => createFramesStore({ appTheme: readAppTheme() }));
 
   useEffect(() => {
     let live = true;
