@@ -25,6 +25,7 @@ export * from "./breakpoints.js";
 export * from "./compare-base.js";
 export * from "./component-catalogue.js";
 export * from "./component-preview.js";
+export * from "./component-variants.js";
 export * from "./components.js";
 export * from "./connectors.js";
 export * from "./context-files.js";

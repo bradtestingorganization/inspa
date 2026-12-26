@@ -686,8 +686,9 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         // element's source would be refused as behind the file): what reads that source reads it again.
         let ran = m.type === "inspa:hot-update";
         if (m.type === "inspa:select" || m.type === "inspa:selection-proof") {
-          const { src, tokens } = m.type === "inspa:select" ? m : m.element;
-          const token = tokens?.[src];
+          const { src, usage, tokens } = m.type === "inspa:select" ? m : m.element;
+          // Either file can have changed: the one it is written in, or the one that uses it.
+          const token = tokens?.[src] && `${tokens[src]} ${(usage && tokens[usage]) || ""}`;
           if (token && token !== proof.current?.token) {
             ran = proof.current?.src === src || (m.type === "inspa:select" && !!m.restored);
             proof.current = { src, token };

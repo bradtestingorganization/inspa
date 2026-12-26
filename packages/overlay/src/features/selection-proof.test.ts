@@ -184,6 +184,21 @@ describe("inspa:selection-proof: the page re-shares the selection when it runs a
     expect(posted).toHaveLength(1);
   });
 
+  it("a hot update that takes the usage away for a moment: the new proof is posted once it is back", () => {
+    runModule(FILE, V1);
+    selected = stamped("src/Title.tsx:1:1", `${FILE}:1:25`);
+    install();
+    render();
+    selected.removeAttribute(USAGE_ATTRIBUTE);
+    render();
+    runModule(FILE, V2);
+    selected.setAttribute(USAGE_ATTRIBUTE, `${FILE}:1:25`);
+    render();
+    render();
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({ type: "inspa:selection-proof", element: { usage: `${FILE}:1:25`, rev: { [FILE]: hashSource(V2) } } });
+  });
+
   it("a hot update that failed (the module did not run again): nothing is posted", () => {
     runModule(FILE, V1);
     install();

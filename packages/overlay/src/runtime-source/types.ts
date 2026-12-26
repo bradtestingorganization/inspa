@@ -67,6 +67,11 @@ export interface UsageSource extends SourceLocation {
    * Not named `reason`, which would make this type a subtype of {@link NoUsage}.
    */
   ownMiss?: MissReason;
+  /**
+   * The project's own component this usage is all of (`SelectTrigger`, whose code is one `<SelectPrimitive.Trigger>`),
+   * and where that one is used: what the element is on the page.
+   */
+  by?: SourceLocation & { component: string; mark?: SourceMark };
   /** The framework's node of that component instance (for React: its fiber, the copy that is in the page). */
   instance: object;
 }

@@ -40,6 +40,8 @@ export interface ComponentProp {
   optional: boolean;
   /** Literal values when the type is a union of literals (through local type aliases too). */
   values?: string[];
+  /** Which of `values` are numbers in the type (`1 | 2`), so they are written `{1}` and not `"1"`. */
+  numbers?: string[];
   /** Default from the parameter destructuring, as written (strings unquoted). */
   default?: string;
   /** JSDoc text on the prop, if any. */
@@ -181,6 +183,29 @@ function unwrap(init: ts.Expression, sf: ts.SourceFile): { fn: FnLike; propsType
 interface LocalTypes {
   interfaces: Map<string, ts.InterfaceDeclaration>;
   aliases: Map<string, ts.TypeAliasDeclaration>;
+  /** The keys of each top-level object, and the items of each list of words: what `keyof typeof X` and `(typeof X)[number]` name. */
+  keys: Map<string, string[]>;
+}
+
+/** What a top-level `const` lists: an object's keys, or an array's strings. */
+export function constKeys(sf: ts.SourceFile): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const s of sf.statements) {
+    if (!ts.isVariableStatement(s)) continue;
+    for (const d of s.declarationList.declarations) {
+      if (!ts.isIdentifier(d.name) || !d.initializer) continue;
+      let e: ts.Expression = d.initializer;
+      while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
+      const words = ts.isObjectLiteralExpression(e)
+        ? e.properties.map((p) => (p.name && !ts.isComputedPropertyName(p.name) ? memberName(p.name, sf) : undefined))
+        : ts.isArrayLiteralExpression(e)
+          ? e.elements.map((x) => (ts.isStringLiteral(x) ? x.text : undefined))
+          : [];
+      // One that can't be read (a spread, a computed key) leaves the list incomplete.
+      if (words.length && words.every((w) => w !== undefined)) out.set(d.name.text, words as string[]);
+    }
+  }
+  return out;
 }
 
 function localTypes(sf: ts.SourceFile): LocalTypes {
@@ -190,7 +215,7 @@ function localTypes(sf: ts.SourceFile): LocalTypes {
     if (ts.isInterfaceDeclaration(s)) interfaces.set(s.name.text, s);
     else if (ts.isTypeAliasDeclaration(s)) aliases.set(s.name.text, s);
   }
-  return { interfaces, aliases };
+  return { interfaces, aliases, keys: constKeys(sf) };
 }
 
 function literalText(t: ts.TypeNode): string | undefined {
@@ -215,6 +240,13 @@ function unionValues(t: ts.TypeNode, types: LocalTypes, depth = 0): string[] | u
     const alias = types.aliases.get(t.typeName.text);
     return alias ? unionValues(alias.type, types, depth + 1) : undefined;
   }
+  // `keyof typeof SIZES`, `(typeof SIZES)[number]`
+  const list = ts.isTypeOperatorNode(t) && t.operator === ts.SyntaxKind.KeyOfKeyword ? t.type : ts.isIndexedAccessTypeNode(t) ? t.objectType : undefined;
+  if (list) {
+    let of = list;
+    while (ts.isParenthesizedTypeNode(of)) of = of.type;
+    return ts.isTypeQueryNode(of) && ts.isIdentifier(of.exprName) ? types.keys.get(of.exprName.text) : undefined;
+  }
   const parts = ts.isUnionTypeNode(t) ? t.types : [t];
   const out: string[] = [];
   for (const p of parts) {
@@ -228,6 +260,18 @@ function unionValues(t: ts.TypeNode, types: LocalTypes, depth = 0): string[] | u
     out.push(...nested);
   }
   return out.length ? out : undefined;
+}
+
+/** The values of a union that are numbers in it, following local type aliases. */
+function unionNumbers(t: ts.TypeNode, types: LocalTypes, depth = 0): string[] {
+  if (depth > 5) return [];
+  if (ts.isParenthesizedTypeNode(t)) return unionNumbers(t.type, types, depth);
+  if (ts.isUnionTypeNode(t)) return t.types.flatMap((p) => unionNumbers(p, types, depth + 1));
+  if (ts.isTypeReferenceNode(t) && ts.isIdentifier(t.typeName)) {
+    const alias = types.aliases.get(t.typeName.text);
+    return alias ? unionNumbers(alias.type, types, depth + 1) : [];
+  }
+  return ts.isLiteralTypeNode(t) && (ts.isNumericLiteral(t.literal) || ts.isPrefixUnaryExpression(t.literal)) ? [literalText(t)!] : [];
 }
 
 function memberName(name: ts.PropertyName, sf: ts.SourceFile): string {
@@ -285,6 +329,7 @@ function addMembers(members: ts.NodeArray<ts.TypeElement>, sf: ts.SourceFile, ty
         : "any"
       : oneLine(m.getText(sf).slice(m.name.getText(sf).length).replace(/^\??/, "").replace(/;$/, ""));
     const values = ts.isPropertySignature(m) && m.type ? unionValues(m.type, types) : undefined;
+    const numbers = values && ts.isPropertySignature(m) && m.type ? unionNumbers(m.type, types) : [];
     const description = jsDocText(m);
     const slot = slotKindOf(m, name, sf, types);
     const prop: ComponentProp = {
@@ -292,6 +337,7 @@ function addMembers(members: ts.NodeArray<ts.TypeElement>, sf: ts.SourceFile, ty
       type,
       optional: !!m.questionToken,
       ...(values ? { values } : {}),
+      ...(numbers.length ? { numbers } : {}),
       ...(description ? { description } : {}),
       ...(slot ? { slot } : {}),
     };
@@ -420,15 +466,16 @@ function addImportedAliases(sf: ts.SourceFile, types: LocalTypes, read: ImportRe
       const alias = other.aliases.get((e.propertyName ?? e.name).text);
       if (alias) types.aliases.set(e.name.text, alias);
     }
+    for (const [name, words] of other.keys) if (!types.keys.has(name)) types.keys.set(name, words);
   }
 }
 
 /**
  * The exported components declared in one `.tsx`/`.jsx` file, with their props.
  * Pure (no file access) unless `readImport` is given, so prop extraction can be
- * unit tested on strings.
+ * unit tested on strings. `unexported` also reads the ones the file keeps to itself.
  */
-export function extractComponents(text: string, file = "Component.tsx", readImport?: ImportReader): ExtractedComponent[] {
+export function extractComponents(text: string, file = "Component.tsx", readImport?: ImportReader, unexported = false): ExtractedComponent[] {
   const sf = parse(text, file);
   const types = localTypes(sf);
   if (readImport) addImportedAliases(sf, types, readImport);
@@ -440,7 +487,7 @@ export function extractComponents(text: string, file = "Component.tsx", readImpo
       for (const e of s.exportClause.elements) if (!e.propertyName) listed.add(e.name.text);
     } else if (ts.isExportAssignment(s) && ts.isIdentifier(s.expression)) listed.add(s.expression.text);
   }
-  const exported = (s: ts.Statement, name: string) => hasModifier(s, ts.SyntaxKind.ExportKeyword) || listed.has(name);
+  const exported = (s: ts.Statement, name: string) => unexported || hasModifier(s, ts.SyntaxKind.ExportKeyword) || listed.has(name);
   for (const s of sf.statements) {
     if (ts.isFunctionDeclaration(s) && s.name && !exported(s, s.name.text)) continue;
     if (ts.isFunctionDeclaration(s) && s.name && PASCAL.test(s.name.text) && s.body && rendersJsx(s.body)) {

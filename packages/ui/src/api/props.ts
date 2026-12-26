@@ -88,7 +88,32 @@ export interface SlotEditResponse extends TextEditResponse {
   importAdded?: string;
 }
 
+/** One component at a place in the code, and the props that pick its look (core's `VariantGroup`). */
+export interface VariantGroup {
+  component: string;
+  /** Where a pick is written. */
+  src: string;
+  /** `src` as a selection token, when it isn't the place asked about. */
+  token?: string;
+  /** Props are also spread in there. */
+  spreads: boolean;
+  /** The component itself, `file#Name`, when it is the project's own. */
+  definition?: string;
+  props: Array<{
+    name: string;
+    kind: "choice" | "switch";
+    values: string[];
+    /** Which of `values` are written as numbers. */
+    numbers?: string[];
+    default?: string;
+    description?: string;
+    current?: CallSiteProp;
+  }>;
+}
+
 export interface PropsApi {
+  /** The variants of the component used at `src`, and of the one it is drawn as (`GET /api/instance-variants`). */
+  readVariants?(src: string): Promise<VariantGroup[]>;
   /** Instance props (#212): the attributes written on a call site (`GET /api/props`). */
   readProps?(src: string): Promise<CallSiteProps>;
   /**
@@ -119,6 +144,11 @@ export function propsApi({ base, fetchImpl, call }: Http): PropsApi {
         spreads: Array.isArray(body.spreads) ? body.spreads.filter((x): x is string => typeof x === "string") : [],
         src: typeof body.src === "string" ? body.src : src,
       };
+    },
+    async readVariants(src) {
+      const body = await call<Record<string, unknown>>(`/api/instance-variants?src=${encodeURIComponent(src)}`);
+      if (!Array.isArray(body.groups)) throw new ApiError("variants response is malformed", 500);
+      return body.groups as VariantGroup[];
     },
     async editProp(req) {
       const res = await fetchImpl(base + "/api/prop-edit", {

@@ -1,8 +1,8 @@
 /**
  * IN-5 Props (#547, master doc › E09 Inspector): a component instance's props, from the component's TypeScript types.
  * An enum is a menu, a boolean a toggle, a string text, a number a stepper (↑ ↓, ⇧ by 10), a slot reads "2 children",
- * and a value computed in code is read-only and says "set in code". "+ variant" is disabled until the composer
- * (slice 4). Each edit is optimistic: the row shows the new value at once, the host writes the call site's attribute,
+ * and a value computed in code is read-only and says "set in code". The props that pick a look (`variant`, `size`) are
+ * in Variants instead, at the top of Design (Variants.tsx). Each edit is optimistic: the row shows the new value at once, the host writes the call site's attribute,
  * then the rows are read again; a failed write springs back with a note. No Simple depth (Decisions 29 Nov).
  *
  * Shown for one component instance only (IN-15: several things show no props).
@@ -11,7 +11,6 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { useOverlay, type ElementRef } from "../overlay/selection.js";
 import { useCommands, type EditorCommands } from "../stores.js";
 import type { InstanceProps, PropInput, PropRow } from "./propsCommands.js";
-import { VariantForm } from "./VariantForm.js";
 import { applied, readOnly, shownValue, stepNumber, toggleShown } from "./propsModel.js";
 
 const NOTE = "Couldn't save that. It's back as it was.";
@@ -38,7 +37,6 @@ export function PropsPanel({ el, route, getProps, setProp }: PropsPanelProps) {
   // Optimistic rows by name, until the next read.
   const [pending, setPending] = useState<Record<string, PropRow>>({});
   const [note, setNote] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
 
   // A reload of the page gives the same call site a new mark (`file:line:col#rev`). It is the same instance: its rows stay
   // while they are read again, or a pick made meanwhile would be lost with the menu it was made in.
@@ -78,7 +76,6 @@ export function PropsPanel({ el, route, getProps, setProp }: PropsPanelProps) {
   }
   const { site, props } = load.data;
   if (!props.length) return null;
-  const variantProps = props.filter((p) => p.kind === "select" && (p.values?.length ?? 0) > 0 && !p.extra);
 
   const set = async (row: PropRow, input: PropInput) => {
     if (!site || !setProp) return;
@@ -103,20 +100,10 @@ export function PropsPanel({ el, route, getProps, setProp }: PropsPanelProps) {
 
   return (
     <div className="v-sec" data-testid="editor-props" data-site={site ?? undefined}>
-      <span className="v-sh">
-        Props
-        {variantProps.length > 0 && (
-          <button type="button" className="n" aria-expanded={adding} data-testid="editor-props-variant" onClick={() => setAdding((a) => !a)}>
-            + variant
-          </button>
-        )}
-      </span>
+      <span className="v-sh">Props</span>
       {props.map((p) => (
         <PropField key={p.name} row={pending[p.name] ?? p} ro={readOnly(p, site) || !setProp} onSet={(input) => void set(p, input)} />
       ))}
-      {adding && variantProps.length > 0 && (
-        <VariantForm component={el.name} rows={variantProps} {...(route ? { route } : {})} onDone={() => setAdding(false)} />
-      )}
       {note && (
         <p className="v-note" role="status" data-testid="editor-props-note">
           {note}

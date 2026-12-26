@@ -33,6 +33,8 @@ export const ComponentPropSchema = z.object({
   optional: z.boolean(),
   /** The literal values of a union type. */
   values: z.array(z.string()).optional(),
+  /** Which of `values` are numbers in the type. */
+  numbers: z.array(z.string()).optional(),
   /** The default from the destructuring, as written (strings unquoted). */
   default: z.string().optional(),
   description: z.string().optional(),
@@ -196,6 +198,45 @@ export const instancePropsCommand = defineCommand({
   /** `src`: the call site (the selection's `usage`). */
   request: z.object({ src: SourceLocationSchema }),
   response: z.object({ tag: z.string(), props: z.array(InstancePropSchema), spreads: z.array(z.string()), src: z.string() }),
+});
+
+/** One component at a place in the code, with what can be picked for it (core `VariantGroup`). */
+export const VariantGroupSchema = z.object({
+  /** As written: `Button`, `Tabs.Root`. */
+  component: z.string(),
+  /** Where it is used: what a pick is written at (`components.setProp`). */
+  src: z.string(),
+  /** `src` as a selection token, when it isn't the place asked about. */
+  token: z.string().optional(),
+  /** Props are also spread in there. */
+  spreads: z.boolean(),
+  /** The component itself, `file#Name`, when it is the project's own. */
+  definition: z.string().optional(),
+  props: z.array(
+    z.object({
+      name: z.string(),
+      kind: z.enum(["choice", "switch"]),
+      /** Empty for a switch. */
+      values: z.array(z.string()),
+      /** Which of `values` are written as numbers. */
+      numbers: z.array(z.string()).optional(),
+      default: z.string().optional(),
+      description: z.string().optional(),
+      /** What is written there now. */
+      current: InstancePropSchema.optional(),
+    }),
+  ),
+});
+
+export const instanceVariantsCommand = defineCommand({
+  name: "components.instanceVariants",
+  group: "components",
+  method: "GET",
+  path: "/api/instance-variants",
+  summary:
+    "The props that pick a component's look (`variant`, `size`, a switch) at a place in the code, with what is written there, and those of the component it is drawn as (`<Button asChild>`). `groups` is empty when there are none. 422 `not-found`.",
+  request: z.object({ src: SourceLocationSchema }),
+  response: z.object({ src: z.string(), groups: z.array(VariantGroupSchema) }),
 });
 
 /** A prop's new value (core `PropValue`). */
@@ -481,6 +522,7 @@ export const componentsCommands = [
   componentUsesCommand,
   addVariantContextCommand,
   instancePropsCommand,
+  instanceVariantsCommand,
   setInstancePropCommand,
   instanceSlotsCommand,
   editSlotCommand,

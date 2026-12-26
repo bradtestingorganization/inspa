@@ -94,7 +94,7 @@ const NOT_ANSWERED = "Nothing was changed.";
  * Before a hand edit writes at `src`: the part of the app that line belongs to, and whether to change it everywhere, when
  * other places show it too. Null: only this place shows it, so it is just written.
  */
-async function reachOf(api: Pick<InspaApi, "partAt">, src: string): Promise<{ part: PartUse; to: "here" | "all" } | null> {
+export async function reachOf(api: Pick<InspaApi, "partAt">, src: string): Promise<{ part: PartUse; to: "here" | "all" } | null> {
   const part = await api.partAt?.(src).catch(() => null);
   if (!part || !isShared(part)) return null;
   const to = await askReach(part);
@@ -119,7 +119,7 @@ export function askedStyle(api: Pick<InspaApi, "partAt">, write: (req: DesignWri
 }
 
 /** Another hand edit for one place of a shared part: no plain write can do that, so the agent makes it. */
-function editHere(part: PartUse, src: string, prompt: string, what: string, route: string | undefined): string {
+export function editHere(part: PartUse, src: string, prompt: string, what: string, route: string | undefined): string {
   const detail: PromptDetail = {
     prompt,
     context: `${BY_HAND_NOTE}${hereNote([part])}\n\n${what}`,
