@@ -579,6 +579,28 @@ test("the eraser takes away what it is drawn over, and one ⌘Z brings it back",
   await expect(layers(page)).toHaveCount(2);
 });
 
+test("asked to change a drawing, the chat puts a new one beside it; one ⌘Z takes it away", async ({ page }) => {
+  await open(page);
+  await clickGap(page);
+  await page.keyboard.press("f");
+  const from = await page.locator('[data-frame="s1"]').boundingBox();
+  const y = from!.y + from!.height + 40;
+  await page.mouse.move(from!.x, y);
+  await page.mouse.down();
+  await page.mouse.move(from!.x + 80, y + 60, { steps: 4 });
+  await page.mouse.up();
+  await expect(layers(page)).toHaveCount(1);
+  await page.getByTestId("composer-input").click();
+  await page.keyboard.type("Change this drawing");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Made a new drawing next to yours")).toBeVisible({ timeout: 20_000 });
+  await expect(layers(page)).toHaveCount(3);
+  await expect(page.getByTestId("editor-frame")).toHaveCount(2);
+  await page.getByTestId("editor-canvas").focus();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(layers(page)).toHaveCount(1);
+});
+
 test("a click with the eraser takes an empty shape or a drawn screen by its middle; a swipe inside a screen only what is on it", async ({ page }) => {
   await open(page);
   const f = (await page.locator('[data-frame="s1"]').boundingBox())!;

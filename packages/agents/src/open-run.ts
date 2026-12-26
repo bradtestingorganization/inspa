@@ -14,6 +14,7 @@
  * Provider-neutral: route discovery and the entry walk happen in core; this module only turns the
  * screen list into prompt lines and a plan into an edit scope.
  */
+import { type DrawingAnswer, DrawingAnswerSchema, DRAWN_HEAD } from "@inspa/protocol";
 import type { EditTask } from "./adapter.js";
 import { contextLines, ONE_OPTION } from "./prompt-parts.js";
 import { describeSkill } from "./skills.js";
@@ -229,8 +230,52 @@ export function openRunUnsupported(agent: string): string {
 /** How far the plan step may read, in turns, when there is saved context to look at besides the code. */
 export const planTurns = (task: Pick<EditTask, "contextFiles">): { turns?: number } => (task.contextFiles?.length ? { turns: 20 } : {});
 
-/** The prompt that asks an open run's agent for its plan (no file is changed by it). */
-export function buildOpenPlanPrompt(task: Pick<EditTask, "prompt" | "openRun" | "variant" | "variantCount" | "skill" | "contextFiles">): string {
+/** How the answer starts when the request was about the drawing and not the app. */
+export const DRAWING_MARKER = "DRAWING";
+
+/** The request came with drawings: how to answer when it is the drawing that should change. */
+const DRAWING_INSTRUCTIONS = [
+  "The request comes with drawings the designer made on the canvas, listed above with each one's id in [brackets]. First decide what the request is about:",
+  '- The drawing itself: change, redo, restyle, extend or add to it, or draw another one. "This" and "it" mean the drawing. Read no files, and never make a page or a component for it.',
+  "- The app: build the drawing, make it real, or change a page the way the drawing shows. Then plan as described below.",
+  `When it is the drawing itself, reply with only this, as valid JSON:`,
+  `${DRAWING_MARKER}: {"headline": "<what is different, a few words>", "change": [{"id": "<id>", "text": "Sign in"}], "remove": ["<id>"], "add": [{"kind": "rect", "in": "<id of the frame it goes in>", "x": 24, "y": 80, "w": 200, "h": 40}]}`,
+  "Inspa copies the drawing, makes these changes to the copy and puts it beside the original, so list only what is different. To draw something else entirely, remove everything and add the new parts.",
+  "- kind: frame (a screen or a box that holds others), rect, ellipse, line, arrow, pencil, text or note (a sticky note).",
+  "- x, y, w and h are in px, from the top left of the frame it is in, else of the canvas. A line, arrow or pencil has points instead: [[x, y], [x, y]].",
+  "- Also: name, text, color (of words), fill, stroke, strokeWidth, fontSize, radius, opacity, bold. Colors are hex. Later parts are drawn on top. Give a new frame an id to put parts in it.",
+  "- Move and resize the parts around a change too, so nothing overlaps or sticks out of its frame.",
+  "",
+];
+
+/**
+ * The new drawing in the answer, or undefined when it has none. Throws when there is one that can't be read: going on
+ * would build a page nobody asked for.
+ */
+export function parseDrawing(reply: string): DrawingAnswer | undefined {
+  const at = new RegExp(`^[\\s*#>-]*${DRAWING_MARKER}\\W*:`, "im").exec(reply);
+  if (!at) return undefined;
+  const rest = reply.slice(at.index);
+  let json: unknown;
+  try {
+    json = JSON.parse(rest.slice(rest.indexOf("{"), rest.lastIndexOf("}") + 1), (key, v: unknown) => {
+      if (v === null) return undefined;
+      return typeof v === "string" && key !== "text" && /^-?[\d.]+px$/.test(v) ? Number.parseFloat(v) : v;
+    });
+  } catch {
+    json = undefined;
+  }
+  const read = DrawingAnswerSchema.safeParse(json);
+  const d = read.success ? read.data : undefined;
+  if (!d || !(d.change.length || d.remove.length || d.add.length)) throw new Error("The new drawing couldn't be read, so nothing was changed. Try again.");
+  return d;
+}
+
+/** The prompt that asks an open run's agent for its plan (no file is changed by it). `drawing`: it may answer with one. */
+export function buildOpenPlanPrompt(
+  task: Pick<EditTask, "prompt" | "openRun" | "variant" | "variantCount" | "skill" | "contextFiles">,
+  drawing = false,
+): string {
   return [
     "You are planning a change to an app on behalf of a designer using Inspa.",
     "",
@@ -245,6 +290,7 @@ export function buildOpenPlanPrompt(task: Pick<EditTask, "prompt" | "openRun" | 
           "",
         ]
       : []),
+    ...(drawing ? DRAWING_INSTRUCTIONS : []),
     ...openPlanInstructions(task.openRun ?? { screens: [] }),
   ].join("\n");
 }
@@ -254,13 +300,32 @@ export function buildOpenPlanPrompt(task: Pick<EditTask, "prompt" | "openRun" | 
  * `onPlan` (the run's first step), and give back the task to edit with: `openRun.plan` set, so it runs
  * scoped to the plan's files, and its target the plan's first file. A task that already has a plan is
  * given back as it is (and still handed to `onPlan`). An answer with no plan line (a question about the app, say) is
- * no reason to stop: the run goes on without a plan.
+ * no reason to stop: the run goes on without a plan. With `onDrawing`, a request about the drawing in it is answered
+ * with a new one, and there is nothing left to edit (null).
  */
-export async function planOpenRun(task: EditTask, ask: (prompt: string) => Promise<string>, onPlan?: (plan: OpenPlan) => void): Promise<EditTask> {
+export async function planOpenRun(task: EditTask, ask: (prompt: string) => Promise<string>, onPlan?: (plan: OpenPlan) => void): Promise<EditTask>;
+export async function planOpenRun(
+  task: EditTask,
+  ask: (prompt: string) => Promise<string>,
+  onPlan: (plan: OpenPlan) => void,
+  onDrawing: (drawing: DrawingAnswer) => void,
+): Promise<EditTask | null>;
+export async function planOpenRun(
+  task: EditTask,
+  ask: (prompt: string) => Promise<string>,
+  onPlan?: (plan: OpenPlan) => void,
+  onDrawing?: (drawing: DrawingAnswer) => void,
+): Promise<EditTask | null> {
   if (!task.openRun) return task;
   let plan = task.openRun.plan;
   if (!plan) {
-    const reply = await ask(buildOpenPlanPrompt(task));
+    const drawn = !!onDrawing && task.prompt.includes(DRAWN_HEAD);
+    const reply = await ask(buildOpenPlanPrompt(task, drawn));
+    const drawing = drawn ? parseDrawing(reply) : undefined;
+    if (drawing) {
+      onDrawing!(drawing);
+      return null;
+    }
     plan = parseOpenPlan(reply);
     if (!plan) return task;
   }

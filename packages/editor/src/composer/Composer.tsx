@@ -23,7 +23,7 @@ import { driftOf, OverlayContext, type ElementRef } from "../overlay/selection.j
 import { runView, type RunView } from "../runs/checkView.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { viewingPlaceholder } from "../history/readOnly.js";
-import { attachedIn, drawings, drawingPicture, drawingsSent, drawnContext, useDrawings } from "../scene/message.js";
+import { attachedIn, drawings, drawingPicture, drawingsSent, drawnContext, saysDrawing, useDrawings } from "../scene/message.js";
 import { canvasScene } from "../scene/canvasScene.js";
 import { readScene } from "../scene/yscene.js";
 import type { DrawnMark } from "../overlay/drawModel.js";
@@ -635,8 +635,8 @@ export function Composer({
       const with_ = attachedIn(scene, drawings.getState().attached);
       const text = said + drawnContext(scene, with_) + st.attachments.map((a) => (a.figma ? figmaNote(a.figma) : "")).join("");
       const picture = with_.length ? drawingPicture(scene, with_) : null;
-      // Nothing picked, and what is drawn is on one page: the message is about that page.
-      const on = targets.length ? [] : frames.filter((f) => marksFor([{ frameId: f.id }], frames, scene, with_).length);
+      // Nothing picked, and what is drawn is on one page: the message is about that page, unless it is about the drawing.
+      const on = targets.length || saysDrawing(typed) ? [] : frames.filter((f) => marksFor([{ frameId: f.id }], frames, scene, with_).length);
       const to: PromptTarget[] = targets.length ? targets : on.length === 1 ? [{ frameId: on[0]!.id, name: on[0]!.name }] : [{ frameId: null, name: "" }];
       // Frozen now, one per target: a queued prompt keeps the selection, mode and agent it was sent with.
       const ps: ComposerPrompt[] = to.map((target) => ({

@@ -9,6 +9,7 @@ import {
   describeOpenPlan,
   describeOpenRun,
   formatOpenPlan,
+  parseDrawing,
   parseOpenPlan,
   planOpenRun,
   planScreens,
@@ -192,5 +193,18 @@ describe("withFirstPages", () => {
     const now = withFirstPages({ screens: [], emptyRouter: "src/App.tsx", plan });
     expect(now).toEqual({ screens: [{ route: "/", file: "src/pages/Home.tsx" }], plan });
     expect(buildEditPrompt(openTask(now))).not.toContain("has no pages yet");
+  });
+});
+
+describe("parseDrawing", () => {
+  it("reads the drawing, fenced or not, and takes px and null for what they mean", () => {
+    const said = 'DRAWING: {"headline":"wider","change":[{"id":"a","w":"300px","fill":null}]}';
+    for (const reply of [said, `Here it is:\n**DRAWING**: \n\`\`\`json\n${said.slice(9)}\n\`\`\``])
+      expect(parseDrawing(reply)).toEqual({ headline: "wider", change: [{ id: "a", w: 300 }], remove: [], add: [] });
+  });
+
+  it("is nothing for a plan, and an error for a drawing that can't be read", () => {
+    expect(parseDrawing("PLAN: src/App.tsx | / | the drawing")).toBeUndefined();
+    expect(() => parseDrawing('DRAWING: {"change": [')).toThrow("Try again");
   });
 });
