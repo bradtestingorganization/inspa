@@ -257,6 +257,8 @@ export async function visitStates(page: Page, errors: PageErrors, ids: readonly 
       visited++;
     }
   }
+  // Every page is back on the canvas, and live, for what comes next.
+  await page.getByTestId("open-page-back").click();
   errors.step = "after the states";
   return visited;
 }
