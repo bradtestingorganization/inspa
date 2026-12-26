@@ -7,11 +7,21 @@
 .ed-stage { position: absolute; inset: 0; z-index: 1; overflow: hidden auto; background-color: var(--canvas); background-image: radial-gradient(color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 1px); background-size: 20px 20px; color: var(--ink); font: 400 var(--fs-ui) / 19px var(--sans); }
 /* A screen of its own: the page tools and the bars about the pages have nothing to act on here. */
 .ed:has(.ed-stage) :is(.ed-tools, .e-tr, .ed-insp, .ed-first-hint, .ed-empty-card) { visibility: hidden; }
-.ed-stage-in { box-sizing: border-box; min-height: 100%; padding: 72px 24px 16px calc(var(--ed-side, 396px) + 74px); display: flex; flex-direction: column; gap: 14px; }
+.ed-stage-in { box-sizing: border-box; padding: 0 24px 16px calc(var(--ed-side, 396px) + 24px); display: flex; flex-direction: column; gap: 14px; }
 .ed-stage-in--aside { padding-right: 320px; }
-@media (max-width: 1240px) { .ed-stage-in { padding-left: calc(var(--ed-side, 396px) + 16px); } }
+.ed-stage-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; box-sizing: border-box; min-height: 58px; margin-bottom: 14px; padding: 72px 24px 10px calc(var(--ed-side, 396px) + 24px); background: var(--canvas); }
+.ed-stage-bar h2 { margin: 0 6px 0 0; font: 600 var(--fs-heading) / 26px var(--sans); white-space: nowrap; }
+.ed-stage-bar nav { display: flex; gap: 2px; }
+.ed-stage-bar .grow { flex: 1; }
+.ed-stage-bar .v-search { width: 210px; height: 30px; margin: 0; }
+.ed-stage-bar > .ed-lib-btn, .ed-stage-bar .v-search { flex: 0 1 auto; }
+.ed-stage:has(.ed-la) .ed-stage-bar { padding-right: 320px; }
+.ed-stage .ed-lib-reps { display: flex; gap: 6px; padding: 0 24px 14px calc(var(--ed-side, 396px) + 24px); overflow-x: auto; }
+.ed-stage .ed-lib-rep { flex: 0 0 200px; margin: 0; background: var(--float); }
+.ed-stage:has(.ed-la) .ed-lib-reps { padding-right: 320px; }
+@media (max-width: 1240px) { .ed-stage-bar nav { display: none; } }
 
-.ed-lc { box-sizing: border-box; min-width: 0; padding: 16px 20px; border-radius: var(--r-4); background: var(--float); box-shadow: var(--sh-isl); scroll-margin-top: 72px; }
+.ed-lc { box-sizing: border-box; min-width: 0; padding: 16px 20px; border-radius: var(--r-4); background: var(--float); box-shadow: var(--sh-isl); scroll-margin-top: 124px; }
 .ed-lc > header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
 .ed-lc h3 { margin: 0; font: 600 var(--fs-body) / 20px var(--sans); }
 .ed-lc > header span { color: var(--muted); font-size: var(--fs-small); }

@@ -1,6 +1,7 @@
 /** The rail's glyphs (master doc › E01 Editor, E08 Panels): 16 px, 1.5 px strokes in currentColor, as icons.tsx. */
 import type { ReactNode } from "react";
 import { Clock } from "../icons.js";
+import type { CanvasId } from "../view.js";
 import type { PanelId } from "./store.js";
 
 function Svg({ children, round = false }: { children: ReactNode; round?: boolean }) {
@@ -19,14 +20,14 @@ function Svg({ children, round = false }: { children: ReactNode; round?: boolean
   );
 }
 
-const GLYPHS: Record<PanelId, ReactNode> = {
+const GLYPHS: Record<Exclude<PanelId, "insert"> | CanvasId, ReactNode> = {
   chat: (
     <Svg>
       <path d="M2.5 3h11v7.5H7L4 13v-2.5H2.5z" />
     </Svg>
   ),
   history: <Clock />,
-  screens: (
+  frames: (
     <Svg>
       <rect x="2" y="3" width="8" height="6" rx="1" />
       <rect x="6" y="7" width="8" height="6" rx="1" />
@@ -39,7 +40,7 @@ const GLYPHS: Record<PanelId, ReactNode> = {
   ),
 };
 
-export function PanelGlyph({ id }: { id: PanelId }) {
+export function PanelGlyph({ id }: { id: keyof typeof GLYPHS }) {
   return <>{GLYPHS[id]}</>;
 }
 

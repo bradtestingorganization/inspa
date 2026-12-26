@@ -243,13 +243,13 @@ test("an explore draft: Pages lists it, Make it real in Drafts makes it a page",
   const draft = frame(page, "explore:plans");
   await expect(draft).toHaveCount(1, { timeout: 30_000 });
 
-  await page.getByTestId("rail-screens").click();
-  const panel = page.getByTestId("editor-panel");
+  await page.getByTestId("pages-open").click();
+  const panel = page.getByTestId("pages-list");
   await expect(panel.getByTestId("screens-row").filter({ hasText: "plans" })).toHaveCount(1);
   await info.attach("explore-filter.png", { body: await page.screenshot(), contentType: "image/png" });
 
-  // The frame menu offers both places, with no git words. (The panel closes first: it covers the explore row.)
-  await page.getByTestId("rail-screens").click();
+  // The frame menu offers both places, with no git words. (The list closes first: it covers the explore row.)
+  await page.getByTestId("pages-open").click();
   await expect(panel).toHaveCount(0);
   await draft.scrollIntoViewIfNeeded();
   await draft.getByTestId("editor-frame-header").click({ button: "right", position: { x: 8, y: 10 } });
@@ -281,7 +281,7 @@ test("an explore draft: Pages lists it, Make it real in Drafts makes it a page",
   // It stays on the canvas: the layout holds it.
   await page.reload();
   await expect(drafted).toHaveCount(1, { timeout: 30_000 });
-  await page.getByTestId("rail-screens").click();
+  await page.getByTestId("pages-open").click();
   await expect(panel.getByTestId("screens-row").first()).toBeVisible();
   await expect(panel.locator('[data-testid="screens-row"][data-frame-id="explore:plans"]')).toHaveCount(0);
   await info.attach("explore-made-real.png", { body: await page.screenshot(), contentType: "image/png" });

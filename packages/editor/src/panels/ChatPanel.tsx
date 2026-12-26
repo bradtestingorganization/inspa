@@ -35,6 +35,7 @@ import { OutsideQuestions } from "./OutsideQuestions.js";
 import { useArrivals } from "./arrivals.js";
 import { ChatEntry } from "./ChatMessages.js";
 import { ReviewsLine, ReviewsList } from "./Reviews.js";
+import { useLibraryTopic } from "../system/libraryView.js";
 import { firstAsks, type FirstAsk } from "./suggest.js";
 import { tip } from "../surfaces/tips.js";
 import "./chat.css";
@@ -50,6 +51,8 @@ export function chatWords(s: {
   focused: string | null;
   selection: readonly string[];
   drawing: boolean;
+  /** The library shows in place of the pages, with this part of it open. */
+  library?: { name: string | null } | null;
   /** The original is open: the next change starts a design. */
   original?: boolean;
   /** A project Inspa started is open itself: changes go straight into it. */
@@ -62,6 +65,18 @@ export function chatWords(s: {
       title: "Show Claude what you mean",
       lines: ["Circle something on a page, or rough out a screen, then say what you want.", "You never have to draw. A message on its own works too."],
       suggestions: [],
+    };
+  if (s.library?.name)
+    return {
+      title: s.library.name,
+      lines: [`Your next message is about ${s.library.name}. A change to it shows here, and on every page that uses it.`],
+      suggestions: [],
+    };
+  if (s.library)
+    return {
+      title: "Your library is open",
+      lines: ["Ask for a new component, or a change to your colors and text. Open one first to talk about just that one."],
+      suggestions: [{ text: "Add a date picker in the same style" }, { text: "Make our buttons and fields look like one family" }],
     };
   const name = (id: string | null | undefined) => s.frames.find((f) => f.id === id)?.name;
   const focused = name(s.focused);
@@ -249,6 +264,7 @@ function Empty({ original, prototype }: { original: boolean; prototype: boolean 
   const drawing = useView((v) => v.draw !== null || v.drawSelection.length > 0);
   // Which design is open, once it is known.
   const list = useSession((s) => s.designs);
+  const library = useLibraryTopic();
   if (prototype && !drawing) return <NewPrototype frames={frames} />;
   if (!loaded) return null;
   const words = chatWords({
@@ -256,6 +272,7 @@ function Empty({ original, prototype }: { original: boolean; prototype: boolean 
     focused,
     selection,
     drawing,
+    library,
     original: list ? startsDesign(list) : original,
     direct: list?.open === ORIGINAL_APP && list.original.direct === true,
     blank,

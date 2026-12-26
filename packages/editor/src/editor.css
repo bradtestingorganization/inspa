@@ -789,8 +789,10 @@ div.ed-frame-note { display: block; max-width: calc(100% * var(--k-zoom, 1) - 16
 .ed[data-size="md"]:has(.ed-insp:not([data-hidden])) .ed-minimap {
   right: calc(12px + 280px + 12px);
 }
+/* Beside both panels the tool bar reaches under it. */
+@media (max-width: 1620px) { .ed:has(.ed-side[data-open]):has(.ed-insp:not([data-hidden]), .ed-la) .ed-minimap { bottom: 72px; } }
 .ed[data-size="md"][data-panel]:has(.ed-insp) .ed-minimap.ed-minimap { right: 12px; }
-.ed[data-size="md"][data-panel] .ed-minimap.ed-minimap { bottom: 72px; }
+.ed[data-size="md"]:is([data-panel], :has(.ed-insp)) .ed-minimap.ed-minimap { bottom: 72px; }
 /* Sized inline (MAP_INNER), so it contains itself: the view box moving inside it never lays out or repaints past it. */
 .ed-map { position: relative; flex: none; overflow: hidden; contain: strict; border-radius: var(--r-1); cursor: pointer; touch-action: none; }
 .ed-map[data-dragging] { cursor: grabbing; }

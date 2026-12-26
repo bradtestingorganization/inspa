@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { createViewStore } from "../view.js";
 import { panelKeyAction } from "./panelKeys.js";
-import { clampWidth, createPanelStore, loadWidth, PANEL_MAX, PANEL_MIN, PANEL_WIDTH, PANELS, saveWidth, snapWidth, WIDTH_KEY } from "./store.js";
+import { CANVASES, clampWidth, createPanelStore, loadWidth, PANEL_MAX, PANEL_MIN, PANEL_WIDTH, PANELS, saveWidth, snapWidth, WIDTH_KEY } from "./store.js";
 
 function memory() {
   const m = new Map<string, string>();
@@ -10,12 +10,12 @@ function memory() {
 }
 
 describe("the rail's panels (PN-1)", () => {
-  it("four, in order, on ⌘1 to ⌘4", () => {
-    expect(PANELS.map((p) => [p.id, p.label, p.key])).toEqual([
-      ["chat", "Chat", 1],
-      ["screens", "Pages", 2],
-      ["history", "History", 3],
-      ["library", "Your library", 4],
+  it("the canvas's two on ⌘1 and ⌘2, then the panel's two on ⌘3 and ⌘4", () => {
+    expect([...CANVASES, ...PANELS].map((p) => [p.id, p.label, p.key])).toEqual([
+      ["frames", "Frames", 1],
+      ["library", "Library", 2],
+      ["chat", "Chat", 3],
+      ["history", "History", 4],
     ]);
   });
 
@@ -23,22 +23,20 @@ describe("the rail's panels (PN-1)", () => {
     const view = createViewStore();
     const s = createPanelStore(view, { storage: memory() });
     expect(s.getState().open).toBe("chat");
-    s.getState().toggle("screens");
-    expect(s.getState().open).toBe("screens");
-    s.getState().toggle("library");
-    expect(s.getState().open).toBe("library");
-    s.getState().toggle("library");
+    s.getState().toggle("history");
+    expect(s.getState().open).toBe("history");
+    s.getState().toggle("chat");
+    expect(s.getState().open).toBe("chat");
+    s.getState().toggle("chat");
     expect(s.getState().open).toBeNull();
-    s.getState().setOpen("library");
+    s.getState().setOpen("history");
     s.getState().close();
     expect(s.getState().open).toBeNull();
   });
 
-  it("remembers the open part, and closed, but opens on Chat after History", () => {
+  it("opens on Chat, and stays closed for a person who closed it", () => {
     const storage = memory();
     const again = () => createPanelStore(createViewStore(), { storage }).getState().open;
-    createPanelStore(createViewStore(), { storage }).getState().setOpen("library");
-    expect(again()).toBe("library");
     createPanelStore(createViewStore(), { storage }).getState().setOpen(null);
     expect(again()).toBeNull();
     createPanelStore(createViewStore(), { storage }).getState().setOpen("history");
@@ -48,16 +46,29 @@ describe("the rail's panels (PN-1)", () => {
   it("History is one state with the view's: opened and closed from either side, giving back the part it covered", () => {
     const view = createViewStore();
     const s = createPanelStore(view, { storage: memory() });
-    s.getState().setOpen("screens");
+    s.getState().close();
     view.getState().openHistory(3);
     expect(s.getState().open).toBe("history");
     view.getState().closeHistory();
-    expect(s.getState().open).toBe("screens");
+    expect(s.getState().open).toBeNull();
     s.getState().toggle("history");
     expect(view.getState().historyOpen).toBe(true);
-    s.getState().toggle("library");
+    s.getState().toggle("chat");
     expect(view.getState().historyOpen).toBe(false);
-    expect(s.getState().open).toBe("library");
+    expect(s.getState().open).toBe("chat");
+  });
+
+  it("the components to put on a page give back the part they covered, also after History", () => {
+    const view = createViewStore();
+    const s = createPanelStore(view, { storage: memory() });
+    s.getState().setOpen("insert");
+    s.getState().toggle("history");
+    s.getState().back();
+    expect(s.getState().open).toBe("chat");
+    s.getState().close();
+    s.getState().setOpen("insert");
+    s.getState().back();
+    expect(s.getState().open).toBeNull();
   });
 });
 
@@ -98,10 +109,10 @@ describe("the rail's keys (SY-1)", () => {
     ({ code, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, target: null, ...init }) as KeyboardEvent;
   const field = { closest: () => null, tagName: "INPUT", type: "text", isContentEditable: false } as unknown as EventTarget;
 
-  it("⌘1 to ⌘4 (Ctrl on Windows and Linux) toggle each part, also from a text field", () => {
-    for (const [i, id] of ["chat", "screens", "history", "library"].entries()) {
-      expect(panelKeyAction(ev(`Digit${i + 1}`, { metaKey: true }), null)).toEqual({ toggle: id });
-      expect(panelKeyAction(ev(`Numpad${i + 1}`, { ctrlKey: true, target: field }), "screens")).toEqual({ toggle: id });
+  it("⌘1 and ⌘2 show the frames or the library, ⌘3 and ⌘4 toggle a part (Ctrl on Windows and Linux), also from a text field", () => {
+    for (const [i, to] of [{ canvas: "frames" }, { canvas: "library" }, { toggle: "chat" }, { toggle: "history" }].entries()) {
+      expect(panelKeyAction(ev(`Digit${i + 1}`, { metaKey: true }), null)).toEqual(to);
+      expect(panelKeyAction(ev(`Numpad${i + 1}`, { ctrlKey: true, target: field }), "chat")).toEqual(to);
     }
     expect(panelKeyAction(ev("Digit5", { metaKey: true }), null)).toBeNull();
     expect(panelKeyAction(ev("Digit1", { metaKey: true, shiftKey: true }), null)).toBeNull();
@@ -109,9 +120,9 @@ describe("the rail's keys (SY-1)", () => {
   });
 
   it("\\ closes whichever is open, never while typing, and leaves ⌘\\ to the shell", () => {
-    expect(panelKeyAction(ev("Backslash"), "screens")).toEqual({ close: true });
+    expect(panelKeyAction(ev("Backslash"), "chat")).toEqual({ close: true });
     expect(panelKeyAction(ev("Backslash"), null)).toBeNull();
-    expect(panelKeyAction(ev("Backslash", { target: field }), "screens")).toBeNull();
-    expect(panelKeyAction(ev("Backslash", { metaKey: true }), "screens")).toBeNull();
+    expect(panelKeyAction(ev("Backslash", { target: field }), "chat")).toBeNull();
+    expect(panelKeyAction(ev("Backslash", { metaKey: true }), "chat")).toBeNull();
   });
 });

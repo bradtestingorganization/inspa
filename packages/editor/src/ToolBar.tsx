@@ -1,7 +1,8 @@
 /**
  * The bottom tool bar: Move (V), Edit (E), Comment (C) and Draw (D), centred in the canvas the side panels leave. One
  * tool is in hand (`toolOf`): Move picks and moves pages, and uses the open page like the real app; Edit picks what is
- * on a page; Comment pins a note on what you click; Draw sketches over everything, with its shapes in a strip above.
+ * on a page; Comment pins a note on what you click; Draw sketches over everything, with its shapes in a strip above. Pages and Data beside them open a list and a
+ * window.
  *
  * A role that can't edit has no Edit or Draw, and a host that can't add a comment has no Comment (never shown
  * disabled). Space held is the hand: the tool in use shows it until Space is let go.
@@ -12,6 +13,8 @@ import { SampleButton } from "./frames/SampleChip.js";
 import { PickBar } from "./frames/PickBar.js";
 import { can } from "./people/roles.js";
 import { useRole } from "./people/useRole.js";
+import { PagesButton } from "./panels/PagesMenu.js";
+import type { SnapshotSource } from "./snapshots.js";
 import { DrawStrip } from "./scene/DrawStrip.js";
 import { useCommands, useView, useViewApi } from "./stores.js";
 import { tip } from "./surfaces/tips.js";
@@ -75,7 +78,7 @@ function useSpaceHand(): boolean {
   return held;
 }
 
-export function ToolBar() {
+export function ToolBar({ snapshots }: { snapshots?: SnapshotSource }) {
   const view = useViewApi();
   const role = useRole();
   const { panels } = useCommands();
@@ -123,12 +126,9 @@ export function ToolBar() {
             {t.label}
           </button>
         ))}
-        {canEdit && (
-          <>
-            <i aria-hidden="true" />
-            <SampleButton />
-          </>
-        )}
+        <i aria-hidden="true" />
+        <PagesButton {...(snapshots ? { snapshots } : {})} />
+        {canEdit && <SampleButton />}
       </div>
     </div>
   );

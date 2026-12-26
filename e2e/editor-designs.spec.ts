@@ -40,7 +40,7 @@ async function open(page: Page, design: string) {
 
 test("the first change starts a design, and the folder stays as it was", async ({ page }) => {
   await open(page, "Original app");
-  await page.getByTestId("rail-screens").click();
+  await page.getByTestId("pages-open").click();
   await row(page, "Invoices").dblclick();
   await expect(heading(page)).toHaveText("Invoices", { timeout: 30_000 });
   for (const words of ["First words", "Second words"]) {
@@ -71,10 +71,9 @@ test("History shows an earlier point, and goes back to it in one new step", asyn
   await page.getByTestId("history-back-to-now").click();
   await expect(page.getByTestId("history-viewing")).toHaveCount(0);
   // With another page open alone, a step opens the page it changed.
-  await page.getByTestId("rail-screens").click();
+  await page.getByTestId("pages-open").click();
   await row(page, "Customers").dblclick();
   await expect(frame(page, "Customers")).toHaveAttribute("data-focused", "");
-  await page.getByTestId("rail-history").click();
   await steps.nth(1).click();
   await expect(frame(page, "Invoices")).toHaveAttribute("data-focused", "");
   await page.getByTestId("history-back-to-now").click();
@@ -85,14 +84,14 @@ test("History shows an earlier point, and goes back to it in one new step", asyn
   await page.getByTestId("history-banner-restore").click();
   await expect(steps).toHaveCount(4, { timeout: 30_000 });
   await expect.poll(() => inDesign("new-design")).toContain("First words");
-  await page.getByTestId("rail-screens").click();
+  await page.getByTestId("pages-open").click();
   await expect(page.getByTestId("screens-changed")).toHaveCount(1);
 });
 
 test("a design of picked pages opens with only those pages; switching mixes nothing; Compare shows both", async ({ page }) => {
   await open(page, "New design");
   const all = await page.getByTestId("editor-frame").count();
-  await page.getByTestId("rail-screens").click();
+  await page.getByTestId("pages-open").click();
   await row(page, "Customers").click();
   await row(page, "Invoices").click({ modifiers: ["Shift"] });
   await page.getByTestId("pick-design").click();
@@ -121,7 +120,7 @@ test("a design of picked pages opens with only those pages; switching mixes noth
 
 test("pages are picked with their checkboxes, and one opens alone while the others stop loading", async ({ page }) => {
   await open(page, "New design");
-  await page.getByTestId("rail-screens").click();
+  await page.getByTestId("pages-open").click();
   await row(page, "Invoices").click();
   await expect(page.getByTestId("pick-bar")).toHaveCount(0); // one page has its own header for that
   await expect(page.getByTestId("editor-frame-pick")).toHaveCount(0);
@@ -164,7 +163,7 @@ test("pages are picked with their checkboxes, and one opens alone while the othe
 
 test("a page taken off the canvas is listed under the others, and a click puts it back", async ({ page }) => {
   await open(page, "New design");
-  await page.getByTestId("rail-screens").click();
+  await page.getByTestId("pages-open").click();
   await row(page, "Customers").click();
   await page.keyboard.press("Delete");
   await expect(row(page, "Customers")).toHaveCount(0);
@@ -178,7 +177,7 @@ test("an undo while the new design's page is still loading shows on that page", 
   await crumb(page).click();
   await page.locator('[data-design="original"]').click();
   await expect(crumb(page)).toHaveText("Original app", { timeout: 60_000 });
-  await page.getByTestId("rail-screens").click();
+  await page.getByTestId("pages-open").click();
   await row(page, "Invoices").dblclick();
   await expect(heading(page)).toHaveText("Invoices", { timeout: 30_000 });
   await page.keyboard.press("e");

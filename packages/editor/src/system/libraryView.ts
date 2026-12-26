@@ -1,7 +1,7 @@
 /**
  * What the Library screens show, one store per editor window: the open screen, and the project's parts, styles and
- * repeats, read once and again after every change to the code. The panel (panels/LibraryPanel.tsx) and the screens
- * over the canvas (LibraryStage.tsx) both read it.
+ * repeats, read once and again after every change to the code. The screens over the canvas
+ * (LibraryStage.tsx) and the components to put on a page (panels/InsertPanel.tsx) both read it.
  */
 import { useEffect, useMemo } from "react";
 import { useStore } from "zustand";
@@ -14,10 +14,11 @@ import { LIVE_FROM } from "../lod.js";
 import type { LibToken } from "../panels/commands.js";
 import { createPanelCamera } from "../panels/flights.js";
 import { panelLink } from "../panels/panelLink.js";
-import { useDocApi, useViewApi } from "../stores.js";
+import type { Mention } from "../composer/mentions.js";
+import { useDocApi, useView, useViewApi } from "../stores.js";
 import type { ViewStore } from "../view.js";
 import type { LibraryData, LibraryPart, Repeat } from "./commands.js";
-import { libraryStyles, type LibraryStyles } from "./model.js";
+import { libraryStyles, words, type LibraryStyles } from "./model.js";
 
 export type LibrarySection = "components" | "colors" | "text" | "spacing";
 
@@ -40,8 +41,8 @@ export interface ChosenLook {
 }
 
 export interface LibraryView {
-  /** The Library panel is open. */
-  open: boolean;
+  /** What is typed in the library's search. */
+  query: string;
   at: LibraryAt;
   /** Picking part of a page to make a component from. */
   making: boolean;
@@ -65,7 +66,7 @@ export function libraryStore(view: ViewStore): StoreApi<LibraryView> {
   let s = stores.get(view);
   if (!s) {
     s = createStore<LibraryView>((set) => ({
-      open: false,
+      query: "",
       at: { at: "everything" },
       making: false,
       adding: false,
@@ -81,9 +82,11 @@ export function libraryStore(view: ViewStore): StoreApi<LibraryView> {
           overlayLink(view)?.store.getState().select(null);
           view.getState().select(null);
         }
-        set({ at, making: false });
-        // A new component shows beside the chat that makes it; every other screen is this panel's.
-        if (at.at !== "new") panelLink(view)?.getState().setOpen("library");
+        set({ at, making: false, query: "" });
+        const panels = panelLink(view)?.getState();
+        if (at.at === "insert") panels?.setOpen("insert");
+        else if (panels?.open === "insert") panels.back();
+        view.getState().setCanvas(at.at === "insert" ? "frames" : "library");
       },
     }));
     stores.set(view, s);
@@ -103,6 +106,22 @@ export function useShownParts(): readonly LibraryPart[] {
   const data = useLibrary((s) => s.data);
   const drawn = useLibrary((s) => s.drawn);
   return useMemo(() => (data?.parts ?? []).filter((p) => showsAlone({ drawn, data }, p)), [data, drawn]);
+}
+
+/**
+ * What the library shows in place of the pages, for the chat beside it: all of it (`name` is null), or the component or
+ * style that is open. Null while the pages are what shows, or what is being picked from.
+ */
+export function useLibraryTopic(): { name: string | null; mention: Mention | null } | null {
+  const on = useView((s) => s.canvas === "library");
+  const at = useLibrary((s) => (on && !s.making ? s.at : null));
+  const part = usePart(at?.at === "component" ? at.id : undefined);
+  return useMemo(() => {
+    if (!at || at.at === "insert") return null;
+    if (at.at === "component" && part) return { name: words(part.name), mention: { kind: "component", id: part.name, label: part.name } };
+    if (at.at === "style") return { name: at.name.replace(/^--/, ""), mention: { kind: "token", id: at.name, label: at.name.replace(/^--/, "") } };
+    return { name: null, mention: null };
+  }, [at, part]);
 }
 
 const NO_USES = {};

@@ -36,6 +36,8 @@ describe("what Chat says", () => {
     expect(at({ original: true }).lines.at(-1)).toContain("starts a new design");
     expect(at({}).lines.at(-1)).toContain("stays in this design");
     expect(at({}).suggestions.map((x) => x.text)).toEqual(["Make Customers easier to scan", "Try three versions of Invoices"]);
+    expect(at({ selection: ["b"], library: { name: "Button" } }).lines[0]).toContain("about Button");
+    expect(at({ selection: ["b"], library: { name: null } }).title).toBe("Your library is open");
     expect(at({ frames: [] }).title).toBe("No pages on the canvas");
     expect(at({ frames: [], blank: true }).title).toBe("Describe your first page");
     expect(at({ selection: ["b"] }).title).toBe("Only Customers");

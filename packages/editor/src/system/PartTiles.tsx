@@ -12,6 +12,14 @@ import { useLibrary, useLibraryApi } from "./libraryView.js";
 import { usual, words } from "./model.js";
 import { Previews, Tile } from "./Previews.js";
 
+export function Diamond() {
+  return (
+    <svg className="ed-lib-dia" viewBox="0 0 12 12" aria-hidden="true">
+      <path d="M6 1 11 6 6 11 1 6z" />
+    </svg>
+  );
+}
+
 export const usesLine = (n: number) => `${n} ${n === 1 ? "use" : "uses"}`;
 
 export function PartTiles({ parts }: { parts: readonly LibraryPart[] }) {

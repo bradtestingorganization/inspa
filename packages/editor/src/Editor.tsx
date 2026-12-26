@@ -166,7 +166,7 @@ export function Editor({
                 <YourEdits />
                 <OpenPageBar />
                 <SampleBar />
-                <ToolBar />
+                <ToolBar {...(snapshots ? { snapshots } : {})} />
                 <FrameDeleteKey />
                 <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} />
               </div>

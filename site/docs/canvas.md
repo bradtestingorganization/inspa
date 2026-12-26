@@ -2,7 +2,7 @@
 title: The canvas and pages
 description: Every page of your app next to each other, live.
 ---
-![The Pages panel lists the app's six pages, next to the same pages on the canvas](app-pages)
+![The app's six pages next to each other on the canvas](app-pages)
 
 inspa finds your app's pages from its routes and lays them out together. They are the real app: links work, forms work, and they show the data your app has.
 
@@ -22,9 +22,9 @@ Click a page and press [[F]] to work on it alone at full size. The bar at the to
 
 Go back to every page with **Back** at the top left, or [[Esc]].
 
-## The Pages panel
+## The list of pages
 
-**Pages**, in the bar on the left, lists every page and lets you search them. This is also where you add a **New page** or a [**New prototype**](prototypes.html).
+**Pages**, in the bar at the bottom, lists every page and lets you search them. This is also where you add a **New page** or a [**New prototype**](prototypes.html).
 
 ## Pages behind a sign-in
 

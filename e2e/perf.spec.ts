@@ -1520,11 +1520,11 @@ test("T-MO-08: opening and closing the side panel and the inspector five times r
       {
         name: "side panel",
         open: async () => {
-          await page.getByTestId("rail-screens").click();
+          await page.getByTestId("rail-chat").click();
           await expect(side).toHaveAttribute("data-state", "open");
         },
         close: async () => {
-          await page.getByTestId("rail-screens").click();
+          await page.getByTestId("rail-chat").click();
           await expect(side).toHaveAttribute("data-state", "closed");
           await expect(panel).toHaveCount(0);
         },

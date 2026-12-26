@@ -103,20 +103,20 @@ test("T-SF-05 (e2e): type-ahead in an island menu jumps to the row that starts w
   await page.keyboard.press("Escape");
 });
 
-test("T-SF-08: hovering the rail's Pages then History: one tooltip element; the second shows without the 300 ms wait and glides", async ({ page }) => {
+test("T-SF-08: hovering the rail's Library then History: one tooltip element; the second shows without the 300 ms wait and glides", async ({ page }) => {
   await open(page);
   const tip = page.getByTestId("editor-tooltip");
-  const screens = await box(page.getByTestId("rail-screens"));
+  const library = await box(page.getByTestId("rail-library"));
   const history = await box(page.getByTestId("rail-history"));
   await page.evaluate(() => {
     const w = window as unknown as { __tipAt?: number; __overAt?: number };
-    document.querySelector('[data-testid="rail-screens"]')?.addEventListener("pointerover", () => (w.__overAt ??= performance.now()));
+    document.querySelector('[data-testid="rail-library"]')?.addEventListener("pointerover", () => (w.__overAt ??= performance.now()));
     new MutationObserver(() => {
       if (document.querySelector('[data-testid="editor-tooltip"]')) w.__tipAt ??= performance.now();
     }).observe(document.body, { childList: true, subtree: true });
   });
-  await page.mouse.move(screens.x + screens.width / 2, screens.y + screens.height / 2);
-  await expect(tip).toHaveText(/^Pages/);
+  await page.mouse.move(library.x + library.width / 2, library.y + library.height / 2);
+  await expect(tip).toHaveText(/^Library/);
   await expect(tip).toHaveAttribute("data-surface", "tooltip");
   const waited = await page.evaluate(() => {
     const w = window as unknown as { __tipAt?: number; __overAt?: number };

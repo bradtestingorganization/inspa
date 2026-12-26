@@ -76,8 +76,6 @@ test.afterAll(async () => {
 
 if (process.env.INSPA_POLISH_DIR) test.use({ video: "on" });
 
-const panel = (page: Page) => page.getByTestId("editor-panel");
-
 async function openTokens(page: Page) {
   await page.route("**/api/drafts/file", (route) =>
     route.fulfill({
@@ -89,16 +87,15 @@ async function openTokens(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
-  await page.keyboard.press("ControlOrMeta+4");
-  await expect(panel(page)).toHaveAttribute("data-panel", "library");
-  await page.getByTestId("library-colors").first().click();
+  await page.keyboard.press("ControlOrMeta+2");
+  await expect(page.getByTestId("library-colors-card")).toBeVisible();
 }
 
 /** Opens `name`, puts `value` in its value field and saves it; the server's answer. */
 async function keep(page: Page, name: string, value: string): Promise<{ previous?: string; value?: string }> {
-  await panel(page)
-    .locator(`[data-testid="library-row"][data-name="${name.replace("--color-", "")}"]`)
-    .click();
+  // The library again, when a color is already open.
+  if (await page.getByTestId("library-style").count()) await page.getByTestId("library-back").click();
+  await page.locator(`[data-testid="library-color"][data-name="${name}"]`).click();
   const detail = page.getByTestId("library-style");
   await detail.getByTestId("library-value").fill(value);
   const answer = page.waitForResponse((r) => r.url().includes("/api/tokens/value") && r.request().method() === "POST");
@@ -131,7 +128,8 @@ test("TK-5: picker edits keep oklch and hsl; an out-of-sRGB oklch no-op stays by
   const afterDanger = readFileSync(tokensFile(), "utf8");
 
   // 3. The P3 green given its clamped sRGB hex. The field shows that hex already, so there is nothing to save …
-  await panel(page).locator('[data-testid="library-row"][data-name="success"]').click();
+  await page.getByTestId("library-back").click();
+  await page.locator('[data-testid="library-color"][data-name="--color-success"]').click();
   await expect(page.getByTestId("library-style").getByTestId("library-value")).toHaveValue("#00d100");
   await expect(page.getByTestId("library-style").getByRole("button", { name: "Save" })).toHaveCount(0);
   // … the server, asked for it, answers that the value is unchanged (so no History step) …
