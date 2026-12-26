@@ -26,6 +26,7 @@ it("starts with the selected pages, else the page in the middle of the window", 
 it("is of the page as the canvas shows it: its size, state and theme, or one element of it", () => {
   const facts = { ...FRAMES_EMPTY, frames: { a: { theme: "dark" } as FrameFacts, b: { theme: "system" } as FrameFacts } };
   expect(imageOf(frames, frames[1]!, facts)).toEqual({ name: "Page b", route: "/b?state=empty", width: 100, height: 100 });
+  expect(imageOf(frames, frames[1]!, { ...facts, appTheme: "dark" })).toMatchObject({ theme: "dark" });
   expect(imageOf(frames, frames[3]!, facts)).toMatchObject({ name: "Page a · Dialog", recipe: { steps: [] } });
   expect(imageOf(frames, frames[0]!, facts, { src: "A.tsx:1:1", usage: "B.tsx:2:2", name: "Button" })).toMatchObject({
     name: "Page a Button",

@@ -100,9 +100,13 @@ export class StateReplayError extends Error {
 export type ShotNote = "blank" | "busy" | "missing" | "crashed";
 /** The answer's header that carries it. */
 export const SHOT_NOTE_HEADER = "x-inspa-picture";
+/** The answer's header that says which theme the page is in, for a page nobody put in one: the app may show the person another. */
+export const SHOT_THEME_HEADER = "x-inspa-theme";
+/** Device pixels to a CSS pixel in every picture, so one stays sharp on a dense screen and zoomed in. */
+const SHOT_SCALE = 2;
 
 /** What a shooter read from a page it loaded (#1873): its `window.__INSPA__.dataStates`, unparsed, and its {@link ShotNote}. */
-export type PageFacts = (url: string, facts: { dataStates: unknown; note?: ShotNote }) => void;
+export type PageFacts = (url: string, facts: { dataStates: unknown; note?: ShotNote; theme?: string }) => void;
 
 /**
  * Takes one viewport-sized PNG of `url`, and says what the page declared through `onPage` (#1873). A shot that ends
@@ -229,8 +233,8 @@ export function thumbViewport(width: number): { width: number; height: number } 
 export const MIN_SHOT_SIDE = 100;
 /**
  * The tiles the warm-up takes (#1631): the editor's first tile of a page on a first open is `w=1280&h=800&v=s-0` (a new
- * canvas's frame size; the editor's `SHOT_BOOT` "s" and reload count 0, packages/ui/src/CanvasShot.tsx), with no theme
- * or scheme for a light viewer. A tile of another size just misses; one of another theme ends the warm-up.
+ * canvas's frame size; the editor's `SHOT_BOOT` "s" and reload count 0, packages/ui/src/CanvasShot.tsx), in the
+ * look the editor last asked for. A tile of another size just misses; one of another theme ends the warm-up.
  */
 const WARM_SIZE = { width: 1280, height: 800 };
 const WARM_V = "s-0";
@@ -242,6 +246,18 @@ const OPTION_RE = /^[A-Za-z0-9_-]{1,128}$/;
 export const MAX_DISK_SHOTS = 300;
 /** The disk cache's folder under the project. */
 export const SHOT_CACHE_DIR = path.join(".inspa", "cache", "shots");
+
+function parseLook(text: string): { theme: string | null; scheme: "light" | "dark" | null } | null {
+  try {
+    const { theme, scheme } = JSON.parse(text) as { theme?: unknown; scheme?: unknown };
+    return {
+      theme: typeof theme === "string" && THEME_RE.test(theme) ? theme : null,
+      scheme: scheme === "light" || scheme === "dark" ? scheme : null,
+    };
+  } catch {
+    return null;
+  }
+}
 
 export interface ParsedShot {
   route: string;
@@ -394,10 +410,11 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
   };
   const owned = opts.shoot ? undefined : createPlaywrightCanvasShooter(60_000, concurrency);
   const shootPage = opts.shoot ?? owned!.shoot;
-  const shoot = async (req: CanvasShotRequest, onNote?: (note: ShotNote) => void): Promise<Buffer> => {
+  const shoot = async (req: CanvasShotRequest, onNote?: (note: ShotNote) => void, onTheme?: (theme: string) => void): Promise<Buffer> => {
     const png = await shootPage(req, (url, facts) => {
       learn(url, facts);
       if (facts.note) onNote?.(facts.note);
+      if (facts.theme) onTheme?.(facts.theme);
     });
     // A page of this app that said nothing declares nothing.
     if (declared === undefined && ofApp(req.url)) settle(null);
@@ -407,6 +424,8 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
   const inflight = new Map<string, Promise<Buffer>>();
   /** What is wrong with the last picture taken under a key. */
   const notes = new Map<string, ShotNote>();
+  /** The theme the page of a picture was in. */
+  const themes = new Map<string, string>();
   const limit = limiter(concurrency);
   const diskDir = opts.root ? path.join(opts.root, SHOT_CACHE_DIR) : null;
   const pinnedState =
@@ -432,6 +451,10 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
   const readKept = async (key: string, file: string | null): Promise<Buffer | null> => {
     if (!file) return null;
     const kept = await readFile(file).catch(() => null);
+    if (kept) {
+      const theme = await readFile(themeFile(file), "utf8").catch(() => "");
+      if (theme) themes.set(key, theme);
+    }
     if (kept) noteTaken(key, (await stat(file).catch(() => null))?.mtimeMs ?? Date.now());
     return kept;
   };
@@ -475,12 +498,13 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
   /** Where a shot is kept on disk; null for one that is not kept (no root, or the main app's). */
   const diskFile = (etag: string | null) => (diskDir && etag ? path.join(diskDir, `${etag}.png`) : null);
   let writes = 0;
-  const toDisk = async (etag: string | null, png: Buffer) => {
+  const toDisk = async (etag: string | null, png: Buffer, theme?: string) => {
     const file = diskFile(etag);
     // After close() nothing is written: the project folder may be going away.
     if (!file || !diskDir || closed) return;
     try {
       await mkdir(diskDir, { recursive: true });
+      if (theme) await writeFile(themeFile(file), theme);
       const tmp = `${file}.${process.pid}.tmp`;
       await writeFile(tmp, png);
       await rename(tmp, file);
@@ -520,7 +544,15 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
       if (kept) return kept;
       const before = notes.get(key);
       notes.delete(key);
-      const png = await limit(() => shoot(req, (note) => notes.set(key, note)), later);
+      const png = await limit(
+        () =>
+          shoot(
+            req,
+            (note) => notes.set(key, note),
+            (theme) => themes.set(key, theme),
+          ),
+        later,
+      );
       // Still "loading" the second time: that is how the page looks (a dot that always pulses).
       const now = notes.get(key);
       if (before === "busy" && now === "busy") notes.delete(key);
@@ -528,7 +560,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
       if (req.scaleTo && now && before === now) cache.set(key, png);
       noteTaken(key, Date.now());
       // A picture that isn't the page as it should be is taken again next time, never kept as if it were.
-      if (!notes.has(key)) track(toDisk(etag, png));
+      if (!notes.has(key)) track(toDisk(etag, png, themes.get(key)));
       return png;
     })().then(
       (png) => {
@@ -569,7 +601,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     recipe?: StateRecipe,
   ) => {
     // A pinned state's recipe is part of the key: a re-recorded pin never shows the old picture.
-    const key = JSON.stringify([url, width, height, theme, scheme, v, source, ...(recipe ? [recipe] : [])]);
+    const key = JSON.stringify([`${SHOT_SCALE}x`, url, width, height, theme, scheme, v, source, ...(recipe ? [recipe] : [])]);
     return {
       key,
       etag: createHash("sha1").update(key).digest("hex").slice(0, 24),
@@ -658,16 +690,33 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
   // read before each one: a cold dev server may write files (a generated route tree). close() closes the browser,
   // which ends a warm-up still loading.
   let warming = true;
+  // In the theme the canvas was last looked at in: its first tiles are asked for in it again.
+  type Look = { theme: string | null; scheme: "light" | "dark" | null };
+  const lookFile = diskDir ? path.join(diskDir, "look.json") : null;
+  let look: Look = { theme: null, scheme: null };
+  const lookRead = (async () => {
+    const kept = lookFile ? await readFile(lookFile, "utf8").catch(() => "") : "";
+    const q = parseLook(kept);
+    if (q) look = q;
+  })();
+  const lookedAt = (next: Look) => {
+    if (next.theme === look.theme && next.scheme === look.scheme) return;
+    warming = false; // these pictures are not the ones it takes
+    look = next;
+    if (lookFile && diskDir && !closed) track(lookRead.then(() => mkdir(diskDir, { recursive: true })).then(() => writeFile(lookFile, JSON.stringify(next))));
+  };
   const warmed = opts
     .warm?.()
-    .then((routes) => {
+    .then(async (routes) => {
+      await lookRead;
+      const { theme, scheme } = look;
       const left = [...routes];
       const work = async () => {
         for (let route = left.shift(); route !== undefined && warming && !closed; route = left.shift()) {
           await held();
           if (closed) return;
-          const req = frameRequest({ route, ...WARM_SIZE, theme: null, scheme: null });
-          const { key, etag, same } = keyOf(req.url, req.width, req.height, null, null, WARM_V, (req.source = await fingerprint()));
+          const req = frameRequest({ route, ...WARM_SIZE, theme, scheme });
+          const { key, etag, same } = keyOf(req.url, req.width, req.height, theme, scheme, WARM_V, (req.source = await fingerprint()));
           noteNewest(same, key, etag);
           await get(key, etag, req, true).catch(() => undefined);
         }
@@ -708,7 +757,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
         });
         return true;
       }
-      if (q.theme || q.scheme) warming = false; // these pictures are not the ones it takes
+      if (!q.option && !q.branch && !q.state) lookedAt({ theme: q.theme, scheme: q.scheme });
       void (async () => {
         // A state (#440): a pin is shot on its recipe's route over its base state, then replayed; any other state id
         // is a fixture state, on the URL.
@@ -732,6 +781,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
         let quoted = `"${etag}"`;
         if (req.headers["if-none-match"] === quoted) {
           res.writeHead(304, {
+            ...(themes.has(key) ? { [SHOT_THEME_HEADER]: themes.get(key) } : {}),
             etag: quoted,
             "cache-control": "private, no-cache",
           });
@@ -775,6 +825,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
         const again = note && note !== "missing";
         res.writeHead(200, {
           ...(note ? { [SHOT_NOTE_HEADER]: note } : {}),
+          ...(themes.has(from) ? { [SHOT_THEME_HEADER]: themes.get(from) } : {}),
           "content-type": "image/png",
           "content-length": png.length,
           ...(again ? { "cache-control": "no-store" } : { "cache-control": "private, no-cache", etag: quoted }),
@@ -832,7 +883,7 @@ async function scaledShot(
     const scale = to.width / width;
     const out = (await cdp.send("Page.captureScreenshot", {
       format: "png",
-      clip: { x: 0, y: 0, width, height, scale },
+      clip: { x: 0, y: 0, width, height, scale: scale / SHOT_SCALE },
     })) as { data: string };
     return Buffer.from(out.data, "base64");
   } finally {
@@ -842,6 +893,9 @@ async function scaledShot(
 
 /** How long the headless page waits for the overlay's `inspa:state-restored` (its own waits are 4 s per step). */
 const REPLAY_TIMEOUT_MS = 40_000;
+
+/** Beside a kept picture: the theme its page was in. */
+const themeFile = (png: string) => png.replace(/\.png$/, ".theme");
 
 /** Keeps the newest MAX_DISK_SHOTS shots in `dir`. */
 export async function prune(dir: string, max = MAX_DISK_SHOTS): Promise<void> {
@@ -854,7 +908,12 @@ export async function prune(dir: string, max = MAX_DISK_SHOTS): Promise<void> {
     })),
   );
   withTime.sort((a, b) => b.t - a.t);
-  await Promise.all(withTime.slice(max).map((x) => unlink(path.join(dir, x.n)).catch(() => undefined)));
+  await Promise.all(
+    withTime
+      .slice(max)
+      .flatMap((x) => [path.join(dir, x.n), themeFile(path.join(dir, x.n))])
+      .map((file) => unlink(file).catch(() => undefined)),
+  );
 }
 
 /** How long a loaded page must stop changing before it is shot (a chart drawing itself in). */
@@ -923,6 +982,8 @@ export const PAGE_NOTE = (status: number) => `(() => {
   if (!b || !(${DRAWN})(b)) return "blank";
   return (${BUSY})(b) ? "busy" : null;
 })()`;
+/** How long a loaded page may take to have the overlay in it. */
+const OVERLAY_TIMEOUT_MS = 2_000;
 /** How long a page may stay blank or busy once its network is quiet: past this it is drawn as it is. */
 export const READY_TIMEOUT_MS = 4_000;
 
@@ -938,18 +999,18 @@ const APP_PAGES = 3;
 /** What the helpers below need of a Playwright page. */
 interface ScriptPage {
   evaluate(script: string): Promise<unknown>;
+  waitForFunction(script: string, arg: undefined, options: { timeout: number }): Promise<unknown>;
 }
 
 /** Puts a loaded page into one of the app's own themes. */
 export async function forceTheme(page: ScriptPage, theme: string): Promise<void> {
-  // A string script: this package has no DOM types. The overlay answers its own window when not framed.
-  const msg = JSON.stringify({
-    type: "inspa:force-theme",
-    version: PROTOCOL_VERSION,
-    theme,
-  });
-  await page.evaluate(`window.postMessage(${msg}, "*")`);
-  // Let the overlay apply it and the page restyle.
+  // A string script: this package has no DOM types. The overlay answers its own window when not framed, and one
+  // still on its way (a cold dev server) reads the window's name as it comes up.
+  const msg = JSON.stringify({ type: "inspa:force-theme", version: PROTOCOL_VERSION, theme });
+  await page.evaluate(`window.name = ${JSON.stringify(`inspa-theme:${theme}`)}; window.postMessage(${msg}, "*")`);
+  const there = `!window.__INSPA__ || window.__INSPA__.theme === ${JSON.stringify(theme)}`;
+  await page.waitForFunction(there, undefined, { timeout: OVERLAY_TIMEOUT_MS }).catch(() => undefined);
+  // Let the page restyle.
   await page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
 }
 
@@ -1032,14 +1093,14 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
    */
   const docOf = async (c: Context, req: CanvasShotRequest): Promise<string | "crashed" | null> => {
     // A page that signs people in, reached from inside an app that has someone signed in, sends them on.
-    if (!req.source || req.recipe || req.theme || new URL(req.url).search || SIGN_IN_PAGE.test(new URL(req.url).pathname)) return null;
+    if (!req.source || req.recipe || new URL(req.url).search || SIGN_IN_PAGE.test(new URL(req.url).pathname)) return null;
     const r = await c.request.get(req.url, { headers: { accept: "text/html" }, timeout: 30_000 }).catch(() => null);
     if (r && r.status() >= 500) {
       const text = await r.text();
       return text.startsWith("Inspa proxy:") || text.includes("__next_f") ? null : "crashed";
     }
     if (r?.status() !== 200) return null;
-    return JSON.stringify([req.source, new URL(req.url).origin, await r.text()]);
+    return JSON.stringify([req.source, req.theme, req.scheme ?? null, new URL(req.url).origin, await r.text()]);
   };
   /** Go to `url` inside the running app. "same": it shows the same words after it, so only a load can tell. "stuck": it didn't go. */
   const goInside = async (tab: Tab, url: string): Promise<"there" | "same" | "stuck"> => {
@@ -1097,7 +1158,7 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
     try {
       context ??= sharedScreenshotBrowser()
         .launch()
-        .then((b) => b.newContext());
+        .then((b) => b.newContext({ deviceScaleFactor: SHOT_SCALE }));
       const c = await context.catch((e: unknown) => {
         context = undefined;
         throw e;
@@ -1128,8 +1189,8 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
       }
       page = tab.page;
       await page.setViewportSize({ width, height });
-      // The page is reused: set the colour scheme every time (light unless the viewer's is dark).
-      await page.emulateMedia({ colorScheme: scheme ?? "light" });
+      // The page is reused: set the colour scheme every time (the asked theme's; else the viewer's, light unless it is dark).
+      await page.emulateMedia({ colorScheme: theme === "light" || theme === "dark" ? theme : (scheme ?? "light") });
       const app = doc === null ? undefined : apps.get(doc);
       if (inside) {
         const went = await goInside(tab, url).catch(() => "same" as const);
@@ -1142,6 +1203,7 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
         await page.setContent("");
         status = 500;
       } else if (!inside) {
+        await page.evaluate("window.name = ''").catch(() => undefined);
         const answer = await page.goto(url, { waitUntil: "load", timeout: 30_000 });
         // The proxy's own page saying the dev server is not there (yet) is not a picture of the app, nor one to keep.
         if (answer?.status() === 502 && (await answer.text()).startsWith("Inspa proxy:")) throw new Error("The app's dev server did not answer");
@@ -1160,15 +1222,18 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
         // What the overlay sends in `inspa:ready` (#291): the app's declared data states (string script: no DOM types).
         const dataStates = await page.evaluate("(window.__INSPA__ && window.__INSPA__.dataStates) || null").catch(() => null);
         const note = holdsLoading || recipe ? null : ((await page.evaluate(PAGE_NOTE(status)).catch(() => null)) as ShotNote | null);
-        onPage(url, { dataStates, ...(note ? { note } : {}) });
+        if (!theme)
+          await page.waitForFunction("!window.__INSPA__ || 'theme' in window.__INSPA__", undefined, { timeout: OVERLAY_TIMEOUT_MS }).catch(() => undefined);
+        const shows = theme ? null : await page.evaluate("(window.__INSPA__ && window.__INSPA__.theme) || null").catch(() => null);
+        onPage(url, { dataStates, ...(note ? { note } : {}), ...(typeof shows === "string" ? { theme: shows } : {}) });
       }
       if (theme) await forceTheme(page, theme);
       if (recipe) await replayState(page, recipe);
       // The dev server's own error screen and corner button are not the app's.
       await page.evaluate(HIDE_DEV_OVERLAY).catch(() => undefined);
       const png = scaleTo ? await scaledShot(page, width, height, scaleTo) : await page.screenshot({ type: "png", animations: "disabled" });
-      // The theme and the replayed state stay in the page.
-      if (theme || recipe) leave(tab);
+      // The replayed state stays in the page. So does the theme, but only pages asked for in it go on from there.
+      if (recipe) leave(tab);
       if (free.length < pages) free.push(tab);
       else {
         leave(tab);

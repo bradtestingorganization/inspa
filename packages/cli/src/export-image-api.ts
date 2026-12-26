@@ -96,7 +96,8 @@ export function playwrightExportShooter(elementTimeoutMs = 10_000): ExportShoote
     const context = await browser.newContext({
       viewport: { width: shot.width, height: shot.height },
       deviceScaleFactor: shot.scale,
-      colorScheme: shot.scheme ?? "light",
+      // The theme too: an app that follows the computer has no other way to it.
+      colorScheme: shot.theme === "light" || shot.theme === "dark" ? shot.theme : (shot.scheme ?? "light"),
     });
     try {
       const page = await context.newPage();

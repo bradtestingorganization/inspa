@@ -189,6 +189,7 @@ describe.skipIf(!chromiumAvailable)("POST /api/export-image (real browser, fixtu
         `<!doctype html><html><body style="margin:0">` +
           `<div style="height:40px"></div>` +
           `<section data-inspa-src="src/Card.tsx:3:5" style="width:150px;height:70px;margin-left:20px;background:#3355ff"></section>` +
+          `<style>i{display:block;width:10px;height:10px}@media (prefers-color-scheme:dark){i{width:30px}}</style><i data-inspa-src="src/Dark.tsx:1:1"></i>` +
           `</body></html>`,
       );
     });
@@ -211,6 +212,16 @@ describe.skipIf(!chromiumAvailable)("POST /api/export-image (real browser, fixtu
     const missing = await post(base, { scale: 1, src: "src/Nope.tsx:1:1", width: 400, height: 300 });
     expect(missing.status).toBe(404);
   }, 30_000);
+
+  it("is in the theme picked for the app, whatever the computer's", async () => {
+    const shot = { url: appUrl, width: 400, height: 300, scale: 1 as const, selector: '[data-inspa-src="src/Dark.tsx:1:1"]' };
+    const images = await playwrightExportShooter()([
+      { ...shot, theme: "dark", scheme: "light" },
+      { ...shot, theme: "light", scheme: "dark" },
+      { ...shot, scheme: "dark" },
+    ]);
+    expect(images.map((i) => pngSize(i)?.width)).toEqual([30, 10, 30]);
+  }, 60_000);
 
   it("JPG and WebP at 3x, of several pages, in the viewer's color scheme", async () => {
     const shots = (["jpg", "webp", "png"] as const).map((type) => ({ url: appUrl, width: 400, height: 300, scale: 3 as const, type }));

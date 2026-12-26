@@ -32,6 +32,7 @@ export * from "./inspa-command.js";
 export * from "./token-usage.js";
 export * from "./draft-motion-preview.js";
 export * from "./said.js";
+export * from "./drawing.js";
 export * from "./model-services.js";
 export * from "./figma.js";
 export * from "./component-jsx.js";

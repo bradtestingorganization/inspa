@@ -131,6 +131,8 @@ export {
   createFramesStore,
   DEFAULT_VIEWPORTS,
   FRAMES_EMPTY,
+  themeAsked,
+  themeShown,
   type AppViewports,
   type FrameCommands,
   type FrameFacts,
@@ -140,6 +142,7 @@ export {
   type FramesData,
   type FramesProp,
   type FramesStore,
+  type ShownTheme,
 } from "./frames/facts.js";
 export type { DataResult } from "./frames/commands.js";
 export { TakeChip } from "./drafts/TakeChip.js";
@@ -148,6 +151,7 @@ export { SHOW_FRAMES_EVENT } from "./drafts/lookAt.js";
 export { type BlankCommands } from "./drafts/blank.js";
 export { COMPONENT_DRAG_TYPE } from "./scene/draw.js";
 export { drawnBoxes } from "./scene/canvasScene.js";
+export { announceDrawing } from "./scene/redraw.js";
 export { FrameMenuChip, frameMenuItems, type FrameMenuItem } from "./frames/FrameMenu.js";
 export { SizeChip } from "./frames/SizeChip.js";
 export {

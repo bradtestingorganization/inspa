@@ -5,7 +5,7 @@
  * `aria-disabled` and the "Coming in the new editor" tooltip, as slice 1 does.
  */
 import type { BlankCommands } from "../drafts/blank.js";
-import type { FrameTheme } from "./facts.js";
+import type { FrameTheme, ShownTheme } from "./facts.js";
 import type { SampleCommands } from "./SampleChip.js";
 
 /** The result of a data command: what the chip shows when it isn't a plain success. */
@@ -51,6 +51,8 @@ export interface FrameCommands {
   addSized?: (id: string, w: number, h: number) => void;
   /** FR-6: the app's theme in this frame (never inspa's own, SY-4). */
   setTheme?: (id: string, theme: FrameTheme) => void;
+  /** Look at the whole app in this theme: your view only, nothing in the project changes. */
+  setAppTheme?: (theme: ShownTheme) => void;
   /**
    * FR-11 and FR-19: Make it real. On an explore draft, `to` is where it lands (E15: "into inspa/drafts/ or onto a
    * route"); a proposal has one place and leaves it out. `route` puts it onto the screen it was made beside when it

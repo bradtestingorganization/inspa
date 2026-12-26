@@ -413,7 +413,7 @@
 .ed-canvas { overflow: clip; touch-action: none; user-select: none; -webkit-user-select: none; cursor: default; }
 .ed-canvas[data-space] { cursor: grab; }
 .ed-canvas[data-panning] { cursor: grabbing; }
-.ed-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
+.ed-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
 /* V3-02 MO-CV-6: the tier a frame left, on top of the new one, fading out in place (FrameBody.tsx). Opacity only. */
 .ed-tier-out { position: absolute; inset: 0; z-index: 2; background: var(--white); pointer-events: none; animation: ed-tier-out var(--dur-fade) linear forwards; }
 @keyframes ed-tier-out { to { opacity: 0; } }

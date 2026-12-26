@@ -71,7 +71,7 @@ const EDGE = 24;
 
 /** The drawn thing an arrow's end at `p` sticks to, if any: never what both its ends are in. */
 export function stickTo(scene: Scene, p: Pt, other: Pt, zoom: number, skip?: string): string | null {
-  const id = hitTest(scene, p, null, { x: 0, y: 0 }, 0, false, false, skip);
+  const id = hitTest(scene, p, null, { x: 0, y: 0 }, 0, false, false, (l) => l === skip);
   const l = id ? scene.layers[id] : undefined;
   if (!l || isLine(l) || l.kind === "pencil" || l.kind === "path") return null;
   const b = boxOf(scene, l.id);

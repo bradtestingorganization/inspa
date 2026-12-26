@@ -54,10 +54,7 @@ export function firstCompound(selector: string): string {
   return out;
 }
 
-const ATTR_SELECTOR = new RegExp(
-  `\\[\\s*(${THEME_ATTRIBUTES.join("|")})\\s*(?:[~|^$*]?=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s\\]]+)))?\\s*(?:[is]\\s*)?\\]`,
-  "gi",
-);
+const ATTR_SELECTOR = new RegExp(`\\[\\s*(${THEME_ATTRIBUTES.join("|")})\\s*(?:[~|^$*]?=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s\\]]+)))?\\s*(?:[is]\\s*)?\\]`, "gi");
 const CLASS_SELECTOR = /\.(dark|light)(?![\w-])/g;
 const CUSTOM_PROPERTY = /(?:^|[;{\s])(--[A-Za-z0-9_-]+)\s*:/g;
 
@@ -67,6 +64,8 @@ export interface ThemeElement {
   setAttribute(name: string, value: string): void;
   removeAttribute(name: string): void;
   classList: { contains(c: string): boolean; add(c: string): void; remove(c: string): void };
+  /** next-themes and others also write `color-scheme` here, beside the class or attribute. */
+  style?: { colorScheme: string };
 }
 
 export interface ThemeRoots {
@@ -163,6 +162,7 @@ export function currentTheme(mechanisms: readonly ThemeMechanism[], roots: Theme
 export class ThemeForcer {
   private attrs = new Map<string, { el: ThemeElement; name: string; value: string | null }>();
   private classes = new Map<string, { el: ThemeElement; cls: string; had: boolean }>();
+  private schemes = new Map<ThemeElement, string>();
   private media: Array<{ media: { mediaText: string }; text: string }> = [];
   theme: string | null = null;
 
@@ -173,6 +173,13 @@ export class ThemeForcer {
     if (theme === null) {
       this.restoreRoots();
       return;
+    }
+    if (theme === "light" || theme === "dark") {
+      for (const el of [roots.html, roots.body]) {
+        if (!el?.style?.colorScheme) continue;
+        if (!this.schemes.has(el)) this.schemes.set(el, el.style.colorScheme);
+        el.style.colorScheme = theme;
+      }
     }
     for (const m of mechanisms) {
       const el = roots[m.kind === "media" ? "html" : m.target];
@@ -200,6 +207,28 @@ export class ThemeForcer {
   /** The app's styles changed (hot reload): rewrite the new sheets' media rules too. */
   refresh(mechanisms: readonly ThemeMechanism[], roots: ThemeRoots, sheets: ArrayLike<SheetLike>): void {
     if (this.theme !== null) this.apply(this.theme, mechanisms, roots, sheets);
+  }
+
+  /** Whether the page still shows the forced theme: false once the app wrote its own over it. */
+  holds(mechanisms: readonly ThemeMechanism[], roots: ThemeRoots): boolean {
+    const theme = this.theme;
+    if (theme === null) return true;
+    return mechanisms.every((m) => {
+      const el = m.kind === "media" ? null : roots[m.target];
+      if (!el || m.kind === "media") return true;
+      if (m.kind === "class") return m.values.every((cls) => el.classList.contains(cls) === (cls === theme));
+      const v = el.getAttribute(m.name);
+      return m.values.includes(theme) ? v === theme : theme !== "light" || v === null;
+    });
+  }
+
+  /** The app wrote its own theme over the forced one: that is what `clear()` goes back to from now on, and nothing is forced. */
+  yield(): void {
+    this.theme = null;
+    this.restoreMedia();
+    this.attrs.clear();
+    this.classes.clear();
+    this.schemes.clear();
   }
 
   clear(): void {
@@ -244,8 +273,10 @@ export class ThemeForcer {
       if (had) el.classList.add(cls);
       else el.classList.remove(cls);
     }
+    for (const [el, value] of this.schemes) if (el.style) el.style.colorScheme = value;
     this.attrs.clear();
     this.classes.clear();
+    this.schemes.clear();
   }
 }
 

@@ -6,7 +6,7 @@
  */
 import { createContext, useContext, useMemo } from "react";
 import type { Frame } from "../doc.js";
-import { useAppViewports, useFrameFacts } from "../frames/facts.js";
+import { useAppViewports, useThemeShown } from "../frames/facts.js";
 import { useSession } from "../stores.js";
 import { BASE, isTailwind, namedBreakpoints, sizeAt, validScope, type Scope, type SizeAt, type Theme } from "./scope.js";
 import { chosenScope, useInspector } from "./store.js";
@@ -46,7 +46,7 @@ export function useWriteScope(frame: Frame | null): WriteScope {
   const breakpoints = useContext(BreakpointsContext);
   const styling = useSession((s) => s.facts.styling);
   const app = useAppViewports().breakpoints;
-  const theme: Theme = useFrameFacts(frame?.id ?? "")?.theme === "dark" ? "dark" : "light";
+  const theme: Theme = useThemeShown(frame?.id ?? "") === "dark" ? "dark" : "light";
   const w = frame ? frame.w : null;
   const size = useMemo(() => (w === null ? NO_SIZE : sizeAt(w, namedBreakpoints(breakpoints, app))), [w, breakpoints, app]);
   const chosen = useInspector((s) => chosenScope(s, frame?.id ?? null, size.name));

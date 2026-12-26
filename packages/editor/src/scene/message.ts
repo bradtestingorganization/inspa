@@ -3,7 +3,7 @@
  * and sending empties it. The agent gets each one in words, with a picture of them all; the ones over a page go as marks
  * on it too (composer/marks.ts).
  */
-import { NOTE_COLORS, type Layer, type Scene, type ValueRef } from "@inspa/protocol";
+import { DRAWN_HEAD, NOTE_COLORS, type Layer, type Scene, type ValueRef } from "@inspa/protocol";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { canvasScene } from "./canvasScene.js";
@@ -96,7 +96,7 @@ function wordsIn(scene: Scene, id: string): string | undefined {
   return undefined;
 }
 
-const HEAD = "\n\nDrawn on the canvas, selected:";
+const HEAD = `\n\n${DRAWN_HEAD}`;
 
 /** What an arrow goes between, by name. */
 function joins(scene: Scene, l: Layer): string {
@@ -110,7 +110,25 @@ function joins(scene: Scene, l: Layer): string {
   return end("from", l.from) + end("to", l.to);
 }
 
-/** The drawings in words, after what you typed: one line each, what is inside a drawn screen under it. */
+const valueOf = (v: ValueRef | undefined): string | undefined => (v && "value" in v ? v.value : v?.token);
+
+/** How it looks, for the agent to match. */
+function looksOf(l: Layer): string {
+  const s = l.style;
+  const looks = {
+    color: l.kind === "text" ? valueOf(l.color) : l.kind === "note" ? (l.color ?? NOTE_COLORS[0]) : undefined,
+    fontSize: l.kind === "text" ? valueOf(l.typeStyle) : undefined,
+    fill: valueOf(s?.fill),
+    stroke: valueOf(s?.stroke),
+    strokeWidth: s?.strokeWidth,
+    radius: valueOf(s?.radius),
+    opacity: s?.opacity,
+  };
+  const said = Object.entries(looks).flatMap(([k, v]) => (v === undefined ? [] : [`${k} ${v}`]));
+  return said.length ? `, ${said.join(", ")}` : "";
+}
+
+/** The drawings in words, after what you typed: one line each with its id, what is inside a drawn screen under it. */
 export function drawnContext(scene: Scene, ids: readonly string[]): string {
   if (!ids.length) return "";
   const lines: string[] = [];
@@ -122,7 +140,7 @@ export function drawnContext(scene: Scene, ids: readonly string[]): string {
     const what = l.kind === "component" ? `component ${l.component}${props}` : l.kind;
     const text = "text" in l && l.text ? `: "${l.text.replace(/\s+/g, " ").trim()}"` : "";
     lines.push(
-      `${"  ".repeat(depth)}- ${drawingName(scene, l)} (${what}, ${Math.round(w)} × ${Math.round(h)} at ${Math.round(x)}, ${Math.round(y)})${joins(scene, l)}${text}`,
+      `${"  ".repeat(depth)}- ${drawingName(scene, l)} (${what}, ${Math.round(w)} × ${Math.round(h)} at ${Math.round(x)}, ${Math.round(y)}${looksOf(l)}) [${id}]${joins(scene, l)}${text}`,
     );
     for (const k of scene.children[id] ?? []) say(k, depth + 1);
   };
@@ -130,17 +148,21 @@ export function drawnContext(scene: Scene, ids: readonly string[]): string {
   return `${HEAD}\n${lines.join("\n")}`;
 }
 
-/** How many drawings a sent message had. */
-export function drawnIn(prompt: string): number {
+function drawnLines(prompt: string): string[] {
   const at = prompt.indexOf(HEAD);
-  return at < 0
-    ? 0
-    : prompt
-        .slice(at + HEAD.length)
-        .split("\n\n")[0]!
-        .split("\n")
-        .filter((l) => l.startsWith("- ")).length;
+  if (at < 0) return [];
+  const notes = prompt.slice(at + HEAD.length).split("\n\n")[0]!;
+  return notes.split("\n").filter((l) => l.startsWith("- "));
 }
+/** How many drawings a sent message had. */
+export const drawnIn = (prompt: string): number => drawnLines(prompt).length;
+/** Which drawings a sent message had. */
+export const drawnIds = (prompt: string): string[] => drawnLines(prompt).flatMap((l) => /, -?\d+[^[\]]*\) \[([^\]]+)\]/.exec(l)?.[1] ?? []);
+
+/** The words are about a drawing itself ("make the sketch wider"), not about the page it is over ("like my sketch"). */
+export const saysDrawing = (words: string): boolean =>
+  /\b(?:draw|redraw|drawings?|sketch(?:es)?|doodles?|wireframes?)\b/i.test(words) &&
+  !/\b(?:like|from|match(?:es|ing)?|follow(?:s|ing)?|per|using|use|based on|build|implement|real)\b/i.test(words);
 
 /** After the message went: the drawings leave it, and a drawn screen shows it was used (no undo step of its own). */
 export function drawingsSent(ids: readonly string[]): void {

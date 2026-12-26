@@ -1,5 +1,5 @@
 import type { Camera, Frame } from "../doc.js";
-import { selectFrame, type FramesData } from "../frames/facts.js";
+import { themeAsked, type FramesData } from "../frames/facts.js";
 import type { ElementRef } from "../overlay/selection.js";
 import type { ExportImage } from "../stores.js";
 
@@ -18,13 +18,13 @@ export function imageName(frames: readonly Frame[], f: Frame): string {
 /** An image of a frame's page, or of one element on it, as it looks on the canvas. */
 export function imageOf(frames: readonly Frame[], frame: Frame, facts: FramesData, element?: Pick<ElementRef, "src" | "usage" | "name">): ExportImage {
   const { pathname, search, hash } = new URL(frame.src!, "http://app");
-  const theme = selectFrame(facts, frame.id)?.theme ?? "system";
+  const theme = themeAsked(facts, frame.id);
   return {
     name: imageName(frames, frame) + (element ? ` ${element.name}` : ""),
     route: `${pathname}${search}${hash}`,
     width: side(frame.w),
     height: side(frame.h),
-    ...(theme === "system" ? {} : { theme }),
+    ...(theme ? { theme } : {}),
     ...(frame.recipe === undefined ? {} : { recipe: frame.recipe }),
     ...(element ? { src: element.src, ...(element.usage ? { usage: element.usage } : {}) } : {}),
   };

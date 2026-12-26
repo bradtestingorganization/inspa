@@ -88,6 +88,22 @@ test("the original app: images and the code, and why there is no pull request or
   expect(png.bytes.readUInt32BE(16)).toBe(2560);
   await expect(page.getByTestId("editor-handoff")).toBeFocused();
 
+  // Shown in dark, a page is exported in dark.
+  const corner = (png: Buffer) =>
+    page.evaluate(async (data) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${data}`;
+      await img.decode();
+      const c = new OffscreenCanvas(1, 1).getContext("2d")!;
+      c.drawImage(img, img.naturalWidth - 8, 8, 1, 1, 0, 0, 1, 1);
+      return c.getImageData(0, 0, 1, 1).data[0]!;
+    }, png.toString("base64"));
+  expect(await corner(png.bytes)).toBeGreaterThan(200);
+  await page.getByTestId("editor-app-theme").click();
+  await page.getByTestId("editor-handoff").click();
+  await page.getByTestId("export-image").click();
+  expect(await corner((await saveImages(page)).bytes)).toBeLessThan(60);
+
   // Every page, as WebP: one zip with a file for each.
   await page.getByTestId("editor-handoff").click();
   await page.getByTestId("export-image").click();

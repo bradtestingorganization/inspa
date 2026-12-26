@@ -191,7 +191,7 @@ export interface ExportImage {
   height: number;
   src?: string;
   usage?: string;
-  /** The theme its page is kept in. */
+  /** The theme its page is put into: its own, else the one picked for the whole app. */
   theme?: "light" | "dark";
   /** Its pinned state, as the frame has it. */
   recipe?: unknown;
