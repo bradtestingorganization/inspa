@@ -46,6 +46,7 @@ import {
 } from "./shapes.js";
 import { ChatIdSchema, NeedsApprovalSchema, ReachSchema, RunFailureSchema, RunIdSchema, RunLeashSchema } from "./runs.js";
 import { StepCheckSchema } from "../check.js";
+import { DrawingAnswerSchema } from "../drawing.js";
 import { NewTokenSchema } from "./tokens.js";
 import { ApprovedEditPlanSchema } from "./variants.js";
 
@@ -278,6 +279,8 @@ const EditEventSchemas = [
     screens: z.array(z.string()),
     items: z.array(OpenPlanItemSchema).min(1),
   }),
+  /** The request was about the drawing in it: a new drawing for the canvas, and no file changes. */
+  z.object({ type: z.literal("drawing"), jobId: z.string(), drawing: DrawingAnswerSchema }),
   z.object({
     type: z.literal("context"),
     jobId: z.string(),

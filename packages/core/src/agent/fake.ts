@@ -20,7 +20,7 @@ import { writeFileAtomic } from "../atomic-write.js";
 import { applyMediaRule, parseMediaStyles } from "../breakpoints.js";
 import { applyStateRule } from "../state-rules.js";
 import { fakeSampleData, parseFixturesBrief, writeFakeFixtures } from "@inspa/agents";
-import { fakeOpenEdit, fakeOpenPlan } from "@inspa/agents";
+import { fakeDrawing, fakeOpenEdit, fakeOpenPlan } from "@inspa/agents";
 import { formatOpenPlan } from "@inspa/agents";
 import { addUnionMember, copyVariantRules, parseAddVariant } from "../add-variant.js";
 
@@ -1119,6 +1119,8 @@ export class FakeAgent implements AgentAdapter {
       return (await this.failing(opts)) ? "" : data;
     }
     opts.onEvent?.({ type: "status", message: "FakeAgent: finding what to change" });
+    const drawing = fakeDrawing(task.prompt);
+    if (drawing) return drawing;
     const plan = fakeOpenPlan(task);
     return plan ? `Here's what I'll change:\n${formatOpenPlan(plan)}` : "I couldn't tell what to change.";
   }

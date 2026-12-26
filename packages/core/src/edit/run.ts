@@ -26,7 +26,7 @@ import type {
   EditResult,
   EditTask,
 } from "@inspa/agents";
-import type { CheckFinding, CheckResult, StepCheck } from "@inspa/protocol";
+import type { CheckFinding, CheckResult, DrawingAnswer, StepCheck } from "@inspa/protocol";
 import { checkLine, checkStep, looksOnly, retryNote, stepCheck, type CheckPassOptions, type CheckStepInput } from "./check-pass.js";
 import { writeAsset } from "../assets.js";
 import { bringDesigns, type BroughtDesign } from "../figma/bring.js";
@@ -1509,6 +1509,8 @@ async function execute(
           throw agentFailure(`The ${opts.agent.name} agent's fix failed too: ${errMessage(err)}`, err);
         }
       };
+      /** The request was about the drawing in it: the answer is a new drawing, and no file changes. */
+      let drew = undefined as DrawingAnswer | undefined;
       if (task.openRun) {
         // Open run (#1133): the plan first, as the run's first step; the edit is then scoped to its files.
         // A guest's run is sandboxed (#240); its planning turn is not yet, so a guest selects what to change (OP-5).
@@ -1517,15 +1519,20 @@ async function execute(
         if (!planOpen) throw new EditFailure("invalid-request", openRunUnsupported(opts.agent.name));
         const planning = task;
         try {
-          task = await withAbort(
+          const planned = await withAbort(
             planOpenRun(
               planning,
               // Read-only, and quiet: the plan is the run's first event (the editor's contract), not the reads before it.
               (prompt) => planOpen(planning, prompt, { ...runOptions(guards[0]!, wrote), onEvent: undefined }),
               (plan) => emit({ type: "plan", jobId, screens: planScreens(plan), items: plan.items }),
+              (drawing) => {
+                drew = drawing;
+                emit({ type: "drawing", jobId, drawing });
+              },
             ),
             signal,
           );
+          if (planned) task = planned;
         } catch (err) {
           if (err instanceof EditFailure) throw err;
           const c = getCancelReason();
@@ -1550,7 +1557,7 @@ async function execute(
           }
         }
       }
-      const agentRun = opts.agent.run(task, runOptions(guards[0]!, wrote));
+      const agentRun = drew ? Promise.resolve(drawnResult(drew)) : opts.agent.run(task, runOptions(guards[0]!, wrote));
       let ran: EditResult;
       /** RN-10 one fix (#443): the guard the fix ran under, when the agent's first try failed and the fix worked. */
       let fixGuard: LandingGuard | undefined;
@@ -1882,6 +1889,11 @@ async function execute(
     if (timer) clearTimeout(timer);
     opts.signal?.removeEventListener("abort", onUserAbort);
   }
+}
+
+function drawnResult({ headline }: DrawingAnswer): EditResult {
+  const what = headline?.trim().replace(/[.\s]+$/, "");
+  return { changedFiles: [], summary: `Made a new drawing next to yours${what ? `: ${what}` : ""}.`, announced: true };
 }
 
 /** The off-system findings on a step and what they were read from (`designFindings`). */
