@@ -152,9 +152,11 @@ export function startGhost(host: GhostHost, el: HTMLElement, source: HTMLElement
       if (spot) {
         const f = hit.frame;
         const put = (e: HTMLElement, r: { x: number; y: number; w: number; h: number }, least = 0) => {
-          e.style.transform = place(toScreen(f, cam, canvasRect, r.x, r.y));
-          e.style.width = `${Math.max(least, r.w * cam.zoom)}px`;
-          e.style.height = `${Math.max(least, r.h * cam.zoom)}px`;
+          // A page can be longer than what shows of it.
+          const [x, y] = [Math.max(0, r.x), Math.max(0, r.y)];
+          e.style.transform = place(toScreen(f, cam, canvasRect, x, y));
+          e.style.width = `${Math.max(least, (Math.min(f.w, r.x + r.w) - x) * cam.zoom)}px`;
+          e.style.height = `${Math.max(least, (Math.min(f.h, r.y + r.h) - y) * cam.zoom)}px`;
         };
         put(boxEl, spot.container);
         if (spot.line) {
