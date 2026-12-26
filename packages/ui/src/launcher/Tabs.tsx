@@ -4,7 +4,8 @@
  */
 import { useEffect, useRef, type Dispatch, type KeyboardEvent, type ReactNode } from "react";
 import { getAppearance, setAppearance } from "../kit/appearance.js";
-import { tabKeyOf, type FromTab, type TabTarget, type ToTab } from "../shell/tabLink.js";
+import { nativeFolderPicker } from "../shell/launcherLink.js";
+import { DESKTOP_TAB, tabKeyOf, type FromTab, type TabTarget, type ToTab } from "../shell/tabLink.js";
 import { folderName } from "./context.js";
 import { ORIGINAL } from "./projects.js";
 import { tabTitle, type Tab, type Tabs, type TabsAction } from "./openTabs.js";
@@ -109,9 +110,12 @@ export function TabsWindow({
       else if (m?.type === "inspa:tab-ready-to-close") {
         if (leaving.current.has(id)) acts.current.gone(id);
       } else if (m?.type === "inspa:tab-theme") {
-        if (m.theme === getAppearance()) return;
-        setAppearance(m.theme);
-        for (const other of frames.current.keys()) if (other !== id) acts.current.tell(other, { type: "inspa:window-theme", theme: m.theme });
+        if (m.theme !== getAppearance()) setAppearance(m.theme);
+      } else if (m?.type === "inspa:tab-pick-folder") {
+        const answer = (folder?: string | null) => acts.current.tell(id, { type: "inspa:window-folder", folder });
+        const pick = nativeFolderPicker(win, m.title);
+        if (pick) void pick().then(answer, () => answer());
+        else answer();
       } else if (m?.type === "inspa:tab-notify") {
         const { title, body, tag } = m;
         notified.set(tag, id);
@@ -143,11 +147,17 @@ export function TabsWindow({
       e.preventDefault();
       acts.current.press(k);
     };
+    // Picked on Home or in a tab, a theme is every tab's.
+    const themed = new MutationObserver(() => {
+      for (const id of frames.current.keys()) acts.current.tell(id, { type: "inspa:window-theme", theme: getAppearance() });
+    });
+    themed.observe(document.documentElement, { attributeFilter: ["data-theme"] });
     window.addEventListener("message", hear);
     window.addEventListener("inspa:update-ready", update);
     window.addEventListener("keydown", key);
     return () => {
       delete win.__inspaNotificationClick;
+      themed.disconnect();
       window.removeEventListener("message", hear);
       window.removeEventListener("inspa:update-ready", update);
       window.removeEventListener("keydown", key);
@@ -246,6 +256,7 @@ export function TabsWindow({
           role="tabpanel"
           aria-labelledby={`tab-${t.id}`}
           className="tb-frame"
+          name={"__TAURI__" in window ? DESKTOP_TAB : undefined}
           src={t.url}
           title={`${tabTitle(t)}, ${folderName(t.root)}`}
           data-testid="tab-frame"

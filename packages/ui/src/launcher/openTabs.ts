@@ -2,7 +2,7 @@
  * The tabs of Inspa's window: Home first, then what is open, each a design of a project on this computer. Pure; the
  * strip and the frames are Tabs.tsx.
  */
-import { useCallback, useEffect, useReducer } from "react";
+import { useCallback, useEffect, useLayoutEffect, useReducer } from "react";
 import { newTabId, type TabAbout } from "../shell/tabLink.js";
 import type { LauncherApi } from "./api.js";
 import { ORIGINAL } from "./projects.js";
@@ -108,8 +108,8 @@ export function useTabs(api: LauncherApi) {
     // Not told: they stop when another project opens, as without tabs.
     void api.post("/api/launcher/home/tabs", { paths: JSON.parse(roots) as string[] }).catch(() => undefined);
   }, [api, roots]);
-  // A reload of the window shows them again.
-  useEffect(() => {
+  // A reload of the window shows them again, also one right after a tab was picked.
+  useLayoutEffect(() => {
     try {
       sessionStorage.setItem(KEPT, JSON.stringify(state));
     } catch {

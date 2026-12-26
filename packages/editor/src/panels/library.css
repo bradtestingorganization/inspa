@@ -83,7 +83,7 @@
 
 /* Dragging a component onto a page (libraryGhost.ts): itself as the ghost, the lit page, the insertion bar. Transform and opacity only. */
 .ed-lib-tiles > .ed-lib-away { position: absolute; top: 0; left: 0; width: 140px; visibility: hidden; }
-.ed-lg { position: fixed; top: 0; left: 0; z-index: 999; color: var(--ink); font-family: var(--sans); opacity: 0; pointer-events: none; }
+.ed-lg { position: fixed; top: 0; left: 0; z-index: 1001; color: var(--ink); font-family: var(--sans); opacity: 0; pointer-events: none; }
 .ed-lg[data-on] { opacity: 0.86; will-change: transform; }
 .ed-lg-in { width: 100%; height: 100%; transform: translate(-50%, -50%); transition: transform var(--dur-2) var(--ease-out); }
 .ed-lg[data-on] .ed-lg-in { filter: drop-shadow(0 6px 12px color-mix(in srgb, black 22%, transparent)); }
@@ -99,7 +99,7 @@
 .ed-ld-box { box-sizing: border-box; border-radius: 2px; background: var(--sel-soft); box-shadow: inset 0 0 0 1.5px var(--sel); }
 /* MO-LS-10: the 2 px insertion line glides between slots on snap (reduced motion: it jumps). */
 .ed-ld-line { background: var(--sel); border-radius: 1px; box-shadow: 0 0 0 2px var(--sel-soft); transition: transform var(--dur-snap) var(--spring-snap); }
-.ed-ld-line[data-label]:not([data-label=""])::after { content: attr(data-label); position: absolute; left: 30px; top: 50%; padding: 2px 7px; border-radius: var(--r-3); background: var(--sel); color: var(--on-sel); font: 600 var(--fs-label) / 15px var(--sans); white-space: nowrap; transform: translateY(-50%); }
+.ed-ld-line[data-label]:not([data-label=""])::after { content: attr(data-label); position: absolute; left: 30px; bottom: 6px; padding: 2px 7px; border-radius: var(--r-3); background: var(--sel); color: var(--on-sel); font: 600 var(--fs-label) / 15px var(--sans); white-space: nowrap; }
 .ed-ld-mark { width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--sel); box-shadow: 0 0 0 3px var(--sel-soft); }
 .ed-lg-pulse { position: fixed; top: 0; left: 0; z-index: 999; box-sizing: border-box; pointer-events: none; box-shadow: 0 0 0 2px var(--sel); border-radius: 2px; }
 /* The pages must not take the pointer, or what follows it stops there. */

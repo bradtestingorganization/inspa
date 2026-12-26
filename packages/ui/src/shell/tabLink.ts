@@ -37,7 +37,9 @@ export type FromTab =
   | { type: "inspa:tab-ready-to-close" }
   /** The theme was changed in it. */
   | { type: "inspa:tab-theme"; theme: Appearance }
-  | { type: "inspa:tab-notify"; title: string; body: string; tag: string };
+  | { type: "inspa:tab-notify"; title: string; body: string; tag: string }
+  /** A folder is wanted from the computer's own dialog, which only the window reaches. */
+  | { type: "inspa:tab-pick-folder"; title: string };
 
 export type ToTab =
   | { type: "inspa:window-close" }
@@ -48,7 +50,9 @@ export type ToTab =
   /** The library is wanted on this component. */
   | { type: "inspa:window-library"; component: string }
   /** A notification this tab asked for was clicked. */
-  | { type: "inspa:window-notified"; tag: string };
+  | { type: "inspa:window-notified"; tag: string }
+  /** The folder that was picked, null when it was cancelled; without one, the dialog didn't open. */
+  | { type: "inspa:window-folder"; folder?: string | null };
 
 export type TabKey = "next" | "previous" | "close";
 
@@ -99,7 +103,12 @@ export function sendTab(tab: string | null = THIS_TAB, win: Window = window): vo
   };
 }
 
+/** The name a tab's frame has in the desktop app: a frame can't see that by itself on a Mac. */
+export const DESKTOP_TAB = "inspa-desktop";
+
 export interface TabLink {
+  /** The window is the desktop app's, not a browser's. */
+  desktop: boolean;
   send(message: FromTab): void;
   on(hear: (message: ToTab) => void): () => void;
 }
@@ -111,6 +120,7 @@ export function tabLink(win: Window = window, tab: string | null = THIS_TAB): Ta
   const above = win.location.ancestorOrigins?.[0] ?? (win.document.referrer ? new URL(win.document.referrer).origin : "");
   if (!isLocal(above)) return null;
   return {
+    desktop: win.name === DESKTOP_TAB,
     send: (message) => win.parent.postMessage(message, above),
     on(hear) {
       const listen = (e: MessageEvent) => {

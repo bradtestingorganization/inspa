@@ -5,7 +5,8 @@
 import type { EditorCommands, ExportCommands } from "@inspa/editor";
 import type { InspaApi } from "../api.js";
 import { viewerScheme } from "../CanvasShot.js";
-import { nativeFolderPicker } from "../shell/launcherLink.js";
+import { folderPickerIn, nativeFolderPicker } from "../shell/launcherLink.js";
+import type { TabLink } from "../shell/tabLink.js";
 
 const base = (path: string) => path.split(/[/\\]/).pop()!;
 
@@ -27,9 +28,10 @@ function download(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 }
 
-export function exportCommands(api: InspaApi): Pick<EditorCommands, "exports"> {
+export function exportCommands(api: InspaApi, link: TabLink | null = null): Pick<EditorCommands, "exports"> {
   if (!api.exportImage) return {};
-  const pickFolder = nativeFolderPicker(window, "Pick where the code goes");
+  const title = "Pick where the code goes";
+  const pickFolder = link ? folderPickerIn(link, title) : nativeFolderPicker(window, title);
   const desktop = pickFolder !== null;
   const saved = async (res: Response) => {
     const { path } = (await res.json()) as { path: string };

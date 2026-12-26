@@ -573,6 +573,8 @@ test("the eraser takes away what it is drawn over, and one ⌘Z brings it back",
   await drag(page, [460, 595], [680, 600]);
   await expect(layers(page)).toHaveCount(2);
   await page.keyboard.press("Shift+E");
+  // Its ring, on the empty canvas too.
+  await expect(page.getByTestId("editor-canvas")).toHaveCSS("cursor", /svg/);
   await drag(page, [570, 530], [570, 640]);
   await expect(layers(page)).toHaveCount(0);
   await page.keyboard.press("Control+z");
