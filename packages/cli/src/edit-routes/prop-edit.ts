@@ -4,6 +4,7 @@
  * Instance props (#212), no agent:
  *
  *   GET  /api/props?src=<call site>                         →  { tag, props: [{ name, kind, value, line }], spreads, src }
+ *   GET  /api/instance-variants?src=<any element>           →  { src, groups: [{ component, src, spreads, props }] }
  *   POST /api/prop-edit { src, name, value, expect? }       →  { ok: true, file, src, files, diffs, message, step }
  *
  * `src` is the call site (the selection's `usage`, e.g. `<Button variant="primary">`). `value` is
@@ -24,6 +25,7 @@ import {
   linkElement,
   validLinkHref,
   inspectProps,
+  inspectVariants,
   parsePropValue,
   PropEditError,
   propValueLabel,
@@ -137,7 +139,6 @@ export function createPropEditApi(opts: EditApiOptions) {
     }
   }
 
-
   /** Link to screen (#437): `POST /api/link { src, href, route? }`, see core's edit/link.ts. */
   async function handleLinkEdit(req: IncomingMessage, res: ServerResponse): Promise<void> {
     let body: { src: string; href: string };
@@ -211,9 +212,8 @@ export function createPropEditApi(opts: EditApiOptions) {
     }
   }
 
-
   return function handle(req: IncomingMessage, res: ServerResponse, path: string): boolean {
-    if (path === "/api/props") {
+    if (path === "/api/props" || path === "/api/instance-variants") {
       if (req.method !== "GET") {
         res.writeHead(405, { allow: "GET", "content-type": "application/json" });
         res.end(JSON.stringify({ error: "Use GET" }));
@@ -224,12 +224,11 @@ export function createPropEditApi(opts: EditApiOptions) {
         sendJson(res, 400, { error: "src is required" });
         return true;
       }
-      inspectProps(opts.root, src).then(
+      const read: Promise<unknown> = path === "/api/props" ? inspectProps(opts.root, src) : inspectVariants(opts.root, src);
+      read.then(
         (info) => sendJson(res, 200, info),
         (e: unknown) =>
-          e instanceof PropEditError
-            ? sendJson(res, 422, { error: e.message, reason: e.reason })
-            : sendJson(res, 400, { error: (e as Error).message }),
+          e instanceof PropEditError ? sendJson(res, 422, { error: e.message, reason: e.reason }) : sendJson(res, 400, { error: (e as Error).message }),
       );
       return true;
     }

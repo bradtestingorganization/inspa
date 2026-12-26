@@ -11,12 +11,15 @@
  * several, it isn't known, and the editor shows every row read-only.
  */
 import type { EditorCommands, InstanceProps, PropInput, PropRow } from "@inspa/editor";
-import type { InspaApi, PropValue } from "../api.js";
+import { ApiError, type InspaApi, type PropValue } from "../api.js";
+import { partName } from "@inspa/editor";
+import { editHere, reachOf } from "./hostEdits.js";
+import { handEdit, inTurn } from "./hostInspector.js";
 import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 import { changes, expectOf, numberValue, propControls, selectValue, textValue, toggleValue, type PropControl } from "../instancePropsModel.js";
 
 type PropsHostApi = Pick<InspaApi, "getComponent" | "readProps" | "readSlots" | "editProp"> &
-  Partial<Pick<InspaApi, "editSlot" | "addVariantPlan" | "planSwap" | "swap" | "readText" | "editText">>;
+  Partial<Pick<InspaApi, "editSlot" | "addVariantPlan" | "readVariants" | "partAt" | "planSwap" | "swap" | "readText" | "editText">>;
 
 /** The value `input` writes for `row`, or null when it writes nothing (not a number, or no change). */
 export function propValueOf(row: PropRow, input: PropInput): PropValue | null {
@@ -44,9 +47,12 @@ export async function readInstanceProps(api: PropsHostApi, component: string, us
           () => [],
         )
       : [];
+  // The ones that pick a look are the Variants section's.
+  const variants = site && api.readVariants ? await api.readVariants(site).catch(() => []) : [];
+  const elsewhere = new Set(variants.filter((g) => g.src === site?.split("#")[0]).flatMap((g) => g.props.map((p) => p.name)));
   return {
     site: read ? site : null,
-    props: propControls(detail?.props ?? [], read?.props ?? []),
+    props: propControls(detail?.props ?? [], read?.props ?? []).filter((p) => !elsewhere.has(p.name)),
     slots: slots.filter((s) => !s.render).map((s) => ({ name: s.name, count: s.items.length })),
   };
 }
@@ -83,6 +89,32 @@ function structureCommands(api: PropsHostApi): Partial<EditorCommands> {
           })),
         }));
     out.editSlot = async ({ site, op, route }) => void (await api.editSlot!({ src: site, op, ...(route ? { route } : {}) }));
+  }
+  if (api.readVariants) {
+    out.getVariants = (src) => api.readVariants!(src);
+    out.setVariant = ({ component, src, within, name, value, expect, route }) =>
+      handEdit(async () => {
+        const asked = await reachOf(api, src);
+        if (asked?.to === "here") {
+          const to = value.kind === "remove" ? "its default" : String(value.value);
+          editHere(
+            asked.part,
+            src,
+            `${partName(asked.part.name)} · ${component} ${name} · ${to}`,
+            `Set the \`${name}\` prop of the <${component}> at ${src} to ${to}.`,
+            route,
+          );
+          return;
+        }
+        await inTurn(async () => {
+          // The page proves only what is picked in it: the place round that is read again when its turn comes.
+          const at = within ? ((await api.readVariants!(within)).find((g) => g.src === src)?.token ?? src) : src;
+          return api.editProp!({ src: at, name, value, expect, ...(route ? { route } : {}) });
+        }).catch((e: unknown) => {
+          // Only a refusal that says what to do is worth reading.
+          throw e instanceof ApiError && e.reason === "stale-source" ? e : new Error("Couldn't save that. It's back as it was.");
+        });
+      });
   }
   if (api.addVariantPlan) {
     out.addVariant = async ({ component, prop, value, base, description, route }) => {

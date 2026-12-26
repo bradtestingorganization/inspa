@@ -213,7 +213,17 @@ export {
 export { cssScope, flattens, scopedClasses, sizePrefix, type CssScope } from "./inspector/write.js";
 export type { DesignChange, DesignWrite, MotionDecl, MotionInfo, MotionPatch, MotionState, MotionTarget, MotionTransition } from "./inspector/commands.js";
 export type { PanelsApi, LibComponent, LibToken, LibAsset, PinNote, SystemAuditLite, CheckRow } from "./panels/commands.js";
-export type { InstanceProps, PropInput, PropRow, PropRowKind, PropWrite, SlotRow } from "./inspector/propsCommands.js";
+export type {
+  InstanceProps,
+  PropInput,
+  PropRow,
+  PropRowKind,
+  PropWrite,
+  SlotRow,
+  VariantGroupLite,
+  VariantRow,
+  VariantWrite,
+} from "./inspector/propsCommands.js";
 export { PropsPanel, type PropsPanelProps } from "./inspector/Props.js";
 export { applied, readOnly, shownValue, slotText, stepNumber, toggleShown } from "./inspector/propsModel.js";
 export {

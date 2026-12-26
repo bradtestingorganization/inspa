@@ -33,7 +33,7 @@ describe("extractComponents: props (#210)", () => {
     expect(c!.props).toEqual([
       { name: "variant", type: '"primary" | "ghost"', optional: true, values: ["primary", "ghost"], default: "primary", description: "Visual weight." },
       { name: "size", type: '"sm" | "md" | "lg"', optional: false, values: ["sm", "md", "lg"] },
-      { name: "count", type: "1 | 2", optional: true, values: ["1", "2"] },
+      { name: "count", type: "1 | 2", optional: true, values: ["1", "2"], numbers: ["1", "2"] },
       { name: "type", type: "", optional: true, default: "button", inherited: true },
     ]);
   });

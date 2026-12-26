@@ -33,6 +33,7 @@ import { answer, everywhereWords, isShared, reachWords, setPick, useReach, type 
 import { DesignSections } from "./Design.js";
 import { DrawContext } from "./Draw.js";
 import { PropsSection } from "./Props.js";
+import { VariantsSection } from "./Variants.js";
 import { fitFrames } from "../camera.js";
 import { canvasSafeArea } from "../canvasCamera.js";
 import { CLEAR, clearShift, clearShiftAll, elementRect, frameRect, glide, panelRect, RAIL_EDGE } from "./glide.js";
@@ -445,6 +446,7 @@ function SelectionContext({ what }: { what: Exclude<Inspected, { kind: "none" | 
         {frame && !section && commands.writeStyle && <SizeChoice frame={frame} />}
       </div>
       <div className="ed-insp-body" role="tabpanel" id={`${ids}-panel`} aria-label="Design">
+        {one && !section && <VariantsSection el={one} {...route} everywhere={!!usage && reach === "all"} />}
         <DesignSections frame={frame} els={els} onlyHere={reach === "here"} scopeChip={frame && !section && <ScopeChip frame={frame} />}>
           {one?.isComponent && (
             <>

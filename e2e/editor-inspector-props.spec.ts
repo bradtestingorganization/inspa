@@ -1,7 +1,7 @@
 // Playwright project `editor-inspector-props` (derived from this file, see e2e/projects.mjs): the new editor's IN-5
 // Props (#547, master doc › E09 Inspector) on examples/ledgerly:
-//   1. StatusPill: its one call site writes `status={inv.status}`, so the row reads "set in code"; with no variant prop
-//      there is no "+ variant"; Props come before the Design sections.
+// and the Variants section at the top of Design, which holds every prop that picks a look:
+//   1. StatusPill: its one call site writes `status={inv.status}`, so the row reads "set in code" and can't be picked.
 //   2. Button ("Export"): `variant` is a menu of the type's options; picking one writes the call site's attribute in
 //      InvoicesPage.tsx, and the row shows it. Its children are a Slots row reading "1 item"; "+ variant" opens its form.
 //   3. Several things selected show no Props (IN-15).
@@ -81,44 +81,37 @@ async function pick(page: Page, id: string, sel: string, name: string, shift = f
 }
 
 const props = (page: Page) => page.getByTestId("editor-props");
-const row = (page: Page, name: string) => props(page).locator(`[data-prop="${name}"]`);
+const variants = (page: Page) => page.getByTestId("editor-variants");
 const pageSource = () => readFileSync(join(designDir(app), "src/billing/InvoicesPage.tsx"), "utf8");
 
-test("IN-5: a prop computed in code is read-only and says so; no + variant without a variant prop", async ({ page }) => {
+test("a variant computed in code is read-only and says so", async ({ page }) => {
   await open(page);
   await pick(page, "s1", ".pill", "StatusPill");
-  await page.locator("[data-testid=editor-design-more]:not([open]) > summary").click();
-  await expect(row(page, "status")).toBeVisible({ timeout: 15_000 });
-  await expect(row(page, "status")).toHaveAttribute("aria-readonly", "true");
-  await expect(row(page, "status")).toContainText("inv.status");
-  await expect(row(page, "status")).toContainText("set in code");
-  // + variant (#455) is offered only for a variant prop the call site can pick (a menu of the type's values): StatusPill's
-  // one prop is code, so it has none (Button's, below, does).
-  await expect(row(page, "status")).toHaveAttribute("data-kind", "code");
-  await expect(page.getByTestId("editor-props-variant")).toHaveCount(0);
+  await expect(variants(page)).toBeVisible({ timeout: 15_000 });
+  await expect(variants(page)).toContainText("inv.status");
+  await expect(variants(page)).toContainText("set in code");
+  await expect(variants(page).getByRole("combobox")).toHaveCount(0);
 });
 
-test("IN-5: an enum is a menu; picking an option writes the call site's attribute", async ({ page }) => {
+test("variants are menus at the top of Design; picking one writes the call site's attribute", async ({ page }) => {
   await open(page);
   await pick(page, "s1", ".btn--secondary", "Button");
+  const menu = page.getByTestId("editor-variant-variant");
+  await expect(menu).toHaveValue("secondary", { timeout: 15_000 });
+  expect(await menu.locator("option").allTextContents()).toEqual(["primary", "secondary"]);
   await page.locator("[data-testid=editor-design-more]:not([open]) > summary").click();
-  const variant = row(page, "variant");
-  await expect(variant).toHaveAttribute("data-kind", "select", { timeout: 15_000 });
-  const menu = variant.getByRole("combobox", { name: "variant" });
-  await expect(menu).toHaveValue("secondary");
-  expect(await menu.locator("option").allTextContents()).toEqual(["primary (default)", "primary", "secondary"]);
   // Children moved out of Props into the Slots section (IN-5 Slots): Button's one child, editable in place.
   const children = page.getByTestId("editor-design-slots").locator(`[data-testid="editor-slot"][data-slot="children"]`);
   await expect(children).toContainText("1 item");
-  await expect(row(page, "children")).toHaveCount(0);
+  await expect(page.getByTestId("editor-props").locator('[data-prop="variant"]')).toHaveCount(0);
   // + variant opens the new-value form for the variant prop (sending it is an agent run; not done here).
-  const addVariant = page.getByTestId("editor-props-variant");
+  const addVariant = page.getByTestId("editor-variants-add");
   await expect(addVariant).toBeEnabled();
   await addVariant.click();
   await expect(addVariant).toHaveAttribute("aria-expanded", "true");
-  await expect(props(page).getByTestId("editor-variant-form")).toBeVisible();
+  await expect(page.getByTestId("editor-variant-form")).toBeVisible();
   await addVariant.click();
-  await expect(props(page).getByTestId("editor-variant-form")).toHaveCount(0);
+  await expect(page.getByTestId("editor-variant-form")).toHaveCount(0);
   expect(pageSource()).toContain('<Button variant="secondary">Export</Button>');
 
   const wrote = page.waitForResponse((r) => r.url().includes("/api/prop-edit"));
@@ -135,14 +128,15 @@ test("IN-5: an enum is a menu; picking an option writes the call site's attribut
   await expect(menu).toHaveValue("primary");
 });
 
-test("IN-15: several things selected show no Props", async ({ page }) => {
+test("IN-15: several things selected show no Props or Variants", async ({ page }) => {
   await open(page);
   await pick(page, "s1", ".pill", "StatusPill");
   await page.locator("[data-testid=editor-design-more]:not([open]) > summary").click();
-  await expect(props(page)).toBeVisible({ timeout: 15_000 });
+  await expect(variants(page)).toBeVisible({ timeout: 15_000 });
   await pick(page, "s1", ".btn", "Button", true);
   await expect(inspector(page)).toContainText("2 elements");
   await expect(props(page)).toHaveCount(0);
+  await expect(variants(page)).toHaveCount(0);
 });
 
 test("polish: Props in light and dark", async ({ page }) => {
@@ -154,13 +148,13 @@ test("polish: Props in light and dark", async ({ page }) => {
     await open(page);
     await pick(page, "s1", ".pill", "StatusPill");
     await page.locator("[data-testid=editor-design-more]:not([open]) > summary").click();
-    await expect(row(page, "status")).toBeVisible({ timeout: 15_000 });
+    await expect(variants(page)).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("editor-design-layout")).toBeVisible({ timeout: 15_000 });
     await page.waitForTimeout(300);
     await inspector(page).screenshot({ path: `${out}/inspector-props-pill-${theme}.png` });
     await open(page);
     await pick(page, "s1", ".btn", "Button");
-    await expect(row(page, "variant")).toBeVisible({ timeout: 15_000 });
+    await expect(variants(page)).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("editor-design-layout")).toBeVisible({ timeout: 15_000 });
     await page.waitForTimeout(300);
     await inspector(page).screenshot({ path: `${out}/inspector-props-button-${theme}.png` });

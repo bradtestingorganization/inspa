@@ -19,9 +19,9 @@
  * The walk goes up by `parentOf` (./fibers.ts), so it stays among the fibers that are in the page and
  * finds each owner's copy that is in the page (the other one can hold an earlier render).
  */
-import { COMPONENT_TAGS, componentName, parentOf, type FiberLike, type ReadHints } from "./fibers.js";
+import { COMPONENT_TAGS, componentName, instanceRootOf, parentOf, type FiberLike, type ReadHints } from "./fibers.js";
 import type { SourceMark } from "./hash.js";
-import type { SourceLocation, UsageMemo } from "./types.js";
+import type { SourceLocation, UsageMemo, UsageSource } from "./types.js";
 
 /** Where a component instance's own JSX is written: in the project (a location), not in it or not known (null), or not yet / no longer certain. */
 export type InstanceLocation = (SourceLocation & { mark?: SourceMark }) | "pending" | "stale" | null;
@@ -59,7 +59,12 @@ export function ownerOf(fiber: FiberLike): FiberLike | "server" | null {
  * element was made by a Server Component.
  * `memo` (one per pass over the page): the answer for an element whose owner is the key.
  */
-export function nearestUsage(fiber: FiberLike, hints: ReadHints | undefined, locate: (instance: FiberLike) => InstanceLocation, memo?: UsageMemo): NearestUsage | "pending" | "stale" | null {
+export function nearestUsage(
+  fiber: FiberLike,
+  hints: ReadHints | undefined,
+  locate: (instance: FiberLike) => InstanceLocation,
+  memo?: UsageMemo,
+): NearestUsage | "pending" | "stale" | null {
   const passed: FiberLike[] = [];
   let answer: NearestUsage | "pending" | "stale" | null = null;
   let want = ownerOf(fiber);
@@ -87,6 +92,17 @@ export function nearestUsage(fiber: FiberLike, hints: ReadHints | undefined, loc
   // Every owner passed on the way has the same answer: the next element it made does not walk again.
   if (memo) for (const one of passed) memo.set(one, answer);
   return answer;
+}
+
+/** Where the project's component that draws nothing round `instance` is itself used, or null: see {@link UsageSource.by}. */
+export function usedBy(instance: FiberLike, hints: ReadHints | undefined, locate: (instance: FiberLike) => InstanceLocation): UsageSource["by"] | null {
+  // A clone of what the component around it was handed (a slot's child): that component did not write it.
+  const handed = (parentOf(instance, hints)?.memoizedProps as { children?: { type?: unknown } } | null | undefined)?.children;
+  if (handed && handed.type === instance.type) return null;
+  const owner = ownerOf(instance);
+  const root = owner && owner !== "server" ? instanceRootOf(instance, owner, hints) : null;
+  const at = root && locate(root);
+  return at && typeof at === "object" ? { ...at, component: componentName(root.type) || "Component" } : null;
 }
 
 /**

@@ -308,26 +308,44 @@ export interface PartSnippet {
 const textOf = (n: ts.PropertyName | undefined): string | undefined =>
   n && (ts.isIdentifier(n) || ts.isStringLiteral(n) || ts.isNumericLiteral(n)) ? n.text : undefined;
 
-/** The variants of every `cva(…, { variants, defaultVariants })` in a file: the kinds of a part whose types don't list them. */
-export function cvaKinds(code: string, file: string): (PartKind & { of: string })[] {
-  if (!code.includes("cva(")) return [];
-  const out: (PartKind & { of: string })[] = [];
+export interface CvaKind extends PartKind {
+  /** The variable the styles are in: `buttonVariants`. */
+  of: string;
+  /** Which of `values` are written as numbers (`1: "text-sm"`). */
+  numbers?: string[];
+}
+
+/** What makes styles with variants: cva (and Panda's), tailwind-variants, vanilla-extract. */
+const STYLE_MAKERS = new Set(["cva", "tv", "recipe"]);
+
+/**
+ * The variants of every `cva(…, { variants, defaultVariants })` in a file, and of `tv({ variants })` and
+ * `recipe({ variants })`: the kinds of a part whose types don't list them. `single` keeps those with one value (`{ true: … }`).
+ */
+export function cvaKinds(code: string, file: string, single = false): CvaKind[] {
+  if (!/\b(?:cva|tv|recipe)\s*[(<]/.test(code)) return [];
+  const out: CvaKind[] = [];
   const objectAt = (o: ts.ObjectLiteralExpression, key: string): ts.ObjectLiteralExpression | undefined => {
     const p = o.properties.find((x): x is ts.PropertyAssignment => ts.isPropertyAssignment(x) && textOf(x.name) === key);
     return p && ts.isObjectLiteralExpression(p.initializer) ? p.initializer : undefined;
   };
   const visit = (n: ts.Node): void => {
-    const options = ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "cva" ? n.arguments[1] : undefined;
-    if (options && ts.isObjectLiteralExpression(options) && ts.isVariableDeclaration(n.parent) && ts.isIdentifier(n.parent.name)) {
+    const options =
+      ts.isCallExpression(n) && ts.isIdentifier(n.expression) && STYLE_MAKERS.has(n.expression.text)
+        ? n.arguments.find((a): a is ts.ObjectLiteralExpression => ts.isObjectLiteralExpression(a) && !!objectAt(a, "variants"))
+        : undefined;
+    if (options && ts.isVariableDeclaration(n.parent) && ts.isIdentifier(n.parent.name)) {
       const of = n.parent.name.text;
       const defaults = objectAt(options, "defaultVariants");
       for (const p of objectAt(options, "variants")?.properties ?? []) {
         if (!ts.isPropertyAssignment(p) || !ts.isObjectLiteralExpression(p.initializer)) continue;
         const prop = textOf(p.name);
         const values = p.initializer.properties.map((v) => textOf(v.name)).filter((v): v is string => !!v);
+        const numbers = p.initializer.properties.flatMap((v) => (v.name && ts.isNumericLiteral(v.name) ? [v.name.text] : []));
         const d = defaults?.properties.find((x): x is ts.PropertyAssignment => ts.isPropertyAssignment(x) && textOf(x.name) === prop);
-        if (prop && values.length > 1 && !out.some((k) => k.of === of && k.prop === prop))
-          out.push({ of, prop, values, ...(d && ts.isStringLiteral(d.initializer) ? { default: d.initializer.text } : {}) });
+        const set = d && (ts.isStringLiteral(d.initializer) ? d.initializer.text : /^(true|false|\d+)$/.exec(d.initializer.getText())?.[0]);
+        if (prop && values.length > (single ? 0 : 1) && !out.some((k) => k.of === of && k.prop === prop))
+          out.push({ of, prop, values, ...(numbers.length ? { numbers } : {}), ...(set ? { default: set } : {}) });
       }
     }
     ts.forEachChild(n, visit);
@@ -384,7 +402,7 @@ export function importsOf(sf: ts.SourceFile): Map<string, { spec: string; import
 }
 
 /** A source file for what an import points at (`./Button.js` is `Button.tsx`), root-relative. */
-function importedFile(root: string, resolve: ReturnType<typeof draftImportResolver>, spec: string, fromFile: string): string | undefined {
+export function importedFile(root: string, resolve: ReturnType<typeof draftImportResolver>, spec: string, fromFile: string): string | undefined {
   const target = resolve(spec, path.dirname(path.join(root, fromFile)));
   if (!target) return undefined;
   const base = target.replace(/\.[cm]?jsx?$/, "");
@@ -688,7 +706,7 @@ export function libraryParts(root: string, config: InspaConfig = loadConfig(root
         kinds.push({ prop: p.name, values: p.values, ...(p.default !== undefined ? { default: p.default } : {}) });
     }
     // `buttonVariants` is Button's, not another part's of the same file.
-    for (const { of, ...k } of cvaKinds(text, file)) {
+    for (const { of, numbers: _numbers, ...k } of cvaKinds(text, file)) {
       if (of.toLowerCase().startsWith(main.name.toLowerCase()) && !kinds.some((x) => x.prop === k.prop)) kinds.push(k);
     }
     // What reads best at a glance: one that says something, of the usual kind, and small.

@@ -5,7 +5,7 @@
  */
 import { useState, type FormEvent } from "react";
 import { useCommands } from "../stores.js";
-import type { PropRow } from "./propsCommands.js";
+import type { VariantRow } from "./propsCommands.js";
 
 /** The reason a new value's name can't be used, or null. */
 export function newVariantProblem(name: string, values: readonly string[]): string | null {
@@ -16,11 +16,11 @@ export function newVariantProblem(name: string, values: readonly string[]): stri
   return null;
 }
 
-export function VariantForm({ component, rows, route, onDone }: { component: string; rows: readonly PropRow[]; route?: string; onDone: () => void }) {
+export function VariantForm({ component, rows, route, onDone }: { component: string; rows: readonly VariantRow[]; route?: string; onDone: () => void }) {
   const { addVariant } = useCommands();
   const [prop, setProp] = useState(rows[0]!.name);
   const row = rows.find((r) => r.name === prop) ?? rows[0]!;
-  const values = row.values ?? [];
+  const { values } = row;
   const [name, setName] = useState("");
   const [base, setBase] = useState(row.default && values.includes(row.default) ? row.default : (values[0] ?? ""));
   const [look, setLook] = useState("");
