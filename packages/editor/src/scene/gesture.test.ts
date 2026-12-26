@@ -160,3 +160,16 @@ describe("arrows that stick", () => {
     expect(unionBox(two, ["a", "b"])).toEqual(box(0, 0, 400, 100));
   });
 });
+
+describe("dots", () => {
+  const dot = (id: string, x: number) => ({ id, kind: "pencil", name: "Pencil", box: box(x, 0, 1, 1), points: [[0, 0]] });
+
+  it("on top of each other go with one press of the eraser", () => {
+    const s = make(dot("a", 0), dot("b", 2), dot("far", 50));
+    expect(stepOf(s, eraseAt(s, { x: 6, y: 5 }, 10), { x: 6, y: 5 }, none, 1, look).ops.map((o) => "id" in o && o.id)).toEqual(["b", "a"]);
+  });
+
+  it("a click with a pen makes none", () => {
+    for (const pen of ["pencil", "highlighter"] as const) expect(clickOps(emptyScene(), pen, { x: 0, y: 0 }, "new", 1, look)).toEqual([]);
+  });
+});

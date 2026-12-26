@@ -104,6 +104,35 @@ test("a page, and a screen drawn on the canvas, open alone from their name line"
   await expect(bar(page)).toHaveCount(0);
 });
 
+test("a drawn screen changed by chat while open alone: the new one opens in its place", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto(baseUrl);
+  await expect(page.locator('[data-frame="s2"] iframe')).toBeVisible({ timeout: 60_000 });
+  await canvasStill(page);
+  // The first test's drawn screen, or a new one when this runs by itself.
+  const sketch = page.locator("[data-sketch]");
+  if (!(await sketch.count())) {
+    const canvas = (await page.getByTestId("editor-canvas").boundingBox())!;
+    const y = canvas.y + canvas.height - 260;
+    await page.getByTestId("composer-tool-draw").click();
+    await page.keyboard.press("f");
+    await drag(page, [700, y], [900, y + 120]);
+    await page.keyboard.press("v");
+  }
+  await expect(sketch).toHaveCount(1);
+  const from = await sketch.getAttribute("data-layer");
+  await sketch.getByTestId("editor-frame-expand").click();
+  await expect(bar(page)).toBeVisible();
+  await page.getByTestId("composer-input").click();
+  await page.keyboard.type("Change this drawing");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Made a new drawing next to yours")).toBeVisible({ timeout: 20_000 });
+  await expect(sketch).toHaveCount(2);
+  await expect(bar(page)).toBeVisible();
+  await expect(page.locator(`[data-layer="${from}"]`)).toBeHidden();
+  await expect(page.locator(`[data-sketch]:not([data-layer="${from}"])`)).toBeVisible();
+});
+
 test("the spread bracket is hidden while one of its states is open alone", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto(baseUrl);
