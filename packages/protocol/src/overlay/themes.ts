@@ -29,6 +29,8 @@ export const ThemesMessageSchema = z.object({
    * media rules see); null when it has no theme mechanism. Older overlays leave it out.
    */
   current: z.string().nullable().optional(),
+  /** The person used the app's own switch while another theme was forced: `current` is what they picked. */
+  picked: z.boolean().optional(),
   /** Each custom property's value as currently rendered (`--color-surface` → `#16181d`). */
   properties: z.record(z.string(), z.string()),
 });

@@ -10,6 +10,7 @@ import { panelLink } from "../panels/panelLink.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { Slider } from "../surfaces/compare.js";
 import { toast } from "../surfaces/toasts.js";
+import { useAppLook } from "../frames/facts.js";
 import { bare, originalName, pagesOf, plural, whatOf, why } from "./model.js";
 import { Seg } from "./Seg.js";
 import "./designs.css";
@@ -311,6 +312,7 @@ function App({
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
+  const look = useAppLook(page.id);
   const k = size.w / page.w;
   const h = k ? size.h / k : 0;
   const at = (u: string) => new URL(page.route, u).toString();
@@ -325,9 +327,16 @@ function App({
       ) : (
         <div style={{ width: page.w, height: h, transform: `scale(${k})`, ["--ed-px" as string]: `${1 / k}px`, ["--ed-chrome" as string]: 1 / k }}>
           {typeof other === "string" ? (
-            <Slider w={page.w} h={h} src={at(url as string)} afterSrc={at(other)} before={name} after={otherName!} />
+            <Slider page={page.id} w={page.w} h={h} src={at(url as string)} afterSrc={at(other)} before={name} after={otherName!} />
           ) : (
-            <iframe src={at(url as string)} title={`${page.name} in ${name}`} width={page.w} height={h} />
+            <iframe
+              name={look.name}
+              style={{ colorScheme: look.colorScheme }}
+              src={at(url as string)}
+              title={`${page.name} in ${name}`}
+              width={page.w}
+              height={h}
+            />
           )}
         </div>
       )}

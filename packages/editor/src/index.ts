@@ -131,6 +131,8 @@ export {
   createFramesStore,
   DEFAULT_VIEWPORTS,
   FRAMES_EMPTY,
+  themeAsked,
+  themeShown,
   type AppViewports,
   type FrameCommands,
   type FrameFacts,
@@ -140,6 +142,7 @@ export {
   type FramesData,
   type FramesProp,
   type FramesStore,
+  type ShownTheme,
 } from "./frames/facts.js";
 export type { DataResult } from "./frames/commands.js";
 export { TakeChip } from "./drafts/TakeChip.js";

@@ -12,6 +12,8 @@ import { writeFileAtomic } from "../atomic-write.js";
 import { assertInDesignerScope } from "../designer-scope.js";
 import {
   checkOwnRule,
+  darkForm,
+  darkOnlyClass,
   type ClassSource,
   type ClassScope,
   declarationsOf,
@@ -22,6 +24,8 @@ import {
   indentOf,
   isUnset,
   mediaBlocks,
+  newRule,
+  normalizeMedia,
   PSEUDO_ELEMENT,
   readAt,
   readClasses,
@@ -46,7 +50,7 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
   try {
     return await editOwnRule(root, req, tokens);
   } catch (e) {
-    if (!(e instanceof StyleRuleError) || !NO_RULE.has(e.reason) || req.media || req.themes?.includes("dark")) throw e;
+    if (!(e instanceof StyleRuleError) || !NO_RULE.has(e.reason) || req.media || (req.themes?.includes("dark") && req.themes.length > 1)) throw e;
     const usage = req.usage?.trim();
     // One use of a component is its call site's business, which has been tried.
     if (usage && usage !== req.src.trim()) throw e;
@@ -61,7 +65,7 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
       files: done.writes.map((w) => w.file),
       diffs: await diffsOf(done.writes),
       tag: done.tag,
-      changes: req.changes.map((c) => ({ prop: c.prop, file: done.sheet, selector: done.selector, before: null, after: c.value.trim() })),
+      changes: req.changes.map((c) => ({ prop: c.prop, file: done.sheet, ...done.rule, before: null, after: c.value.trim() })),
     };
   }
 }
@@ -78,11 +82,11 @@ export async function checkStyleRuleTarget(root: string, src: string): Promise<v
 interface Plan {
   tag: string;
   sheet: string;
-  selector: string;
+  rule: { selector: string; media?: string };
   writes: Array<{ file: string; abs: string; before: string; after: string }>;
 }
 
-async function plan(root: string, req: Pick<StyleRuleEditRequest, "src" | "changes">): Promise<Plan | null> {
+async function plan(root: string, req: Pick<StyleRuleEditRequest, "src" | "changes" | "themes">): Promise<Plan | null> {
   const at = await readAt(root, req.src);
   if (!/\.[cm]?[jt]sx?$/i.test(at.file)) return null;
   // What a component does with a class is up to it; one that is given a className says which use this is about.
@@ -105,42 +109,55 @@ async function plan(root: string, req: Pick<StyleRuleEditRequest, "src" | "chang
   const sheet = beside?.sheet ?? (el.module ? sheets[0] : (importedSheet(at.code, at.file, sheets) ?? mostUsed(at.code, sheets)));
   if (!sheet) return null;
 
-  const wins = (weight: number[]) =>
+  const dark = !!req.themes?.includes("dark");
+  // Its class of its own, with a rule for the dark theme so far.
+  const kept = dark ? null : darkOnlyClass(sheets, classes);
+  // `.dark .roll.roll-buns` has one class more.
+  const themed = dark && "prefix" in darkForm(sheets) ? 1 : 0;
+  const wins = (own: number, weight = [0, own + themed, 0]) =>
     req.changes.every(({ prop }) => {
       const names = namesFor(prop);
-      return !rival(sheets, el.tag, classes, names, weight) && !rival(scope.around, el.tag, [], names, weight);
+      return !rival(sheets, el.tag, classes, names, weight, dark, kept?.cls) && !rival(scope.around, el.tag, [], names, weight, dark);
     });
   // A class only it has, with no rule yet: the rule is all that is missing. One the stylesheets never name can be a
   // library's, which can't be read here, so what the page shows has to be what nothing has set.
   const known = (c: string) => sheets.some((s) => new RegExp(`\\.${c}(?![\\w-])`).test(s.text));
   const free = classes.find((c) => !rules.some(({ rule }) => rule.selector === `.${c}`) && scope.uses(c) <= 1 && (known(c) || req.changes.every(isUnset)));
-  const single = !!free && !beside && wins([0, 1, 0]);
+  const single = !!free && !beside && wins(1);
+
+  const mine = !single && kept && scope.uses(kept.cls) <= 1 ? kept.cls : undefined;
 
   // `.roll.roll-buns` wins over any rule with one class, wherever the two load.
   const lead = single ? "" : beside ? beside.rule.selector : classes[0] ? `.${classes[0]}` : "";
-  if (!single && !wins([0, lead ? 2 : 1, 0])) return null;
+  if (!single && !wins(lead ? 2 : 1)) return null;
 
   const stem = [classes[0] ? "" : (NAMES[el.tag] ?? el.tag), words(textOf(at.code, at.file, at.line, at.column))].filter(Boolean);
   const name = [...(classes[0] ? [classes[0]] : []), ...(stem.length ? stem : ["own"])].join("-");
   const spell = (s: string) => (el.module ? s.replace(/-+([a-zA-Z0-9])/g, (_, c: string) => c.toUpperCase()) : s);
   const taken = (c: string) => scope.uses(c) > 0 || known(c);
-  let cls = single ? free : spell(name);
-  for (let i = 2; !single && taken(cls); i++) cls = spell(`${name}-${i}`);
+  const has = single ? free : mine;
+  let cls = has ?? spell(name);
+  for (let i = 2; !has && taken(cls); i++) cls = spell(`${name}-${i}`);
 
-  const selector = `${lead}.${cls}`;
   const first = topLevelRules(sheet.text)[0];
   const ind = first ? indentOf(sheet.text, first) : "  ";
-  const text = `${selector} {\n${req.changes.map((c) => `${ind}${c.prop}: ${c.value.trim()};`).join("\n")}\n}`;
+  const decls = req.changes.map((c) => `${c.prop}: ${c.value.trim()};`);
+  const { text, ...rule } = newRule(sheets, `${lead}.${cls}`, decls, ind, dark);
   const trimmed = sheet.text.replace(/\s*$/, "");
-  const css = beside
-    ? `${sheet.text.slice(0, beside.rule.close + 1)}\n\n${text}${sheet.text.slice(beside.rule.close + 1)}`
-    : `${trimmed}${trimmed ? "\n\n" : ""}${text}\n`;
+  // Before the dark theme's rule for it, which has to win over this one.
+  const above = kept && kept.cls === cls && kept.sheet === sheet && !beside ? kept.at : -1;
+  const css =
+    above >= 0
+      ? `${sheet.text.slice(0, above)}${text}\n\n${sheet.text.slice(above)}`
+      : beside
+        ? `${sheet.text.slice(0, beside.rule.close + 1)}\n\n${text}${sheet.text.slice(beside.rule.close + 1)}`
+        : `${trimmed}${trimmed ? "\n\n" : ""}${text}\n`;
   return {
     tag: el.tag,
     sheet: sheet.rel,
-    selector,
+    rule,
     writes: [
-      ...(single ? [] : [{ file: at.file, abs: at.abs, before: at.code, after: el.add(cls, el.module?.name) }]),
+      ...(has ? [] : [{ file: at.file, abs: at.abs, before: at.code, after: el.add(cls, el.module?.name) }]),
       { file: sheet.rel, abs: sheet.abs, before: sheet.text, after: css },
     ],
   };
@@ -169,13 +186,16 @@ function weightOf(selector: string): number[] {
 
 /**
  * A rule that sets one of `names` on the element and may win over one of `weight`: as heavy or heavier, `!important`, or for
- * one size, where the change would take the size's own value away.
+ * one size, where the change would take the size's own value away. A change for the dark theme (`dark`) is about its rules only
+ * as far as they win, and one for the light theme leaves the dark rule of its own class (`kept`) as it is.
  */
-function rival(sheets: Sheet[], tag: string, classes: string[], names: string[], weight: number[]): boolean {
+function rival(sheets: Sheet[], tag: string, classes: string[], names: string[], weight: number[], dark: boolean, kept?: string): boolean {
   const reaches = (part: string) => {
     const last = subjectOf(part);
-    if (PSEUDO_ELEMENT.test(last)) return false;
+    // `:root` is the page itself, never an element in it.
+    if (PSEUDO_ELEMENT.test(last) || (/^:root\b/.test(last) && tag !== "html")) return false;
     const has = [...last.matchAll(/\.([\w-]+)/g)].map((m) => m[1]!);
+    if (kept && has.at(-1) === kept) return false;
     const type = /^[a-z][a-z0-9-]*/i.exec(last)?.[0];
     if (type && type.toLowerCase() !== tag) return false;
     return has.length ? has.some((c) => classes.includes(c)) : !!type || /^[*:[]/.test(last);
@@ -187,13 +207,15 @@ function rival(sheets: Sheet[], tag: string, classes: string[], names: string[],
   };
   for (const s of sheets) {
     const sets = (r: { bodyStart: number; close: number }) => declarationsOf(s.text.slice(r.bodyStart, r.close)).filter((d) => names.includes(d.prop));
-    for (const r of topLevelRules(s.text)) {
+    const blocks = mediaBlocks(s.text);
+    const themed = (b: { condition: string }) => dark && b.condition === normalizeMedia("(prefers-color-scheme: dark)");
+    for (const r of [...topLevelRules(s.text), ...blocks.filter(themed).flatMap((b) => b.rules)]) {
       const parts = r.selector.split(",").filter(reaches);
       if (!parts.length) continue;
       const set = sets(r);
       if (set.some((d) => /!important/i.test(d.value)) || (set.length && parts.some(heavy))) return true;
     }
-    for (const b of mediaBlocks(s.text)) for (const r of b.rules) if (r.selector.split(",").some(reaches) && sets(r).length) return true;
+    for (const b of blocks.filter((x) => !themed(x))) for (const r of b.rules) if (r.selector.split(",").some(reaches) && sets(r).length) return true;
   }
   return false;
 }
