@@ -49,6 +49,9 @@ const slug = (name: string) =>
     .replace(/^-+|-+$/g, "")
     .slice(0, 40) || "new-project";
 
+/** How long a grey bar of the wireframe is. */
+const bar = (w: number | string) => ({ "--w": typeof w === "number" ? `${w}px` : w }) as CSSProperties;
+
 export function NewProject({
   api,
   projects,
@@ -109,7 +112,6 @@ export function NewProject({
   };
 
   const look = {
-    "--np-ink": COLORS[0].hex,
     "--np-color": COLORS.find((c) => c.id === color)!.hex,
     "--np-radius": `${CORNERS.find((c) => c.id === corners)!.px}px`,
     "--np-font": LETTERING.find((c) => c.id === lettering)!.font,
@@ -180,22 +182,38 @@ export function NewProject({
                   Lettering
                   <Segments label="Lettering" value={lettering} choices={LETTERING} onChange={setLettering} />
                 </div>
-                <p className="st-muted st-small">
-                  Comes with 8 simple parts, like a button, field and table. They live in your code, so change or delete any of them.
-                </p>
+                <p className="st-muted st-small">Comes with 8 simple parts, like a button, field and table. They live in your code.</p>
               </div>
-              <div className="np-preview" style={look} role="img" aria-label="How it will look">
-                <strong>Your projects</strong>
-                <span>Search</span>
-                <span>
-                  <b>Website refresh</b>
-                  <em>Active</em>
-                </span>
-                <div>
-                  <i>New project</i>
-                  <i>Import</i>
+              <figure className="np-wire">
+                <figcaption>Wireframe</figcaption>
+                <div className="np-wf" style={look} role="img" aria-label="A wireframe with the color, corners and lettering you picked">
+                  <div className="np-wf-row np-wf-nav">
+                    <i />
+                    <i style={bar(46)} />
+                    <span className="grow" />
+                    <i style={bar(26)} />
+                    <i style={bar(26)} />
+                  </div>
+                  <span className="np-wf-name">Page title</span>
+                  <i style={bar("72%")} />
+                  <div className="np-wf-cards">
+                    {[0, 1, 2].map((n) => (
+                      <div key={n} className="np-wf-card">
+                        <span className="np-wf-pic" />
+                        <i style={bar("60%")} />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="np-wf-row">
+                    <span className="np-wf-btn np-wf-btn--main">
+                      <i style={bar(44)} />
+                    </span>
+                    <span className="np-wf-btn">
+                      <i style={bar(36)} />
+                    </span>
+                  </div>
                 </div>
-              </div>
+              </figure>
             </div>
           ) : null}
           {way === "project" ? (
@@ -256,7 +274,7 @@ export function NewProject({
         ) : null}
         <div className="st-line np-foot">
           <span className="grow st-muted st-small">
-            {busy && way === "library" && library === "shadcn" ? "Copying its parts in. This can take a minute." : "You can change all of this later."}
+            {busy && way === "library" && library === "shadcn" ? "Copying its parts in. This can take a minute." : null}
           </span>
           <button type="button" className="st-btn" onClick={onClose}>
             Cancel

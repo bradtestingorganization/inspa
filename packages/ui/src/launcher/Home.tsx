@@ -218,7 +218,7 @@ export function Home({
         </div>
       </header>
       <main>
-        <div className="hm-top">
+        <div className="hm-top st-ground">
           <h1>Projects</h1>
           {empty ? null : (
             <>
@@ -241,7 +241,7 @@ export function Home({
           )}
         </div>
         {error ? (
-          <div className="st-line hm-error">
+          <div className="st-line hm-error st-ground">
             <p className="st-bad" role="alert">
               {error}
             </p>
@@ -251,7 +251,7 @@ export function Home({
           </div>
         ) : null}
         {onSignIn ? (
-          <div className="hm-signin" data-testid="home-sign-in">
+          <div className="hm-signin st-ground" data-testid="home-sign-in">
             <p>
               <b>Sign in to change your app by chatting.</b>{" "}
               <span className="st-muted">Use Claude Code or Codex on your own plan, or another AI with your own key. Looking at an app works without it.</span>
@@ -262,7 +262,7 @@ export function Home({
           </div>
         ) : null}
         {empty ? (
-          <div className="hm-empty" data-testid="home-empty">
+          <div className="hm-empty st-ground" data-testid="home-empty">
             <h2>No projects yet</h2>
             <p className="st-muted">Open the folder of an app you have on this computer, and it shows here with its designs.</p>
             <div className="st-line">{ways}</div>
@@ -301,7 +301,7 @@ export function Home({
               ) : null}
               <span className="grow" />
               {p.missing ? (
-                <button type="button" className="st-btn st-btn--sm" onClick={() => onForget(p)}>
+                <button type="button" className="st-btn st-btn--ghost st-btn--sm" onClick={() => onForget(p)}>
                   Remove from Home
                 </button>
               ) : (
@@ -310,7 +310,7 @@ export function Home({
                     Open a page
                   </button>
                   {p.noDesigns ? null : (
-                    <button type="button" className="st-btn st-btn--sm" onClick={() => onOpen(p, { design: null })}>
+                    <button type="button" className="st-btn st-btn--ghost st-btn--sm" onClick={() => onOpen(p, { design: null })}>
                       New design
                     </button>
                   )}

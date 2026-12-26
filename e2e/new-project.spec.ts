@@ -98,6 +98,14 @@ test("it opens empty with the chat ready; a ready-made page becomes /; undo and 
   await expect(page.getByTestId("composer-input")).toBeFocused();
   await expect(page.getByTestId("chat-body")).toContainText("Describe your first page");
   await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe your first page");
+  // The keys are in the message box already, so Describe it lights it up; typing puts that out.
+  await expect(page.getByTestId("composer")).not.toHaveAttribute("data-asked");
+  await card(page).getByRole("button", { name: "Describe it" }).click();
+  await expect(page.getByTestId("composer")).toHaveAttribute("data-asked");
+  await expect(card(page).getByRole("button", { name: "Type it in the chat" })).toBeVisible();
+  await page.keyboard.type("A");
+  await expect(page.getByTestId("composer")).not.toHaveAttribute("data-asked");
+  await page.keyboard.press("Backspace");
   // The Library covers the canvas, and an empty canvas has no minimap.
   await page.getByTestId("rail-library").click();
   await expect(card(page)).toBeHidden();

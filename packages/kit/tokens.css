@@ -38,6 +38,15 @@
   /* A hatch's second stripe, over --paper (#518: the Draft chip, FR-9). --fill in light, as the master doc draws it;
      dark takes --fill-on, so the stripes still read (1.5:1 on dark paper, where --fill is 1.1:1). */
   --hatch: var(--fill);
+  /* The secondary ground, grey: Home and the whole-page screens (--ground), and dialogs (--raised). On it a control is
+     white (--ctl) with the cards' shadow, or a ghost; a switch's track is a step darker so its white choice shows.
+     .st-ground (sheets.css) points --fill at these. Dark keeps its grounds and fills. */
+  --ground: #ededed;
+  --ctl: #ffffff;
+  --ctl-hover: #f7f7f7;
+  --ctl-on: #e2e2e2;
+  --ctl-track: #e0e0e0;
+  --ctl-sh: var(--sh-1);
   /* The floating ground: bars, panels, menus, popovers and dialogs. Paper is for what sits in them, like the composer. */
   --float: #ffffff;
   /* The picked choice of a switch: lighter than its track (--fill), also in dark, where --float is darker. */
@@ -301,6 +310,12 @@
     --fill: #393631;
     --fill-hover: #423f39;
     --fill-on: #524e47;
+    --ground: var(--paper);
+    --ctl: var(--fill);
+    --ctl-hover: var(--fill-hover);
+    --ctl-on: var(--fill-on);
+    --ctl-track: var(--fill);
+    --ctl-sh: none;
     --ink: #f2f0ea;
     --ink-2: #cdc9be;
     --muted: #b0ab9e;
