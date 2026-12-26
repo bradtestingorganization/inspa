@@ -17,6 +17,7 @@
  */
 import {
   answerReach,
+  announceDrawing,
   askToSignIn,
   arriveOptions,
   createRunsStore,
@@ -41,7 +42,7 @@ import {
   type RunsStore,
   type SessionStore,
 } from "@inspa/editor";
-import { MODEL_SERVICE_NAMES, saidAbout, saidWords, StepCheckSchema, withNotes } from "@inspa/protocol";
+import { DrawingAnswerSchema, MODEL_SERVICE_NAMES, saidAbout, saidWords, StepCheckSchema, withNotes } from "@inspa/protocol";
 import { useEffect, useMemo, useState } from "react";
 import type { EditRequest, EditStreamEvent, InspaApi, OpenEditTarget } from "../api.js";
 import { optionHunks } from "../combine.js";
@@ -641,6 +642,9 @@ export function createRunsController(
               const screens = Array.isArray(e.screens) ? e.screens.filter((x) => typeof x === "string") : [];
               patch(run.id, { planned: { screens, items } });
             }
+            // The request was about a drawing: the canvas puts the new one beside it.
+            const drawn = e.type === "drawing" ? DrawingAnswerSchema.safeParse((e as { drawing?: unknown }).drawing) : null;
+            if (drawn?.success) announceDrawing(run.prompt, drawn.data);
             // Decisions > Context: the context files the run was told about, listed on its card.
             const used = e.type === "context" ? (e as { used?: unknown }).used : undefined;
             if (Array.isArray(used)) patch(run.id, { context: used.map((f) => String(f).split("/").pop() ?? String(f)) });

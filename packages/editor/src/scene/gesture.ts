@@ -195,12 +195,12 @@ function drawStep(scene: Scene, g: Extract<Gesture, { kind: "draw" }>, p: Pt, he
 
 const parentOf = (s: Snaps): Pick<SnapBoxOptions, "parent"> => (s.parent ? { parent: s.parent } : {});
 
-/** What a click with `tool` makes at `a`: its usual size, as big on screen from far away. A click with a line tool is nothing. */
+/** What a click with `tool` makes at `a`: its usual size, as big on screen from far away. A click with a line tool or a pen is nothing. */
 export function clickOps(scene: Scene, tool: Tool, a: Pt, id: string, zoom: number, look: Look): SceneOp[] {
-  if (tool === "arrow" || tool === "line" || tool === "eraser") return [];
-  const ops = drawOps(scene, tool, a, a, id, [a], inkFor(tool, look.ink)).map((op, i) => (i ? op : dressed(op, tool, look, zoom)));
+  if (tool === "arrow" || tool === "line" || tool === "eraser" || isStroke(tool)) return [];
+  const ops = drawOps(scene, tool, a, a, id, undefined, inkFor(tool, look.ink)).map((op, i) => (i ? op : dressed(op, tool, look, zoom)));
   const [first] = ops;
-  if (first?.op !== "create" || tool === "frame" || isStroke(tool) || first.layer.parent) return ops;
+  if (first?.op !== "create" || tool === "frame" || first.layer.parent) return ops;
   const { w, h } = CLICK_SIZE[tool];
   const k = farScale(zoom) * (tool === "note" ? look.noteSize : 1);
   return [{ ...first, layer: { ...first.layer, box: { ...first.layer.box, w: Math.round(w * k), h: Math.round(h * k) } } }];
@@ -301,10 +301,17 @@ export function eraseAt(scene: Scene, p: Pt, pad: number): Extract<Gesture, { ki
   return g;
 }
 
-/** The eraser passes `p`. */
+/** The eraser passes `p`: it takes the top thing there, or every line, so dots on top of each other go together. */
 export function eraseOver(scene: Scene, g: Extract<Gesture, { kind: "erase" }>, p: Pt, pad: number): void {
-  const id = hitTest(scene, p, null, { x: 0, y: 0 }, pad, true, true);
-  if (id && !g.on.has(id)) g.ids.add(id);
+  const lines = new Set<string>();
+  for (;;) {
+    const id = hitTest(scene, p, null, { x: 0, y: 0 }, pad, true, true, (l) => lines.has(l));
+    if (!id || g.on.has(id)) return;
+    const line = "points" in scene.layers[id]!;
+    if (line || !lines.size) g.ids.add(id);
+    if (!line) return;
+    lines.add(id);
+  }
 }
 
 /** `ids` without what goes with another of them, and with each group that would be left empty. */

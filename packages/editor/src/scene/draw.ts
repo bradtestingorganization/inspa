@@ -109,7 +109,7 @@ const contains = (r: Rect, p: Pt) => p.x >= r.x && p.y >= r.y && p.x <= r.x + r.
 /**
  * The topmost layer under `p` (the last child wins; a layer's children are checked before it). Hidden layers are skipped;
  * with `skipLocked`, so are locked ones and what they hold (a click on the canvas can't pick them; Layers still can).
- * `pad` widens lines and outlines. `through` picks what is behind an outline; `skip` is a layer to look past.
+ * `pad` widens lines and outlines. `through` picks what is behind an outline; `skip` says which layers to look past.
  */
 export function hitTest(
   scene: Scene,
@@ -119,12 +119,12 @@ export function hitTest(
   pad = 0,
   skipLocked = false,
   through = false,
-  skip?: string,
+  skip?: (id: string) => boolean,
 ): string | null {
   const kids = scene.children[within ?? ""] ?? [];
   for (let i = kids.length - 1; i >= 0; i--) {
     const l = scene.layers[kids[i]!];
-    if (!l || l.hidden || l.id === skip || (skipLocked && l.locked)) continue;
+    if (!l || l.hidden || skip?.(l.id) || (skipLocked && l.locked)) continue;
     const r = { x: origin.x + l.box.x, y: origin.y + l.box.y, w: l.box.w, h: l.box.h };
     if (l.kind === "frame") {
       const inner = hitTest(scene, turn(p, centreOf(r), -(l.box.rotation ?? 0)), l.id, r, pad, skipLocked, through, skip);
